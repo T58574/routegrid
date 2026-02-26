@@ -1,0 +1,237 @@
+import asyncio
+import logging
+from config import settings
+from cli import print_banner, setup_logging, StartupDisplay
+from memory.manager import MemoryManager
+from memory.storage import get_backend
+from memory.summarizer import Summarizer
+from memory.db import get_connection, init_db
+from audio.stt import SpeechToText
+from audio.tts import TextToSpeech
+from tools.registry import ToolRegistry
+from tools.app_database import AppDatabase
+from providers.base import TaskType
+from providers.loader import load_config, create_providers, get_routing_table
+from core.router import ProviderRouter
+from core.context import ConversationContext
+from core.orchestrator import Orchestrator
+from core.skills import SkillRouter
+from interfaces.web_server import create_web_app, start_web_server
+from interfaces.notifier import NotificationService
+from utils.translator import Translator
+from symbiont.engine import SymbiontEngine
+from symbiont.habits import HabitTracker
+from symbiont.briefing import BriefingGenerator
+from symbiont.feeds import ContentFeedManager
+from symbiont.sources.nasa_apod import NasaApodFeed
+from symbiont.sources.lichess_puzzle import LichessPuzzleFeed
+from symbiont.sources.stoic_quotes import StoicQuoteFeed
+from symbiont.sources.reddit_feed import RedditFeed
+from symbiont.sources.hackernews_feed import HackerNewsFeed
+from symbiont.sources.rss_feed import RSS_FEEDS
+from tools.symbiont_tools import set_engine_ref
+from tools.feed_tools import set_content_manager
+
+setup_logging()
+logger = logging.getLogger("NEXUS")
+
+
+async def main():
+    print_banner()
+    startup = StartupDisplay()
+    scheduler_ref = None
+
+    # Initialize DB schema (notes, reminders, etc.)
+    await init_db()
+    startup.step("Database")
+
+    # Storage backend (auto-selects Supabase or SQLite)
+    storage = await get_backend(settings)
+    storage_name = type(storage).__name__.replace("Backend", "")
+    startup.step("Storage", detail=storage_name)
+
+    # Memory manager
+    memory = MemoryManager(storage=storage)
+    await memory.initialize()
+    startup.step("Memory")
+
+    # Summarizer (provider configured after router is ready)
+    summarizer = Summarizer()
+
+    # Tools (register early so tool_count is available for context)
+    tools = ToolRegistry()
+    tools.register_all_tools()
+    skill_router = SkillRouter(tool_registry=tools)
+    startup.step("Tools", detail=f"{len(tools.list_tools())} tools, {len(skill_router._skills)} skills")
+
+    # Context with cloud persistence, summarization, and session context
+    context = ConversationContext(
+        storage=storage,
+        summarizer=summarizer,
+        max_messages=settings.context_max_messages,
+        db_connection_factory=get_connection,
+        tool_count=len(tools.list_tools()),
+    )
+
+    # Audio
+    stt = SpeechToText()
+    tts = TextToSpeech()
+    startup.step("Audio")
+
+    # App database (singleton — scans registry + verifies paths)
+    app_db = AppDatabase()
+    await asyncio.wait_for(asyncio.to_thread(app_db.initialize), timeout=30)
+    startup.step("AppDatabase")
+
+    # Providers
+    model_config = load_config()
+    routing_table, routing_table_light = get_routing_table(model_config)
+    router = ProviderRouter(routing_table, routing_table_light)
+    failed_providers = []
+    for provider in create_providers(model_config):
+        try:
+            if provider.is_available():
+                router.register(provider)
+        except Exception as e:
+            failed_providers.append(provider.name)
+            logger.warning(f"Failed to register provider {provider.name}: {e}")
+
+    provider_names = list(router.providers.keys())
+    if failed_providers:
+        startup.step("Providers", status="warn", detail=f"{', '.join(provider_names)} (failed: {', '.join(failed_providers)})")
+    else:
+        startup.step("Providers", detail=", ".join(provider_names) if provider_names else "none")
+
+    # Configure summarizer with cheapest/fastest provider
+    summary_route = router.select_provider(TaskType.CHAT)
+    if summary_route:
+        sprov, smodel = summary_route
+        summarizer.configure(sprov, smodel)
+
+    # Load existing summaries from storage
+    await context.load_summaries()
+
+    # Translator (input token optimization)
+    translator = Translator()
+
+    # Orchestrator (pass the pre-configured context)
+    orchestrator = Orchestrator(
+        router=router,
+        tool_registry=tools,
+        memory_manager=memory,
+        context=context,
+        skill_router=skill_router,
+        translator=translator,
+    )
+    startup.step("Orchestrator")
+
+    # Refresh session context (notes/reminders for system prompt)
+    await context.refresh_session_context()
+
+    # Import here to access scheduler for cleanup
+    from scheduler.jobs import get_scheduler
+    scheduler_ref = get_scheduler()
+
+    # Create NotificationService (Web UI only, no Telegram)
+    notifier = NotificationService()
+
+    # Build SymbiontEngine
+    symbiont_engine = SymbiontEngine(
+        notifier=notifier,
+        user_id=settings.telegram_user_id,
+        db_factory=get_connection,
+        scheduler=get_scheduler(),
+        provider_router=router,
+    )
+    symbiont_engine.habit_tracker = HabitTracker(get_connection)
+    symbiont_engine.briefing = BriefingGenerator(router, get_connection)
+    set_engine_ref(symbiont_engine)
+
+    # Build ContentFeedManager and register all feeds
+    content_manager = ContentFeedManager(db_factory=get_connection, notifier=notifier)
+    content_manager.register_feed(NasaApodFeed())
+    content_manager.register_feed(LichessPuzzleFeed())
+    content_manager.register_feed(StoicQuoteFeed())
+    content_manager.register_feed(RedditFeed())
+    content_manager.register_feed(HackerNewsFeed())
+    for rss_feed in RSS_FEEDS:
+        content_manager.register_feed(rss_feed)
+    symbiont_engine.content_manager = content_manager
+    set_content_manager(content_manager)
+
+    # Wire notifier into scheduler
+    from scheduler.jobs import set_notifier
+    set_notifier(notifier)
+
+    # Initialize SymbiontEngine
+    try:
+        await symbiont_engine.initialize()
+        if symbiont_engine.habit_tracker:
+            await symbiont_engine.habit_tracker.initialize()
+        await orchestrator.context.refresh_symbiont_context(symbiont_engine)
+        startup.step("Symbiont")
+    except Exception as e:
+        startup.step("Symbiont", status="warn", detail=str(e))
+
+    # Initialize ContentFeedManager
+    try:
+        await content_manager.initialize()
+        feed_count = len(content_manager.get_feeds())
+        startup.step("Feeds", detail=f"{feed_count} feeds")
+    except Exception as e:
+        startup.step("Feeds", status="warn", detail=str(e))
+
+    # Configure reminders
+    from tools.reminders import configure_reminders, load_active_reminders
+    configure_reminders(
+        scheduler=scheduler_ref,
+        notifier=notifier,
+        orchestrator=orchestrator,
+    )
+    await load_active_reminders()
+    startup.step("Scheduler")
+
+    # Setup scheduler jobs (symbiont monitors, feeds, etc.)
+    from scheduler.jobs import setup_scheduler
+    setup_scheduler(engine=symbiont_engine, content_manager=content_manager)
+
+    # Web interface
+    web_app = create_web_app(
+        orchestrator=orchestrator,
+        memory=memory,
+        symbiont_engine=symbiont_engine,
+        content_manager=content_manager,
+        stt=stt,
+        tts=tts,
+        app_db=app_db,
+        auth_token=settings.web_auth_token,
+        notifier=notifier,
+    )
+    web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
+    web_url = f"http://{web_host}:{settings.web_port}"
+    startup.step("Web UI", detail=web_url)
+
+    startup.summary({
+        "providers": provider_names,
+        "tools": len(tools.list_tools()),
+        "skills": len(skill_router._skills),
+        "feeds": len(content_manager.get_feeds()),
+        "monitors": len(symbiont_engine.monitors),
+        "storage": storage_name,
+        "web_url": web_url,
+    })
+
+    # Web server is the main blocking loop
+    try:
+        await start_web_server(web_app, host=web_host, port=settings.web_port)
+    finally:
+        startup.shutdown()
+        if scheduler_ref and scheduler_ref.running:
+            scheduler_ref.shutdown(wait=False)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

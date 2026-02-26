@@ -1,0 +1,57 @@
+import asyncio
+import json
+import logging
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+
+class NotificationService:
+    """Sends notifications to all connected WebSocket clients and optionally Telegram bot."""
+
+    def __init__(self):
+        self._bot = None
+        self._chat_id: Optional[int] = None
+        self._ws_connections: set = set()
+        self._lock = asyncio.Lock()
+
+    def set_bot(self, bot, chat_id: int) -> None:
+        """Attach Telegram bot instance and target chat_id."""
+        self._bot = bot
+        self._chat_id = chat_id
+
+    async def register_ws(self, ws) -> None:
+        async with self._lock:
+            self._ws_connections.add(ws)
+
+    async def unregister_ws(self, ws) -> None:
+        async with self._lock:
+            self._ws_connections.discard(ws)
+
+    async def send(self, text: str, parse_mode: Optional[str] = None) -> None:
+        """Send notification to all WebSocket clients and Telegram bot."""
+        await self._send_ws(text)
+        await self._send_telegram(text, parse_mode)
+
+    async def send_web_only(self, text: str) -> None:
+        """Send notification only to WebSocket clients."""
+        await self._send_ws(text)
+
+    async def _send_ws(self, text: str) -> None:
+        payload = json.dumps({"type": "notification", "text": text, "html": False})
+        async with self._lock:
+            dead = set()
+            for ws in self._ws_connections:
+                try:
+                    await ws.send_text(payload)
+                except Exception:
+                    dead.add(ws)
+            self._ws_connections -= dead
+
+    async def _send_telegram(self, text: str, parse_mode: Optional[str]) -> None:
+        if not self._bot or not self._chat_id:
+            return
+        try:
+            await self._bot.send_message(self._chat_id, text, parse_mode=parse_mode)
+        except Exception as e:
+            logger.warning(f"NotificationService: telegram send failed: {e}")

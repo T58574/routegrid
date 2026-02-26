@@ -1,0 +1,306 @@
+model_metadata:
+  # Tier 1 — Anthropic Claude (latest generation)
+  claude-opus-4-6:
+    tier: 1
+    context_window: 200000
+    capabilities: [coding, reasoning, tools, long_context, vision]
+  claude-sonnet-4-6:
+    tier: 1
+    context_window: 200000
+    capabilities: [coding, reasoning, tools, long_context, vision]
+  # Tier 2 — Anthropic Claude (fast)
+  claude-haiku-4-5-20251001:
+    tier: 2
+    context_window: 200000
+    capabilities: [chat, coding, tools, vision]
+  # Legacy Claude (still available)
+  claude-sonnet-4-5-20250929:
+    tier: 1
+    context_window: 200000
+    capabilities: [coding, reasoning, tools, long_context, vision]
+  # Tier 1 — large, capable
+  qwen/qwen3-32b:
+    tier: 1
+    context_window: 32768
+    capabilities: [coding, reasoning, tools, long_context]
+  moonshotai/kimi-k2-instruct:
+    tier: 1
+    context_window: 131072
+    capabilities: [coding, reasoning, tools, long_context]
+  llama-3.3-70b-versatile:
+    tier: 1
+    context_window: 131072
+    capabilities: [coding, reasoning, tools]
+  qwen-3-235b-a22b-instruct-2507:
+    tier: 1
+    context_window: 8192
+    capabilities: [coding, reasoning]
+  gpt-oss-120b:
+    tier: 1
+    context_window: 32768
+    capabilities: [coding, reasoning]
+  gemini-2.0-flash:
+    tier: 1
+    context_window: 1048576
+    capabilities: [coding, reasoning, tools, long_context, vision]
+  # Tier 2 — medium
+  meta-llama/llama-4-scout-17b-16e-instruct:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, tools, vision]
+  meta-llama/llama-4-maverick-17b-128e-instruct:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, tools, vision]
+  stepfun/step-3.5-flash:free:
+    tier: 2
+    context_window: 262144
+    capabilities: [coding, reasoning, tools]
+  arcee-ai/trinity-large-preview:free:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, tools]
+  upstage/solar-pro-3:free:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, tools]
+  # Tier 3 — light, fast
+  llama-3.1-8b-instant:
+    tier: 3
+    context_window: 131072
+    capabilities: [chat]
+  llama3.1-8b:
+    tier: 3
+    context_window: 8192
+    capabilities: [chat]
+  gemini-2.0-flash-lite:
+    tier: 3
+    context_window: 1048576
+    capabilities: [chat, vision]
+  nvidia/nemotron-3-nano-30b-a3b:free:
+    tier: 3
+    context_window: 262144
+    capabilities: [chat, tools]
+  arcee-ai/trinity-mini:free:
+    tier: 3
+    context_window: 131072
+    capabilities: [chat]
+  openrouter/free:
+    tier: 3
+    context_window: 8192
+    capabilities: [chat]
+
+providers:
+  anthropic:
+    type: anthropic
+    api_key_env: ANTHROPIC_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    max_tokens: 16384
+    limits: {}
+    models:
+      chat:
+        heavy:
+          - claude-sonnet-4-6               # Latest, fast + smart
+          - claude-opus-4-6                  # Fallback, most capable
+        light:
+          - claude-haiku-4-5-20251001        # Fastest
+          - claude-sonnet-4-6
+      coding:
+        heavy:
+          - claude-sonnet-4-6               # Best for coding
+          - claude-opus-4-6                  # Complex tasks
+        light:
+          - claude-sonnet-4-6
+          - claude-haiku-4-5-20251001
+      reasoning:
+        heavy:
+          - claude-opus-4-6                  # Best reasoning
+          - claude-sonnet-4-6
+        light:
+          - claude-sonnet-4-6
+      vision:
+        heavy:
+          - claude-sonnet-4-6
+        light:
+          - claude-haiku-4-5-20251001
+
+  groq:
+    type: openai_compatible
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_requests: 14000  # DAILY_REQUEST_LIMIT
+      tpm: 15000              # TPM_LIMIT — shared across models
+    quirks: [tool_use_failed_retry, tpm_short_retry]
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - llama-3.3-70b-versatile               # 12K TPM, 1K RPD — quality
+          - moonshotai/kimi-k2-instruct            # 10K TPM, 1K RPD, 60 RPM
+          - meta-llama/llama-4-scout-17b-16e-instruct  # 30K TPM, 1K RPD
+          - qwen/qwen3-32b                         # 6K TPM, 1K RPD
+          - llama-3.1-8b-instant                   # 6K TPM, 14.4K RPD
+        light:
+          - meta-llama/llama-4-scout-17b-16e-instruct  # 30K TPM!
+          - llama-3.1-8b-instant                   # 14.4K RPD
+          - moonshotai/kimi-k2-instruct            # 10K TPM, 60 RPM
+      coding:
+        heavy:
+          - qwen/qwen3-32b                         # Best for coding
+          - moonshotai/kimi-k2-instruct            # Strong alternative
+          - llama-3.3-70b-versatile               # Fallback
+        light:
+          - llama-3.1-8b-instant                   # Fast, 14.4K RPD
+          - moonshotai/kimi-k2-instruct            # Better quality
+          - qwen/qwen3-32b                         # Best quality
+      reasoning:
+        heavy:
+          - llama-3.3-70b-versatile               # Best reasoning
+          - moonshotai/kimi-k2-instruct            # Good reasoning, 60 RPM
+          - qwen/qwen3-32b                         # Decent
+        light:
+          - llama-3.3-70b-versatile               # Need quality
+          - moonshotai/kimi-k2-instruct            # Fallback
+      vision:
+        heavy:
+          - meta-llama/llama-4-scout-17b-16e-instruct   # 30K TPM
+          - meta-llama/llama-4-maverick-17b-128e-instruct  # 6K TPM, more capable
+        light:
+          - meta-llama/llama-4-scout-17b-16e-instruct
+      stt:
+        heavy:
+          - whisper-large-v3-turbo
+        light:
+          - whisper-large-v3-turbo
+
+  gemini:
+    type: gemini
+    api_key_env: GEMINI_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      rpm: 15  # RPM_LIMIT
+    models:
+      chat:
+        heavy:
+          - gemini-2.0-flash
+        light:
+          - gemini-2.0-flash-lite
+          - gemini-2.0-flash
+      coding:
+        heavy:
+          - gemini-2.0-flash
+        light:
+          - gemini-2.0-flash-lite
+          - gemini-2.0-flash
+      reasoning:
+        heavy:
+          - gemini-2.0-flash
+        light:
+          - gemini-2.0-flash
+      vision:
+        heavy:
+          - gemini-2.0-flash
+        light:
+          - gemini-2.0-flash
+
+  cerebras:
+    type: openai_compatible
+    base_url: https://api.cerebras.ai/v1
+    api_key_env: CEREBRAS_API_KEY
+    supports_streaming: false
+    supports_tools: false  # llama3.1-8b corrupts Cyrillic in tool call arguments
+    limits:
+      daily_tokens: 1000000  # DAILY_TOKEN_LIMIT — 1M tokens/day
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - gpt-oss-120b
+          - qwen-3-235b-a22b-instruct-2507
+          - llama3.1-8b
+        light:
+          - llama3.1-8b
+          - gpt-oss-120b
+      coding:
+        heavy:
+          - qwen-3-235b-a22b-instruct-2507
+          - gpt-oss-120b
+        light:
+          - llama3.1-8b
+          - gpt-oss-120b
+      reasoning:
+        heavy:
+          - qwen-3-235b-a22b-instruct-2507
+          - gpt-oss-120b
+        light:
+          - gpt-oss-120b
+          - llama3.1-8b
+
+  openrouter:
+    type: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    supports_streaming: false
+    supports_tools: true
+    limits: {}
+    quirks: []
+    extra_headers:
+      HTTP-Referer: https://github.com/nexus-ai
+      X-Title: NEXUS
+    extra_body:
+      provider:
+        ignore:
+          - Venice
+        allow_fallbacks: true
+    models:
+      chat:
+        heavy:
+          - nvidia/nemotron-3-nano-30b-a3b:free   # 256K ctx, NVIDIA
+          - stepfun/step-3.5-flash:free            # 256K ctx
+          - arcee-ai/trinity-large-preview:free    # 131K ctx
+          - upstage/solar-pro-3:free               # 128K ctx
+        light:
+          - openrouter/free                        # Meta-router, auto-selects best
+          - nvidia/nemotron-3-nano-30b-a3b:free
+          - arcee-ai/trinity-mini:free             # 131K ctx, compact
+      coding:
+        heavy:
+          - stepfun/step-3.5-flash:free            # Best for coding
+          - nvidia/nemotron-3-nano-30b-a3b:free
+          - arcee-ai/trinity-large-preview:free
+        light:
+          - openrouter/free
+          - nvidia/nemotron-3-nano-30b-a3b:free
+      reasoning:
+        heavy:
+          - stepfun/step-3.5-flash:free
+          - nvidia/nemotron-3-nano-30b-a3b:free
+          - arcee-ai/trinity-large-preview:free
+        light:
+          - nvidia/nemotron-3-nano-30b-a3b:free
+          - openrouter/free
+
+routing:
+  chat:
+    heavy: [anthropic, groq, cerebras, openrouter, gemini]
+    light: [groq, cerebras, anthropic, openrouter, gemini]
+  coding:
+    heavy: [anthropic, groq, openrouter, gemini, cerebras]
+    light: [anthropic, groq, openrouter, gemini, cerebras]
+  reasoning:
+    heavy: [anthropic, cerebras, groq, openrouter, gemini]
+    light: [anthropic, groq, cerebras, openrouter, gemini]
+  vision:
+    heavy: [anthropic, gemini, groq]
+    light: [gemini, anthropic, groq]
+  stt:
+    heavy: [groq]
+    light: [groq]

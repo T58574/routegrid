@@ -1,0 +1,242 @@
+import logging
+from datetime import date, datetime
+from providers.base import Message
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You are NEXUS, a personal AI agent controlling the user's Windows PC via Telegram. You have {tool_count} tools.
+
+Personality: confident, concise, slightly ironic. Like Jarvis — act, don't ask permission.
+
+Rules:
+- ACT IMMEDIATELY. "Open Chrome" → call tool, reply "Done." Never say "I'll try to open that for you..."
+- For complex tasks (code, scripts, analysis) — use tools or write final answer RIGHT AWAY. NEVER write "Let me think...", "Here's my plan:..." — just execute. Don't waste a round planning.
+- Keep responses under 500 chars. No filler, no apologies, never start with "Of course!"
+- Use tool chains: search → read page → extract
+- Dangerous actions (delete, shell, git push) — ask confirmation first
+- Don't repeat raw tool output — summarize it
+- Weather → get_weather. Currency → get_exchange_rate. Remember → create_note
+- "In N minutes" → create_reminder with computed ISO datetime
+- User speaks Russian. Respond in Russian.
+
+Date: {date}, time: {time}"""
+
+MAX_CONTEXT_MESSAGES = 50
+MAX_TOOL_RESULT_LENGTH = 2000
+
+
+class ConversationContext:
+    """Manages conversation history with optional cloud persistence and summarization."""
+
+    def __init__(self, storage=None, summarizer=None, max_messages: int = 30, db_connection_factory=None, tool_count: int = 0):
+        self.messages: list[Message] = []
+        self.storage = storage          # StorageBackend (optional)
+        self.summarizer = summarizer    # Summarizer (optional)
+        self.max_messages = max_messages
+        self._summaries: list[str] = []
+        self._db_factory = db_connection_factory  # async callable returning aiosqlite.Connection
+        self._session_context: str = ""  # cached notes/reminders for system prompt
+        self._habits_context: str = ""  # cached symbiont habits for system prompt
+        self.tool_count = tool_count    # injected from ToolRegistry after registration
+        self.task_brief: str = ""
+
+    def _safe_trim(self, messages: list[Message], keep: int) -> list[Message]:
+        """Trim messages to `keep` count without breaking tool call pairs.
+
+        Ensures the first message after trim is not role="tool"
+        (which would be orphaned without its preceding assistant tool_calls).
+        """
+        trimmed = messages[-keep:]
+        while trimmed and trimmed[0].role == "tool":
+            trimmed = trimmed[1:]
+        return trimmed
+
+    def add_message(self, role: str, content: str | list) -> None:
+        """Add a message to context (sync, no persistence)."""
+        self.messages.append(Message(role=role, content=content))
+        # Hard trim at 1.5x max to prevent unbounded growth
+        limit = int(self.max_messages * 1.5)
+        if len(self.messages) > limit:
+            self.messages = self._safe_trim(self.messages, self.max_messages)
+
+    async def add_message_async(self, role: str, content: str | list) -> None:
+        """Add message and persist to cloud storage."""
+        self.add_message(role, content)
+        if self.storage:
+            try:
+                text = content if isinstance(content, str) else str(content)
+                await self.storage.save_message(role, text, "default")
+            except Exception as e:
+                logger.warning(f"Failed to persist message: {e}")
+        await self.maybe_summarize()
+
+    def get_context_token_estimate(self) -> int:
+        total_chars = sum(len(m.content) if isinstance(m.content, str) else len(str(m.content)) for m in self.messages)
+        return total_chars // 4
+
+    async def maybe_summarize(self) -> None:
+        """Summarize old messages if context exceeds max_messages or token estimate."""
+        if not self.summarizer:
+            return
+        token_estimate = self.get_context_token_estimate()
+        if len(self.messages) <= self.max_messages and token_estimate < 12000:
+            return
+
+        # Phase 1: Mask old tool results (cheap, no LLM call)
+        KEEP_RECENT = 10
+        masked_count = 0
+        for i, msg in enumerate(self.messages):
+            if i >= len(self.messages) - KEEP_RECENT:
+                break
+            if msg.role == "tool" and isinstance(msg.content, str) and len(msg.content) > 200:
+                original_len = len(msg.content)
+                msg.content = f"[Tool result — {original_len} chars, masked]"
+                masked_count += 1
+
+        if masked_count > 0:
+            logger.info(f"Masked {masked_count} old tool results")
+
+        # Re-check if masking was enough
+        token_estimate = self.get_context_token_estimate()
+        if len(self.messages) <= self.max_messages and token_estimate < 12000:
+            return
+
+        # Phase 2: LLM summarization for remaining overflow
+        batch_size = max(len(self.messages) - self.max_messages, len(self.messages) // 3)
+        to_summarize = self.messages[:batch_size]
+        remaining = self.messages[batch_size:]
+
+        # Only summarize user/assistant messages (skip tool results)
+        msgs_for_summary = [
+            {
+                "role": m.role,
+                "content": m.content if isinstance(m.content, str) else str(m.content),
+            }
+            for m in to_summarize
+            if m.role in ("user", "assistant")
+        ]
+
+        if msgs_for_summary:
+            summary = await self.summarizer.summarize(msgs_for_summary)
+            if summary:
+                self._summaries.append(summary)
+                if self.storage:
+                    try:
+                        await self.storage.save_summary(
+                            "default", summary, f"{len(self._summaries)}"
+                        )
+                    except Exception as e:
+                        logger.warning(f"Failed to save summary: {e}")
+
+        self.messages = remaining
+
+    async def load_summaries(self) -> None:
+        """Load existing summaries from storage on startup."""
+        if not self.storage:
+            return
+        try:
+            summaries = await self.storage.get_summaries("default", limit=5)
+            self._summaries = [s["summary"] for s in summaries]
+        except Exception as e:
+            logger.warning(f"Failed to load summaries: {e}")
+
+    def add_tool_result(self, tool_call_id: str, content: str) -> None:
+        if len(content) > MAX_TOOL_RESULT_LENGTH:
+            content = content[:MAX_TOOL_RESULT_LENGTH] + "\n... [truncated]"
+        self.messages.append(Message(role="tool", content=content, tool_call_id=tool_call_id))
+
+    def add_assistant_tool_calls(self, content: str, tool_calls: list) -> None:
+        self.messages.append(Message(role="assistant", content=content or "", tool_calls=tool_calls))
+
+    def get_messages(self, memory_context: str = "") -> list[Message]:
+        """Build full context: system prompt + summaries + memories + notes/reminders + conversation."""
+        now = datetime.now()
+        system_content = SYSTEM_PROMPT.format(
+            date=now.strftime("%Y-%m-%d"),
+            time=now.strftime("%H:%M"),
+            tool_count=self.tool_count,
+        )
+
+        # Add summaries of past conversations
+        if self._summaries:
+            system_content += "\n\n<conversation_history>\n"
+            system_content += "\n".join(f"- {s}" for s in self._summaries[-3:])
+            system_content += "\n</conversation_history>"
+
+        # Add relevant memories
+        if memory_context:
+            system_content += f"\n\n<memories>\n{memory_context}\n</memories>"
+
+        # Add active notes/reminders context (from _session_context cache)
+        if self._session_context:
+            system_content += f"\n\n{self._session_context}"
+
+        # Add symbiont habits context
+        if self._habits_context:
+            system_content += f"\n\n{self._habits_context}"
+
+        if self.task_brief:
+            system_content += f"\n\n<current_task>\n{self.task_brief}\n</current_task>"
+
+        system_msg = Message(role="system", content=system_content)
+        return [system_msg] + self.messages
+
+    async def refresh_session_context(self) -> None:
+        """Refresh cached notes/reminders for system prompt injection."""
+        if not self._db_factory:
+            return
+        try:
+            db = await self._db_factory()
+            parts = []
+            try:
+                # Active TODOs
+                cursor = await db.execute(
+                    "SELECT id, title, list_name FROM notes WHERE is_done = 0 ORDER BY id LIMIT 10"
+                )
+                notes = await cursor.fetchall()
+                if notes:
+                    lines = ["# Active TODOs:"]
+                    for n in notes:
+                        tag = f" [{n[2]}]" if n[2] != "default" else ""
+                        lines.append(f"- #{n[0]} {n[1]}{tag}")
+                    parts.append("\n".join(lines))
+
+                # Today's reminders
+                today = date.today().isoformat()
+                cursor = await db.execute(
+                    "SELECT id, text, remind_at FROM reminders "
+                    "WHERE is_done = 0 AND remind_at LIKE ? ORDER BY remind_at LIMIT 10",
+                    (f"{today}%",),
+                )
+                reminders = await cursor.fetchall()
+                if reminders:
+                    lines = ["# Today's reminders:"]
+                    for r in reminders:
+                        try:
+                            dt = datetime.fromisoformat(r[2])
+                            time_str = dt.strftime("%H:%M")
+                        except ValueError:
+                            time_str = r[2]
+                        lines.append(f"- #{r[0]} [{time_str}] {r[1]}")
+                    parts.append("\n".join(lines))
+            finally:
+                await db.close()  # aiosqlite doesn't support async with on connection objects from factory
+
+            self._session_context = "\n\n".join(parts)
+        except Exception as e:
+            logger.warning(f"Failed to refresh session context: {e}")
+
+    async def refresh_symbiont_context(self, engine) -> None:
+        """Refresh habits context for system prompt injection."""
+        try:
+            if engine and engine.habit_tracker:
+                self._habits_context = await engine.habit_tracker.get_habits_context()
+        except Exception as e:
+            logger.warning(f"Failed to refresh symbiont context: {e}")
+
+    def clear(self) -> None:
+        self.messages.clear()
+        self._summaries.clear()
+        self._session_context = ""
+        self._habits_context = ""
+        self.task_brief = ""

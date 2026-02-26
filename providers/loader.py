@@ -1,0 +1,161 @@
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from config import settings
+from providers.base import BaseProvider, TaskType
+from providers.openai_provider import GenericOpenAIProvider, OpenAIProviderConfig
+from providers.quirks import create_quirks
+
+logger = logging.getLogger(__name__)
+
+TASK_TYPE_MAP = {
+    "chat": TaskType.CHAT,
+    "coding": TaskType.CODING,
+    "reasoning": TaskType.REASONING,
+    "vision": TaskType.VISION,
+    "stt": TaskType.STT,
+}
+
+
+@dataclass
+class ModelConfig:
+    providers: dict  # raw provider configs from YAML
+    routing: dict    # raw routing config from YAML
+    model_metadata: dict  # model name -> {tier, context_window, capabilities}
+
+
+def _resolve_api_key(api_key_env: str) -> str:
+    attr = api_key_env.lower()
+    return getattr(settings, attr, "") or os.environ.get(api_key_env, "")
+
+
+def _parse_model_chains(models_dict: dict) -> tuple[dict, dict]:
+    """Convert YAML models section into (heavy_chains, light_chains) keyed by TaskType."""
+    heavy: dict[TaskType, list[str]] = {}
+    light: dict[TaskType, list[str]] = {}
+    for task_str, variants in (models_dict or {}).items():
+        task_type = TASK_TYPE_MAP.get(task_str)
+        if task_type is None:
+            continue
+        heavy[task_type] = variants.get("heavy", [])
+        light[task_type] = variants.get("light", [])
+    return heavy, light
+
+
+_DEFAULT_CONFIG_PATH = str(Path(__file__).parent.parent / "data" / "models.yaml")
+
+
+def load_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
+    with open(path, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if "providers" not in data:
+        raise ValueError(f"models.yaml missing 'providers' key")
+    if "routing" not in data:
+        raise ValueError(f"models.yaml missing 'routing' key")
+    return ModelConfig(
+        providers=data["providers"],
+        routing=data["routing"],
+        model_metadata=data.get("model_metadata", {}),
+    )
+
+
+def create_providers(config: ModelConfig) -> list[BaseProvider]:
+    providers: list[BaseProvider] = []
+
+    for name, pconf in config.providers.items():
+        ptype = pconf.get("type")
+        api_key_env = pconf.get("api_key_env", "")
+        api_key = _resolve_api_key(api_key_env) if api_key_env else ""
+
+        if not api_key:
+            logger.info(f"Skipping provider '{name}': api key not set ({api_key_env})")
+            continue
+
+        model_chains, model_chains_light = _parse_model_chains(pconf.get("models", {}))
+        limits = pconf.get("limits") or {}
+
+        if ptype == "openai_compatible":
+            quirk_names = pconf.get("quirks", [])
+            # Auto-add limit-based quirks based on limits present
+            if "daily_requests" in limits and "daily_request_tracker" not in quirk_names:
+                quirk_names = list(quirk_names) + ["daily_request_tracker"]
+            if "daily_tokens" in limits and "daily_token_tracker" not in quirk_names:
+                quirk_names = list(quirk_names) + ["daily_token_tracker"]
+            if "tpm" in limits and "tpm_tracker" not in quirk_names:
+                quirk_names = list(quirk_names) + ["tpm_tracker"]
+
+            quirk_instances = create_quirks(quirk_names, limits)
+
+            provider_config = OpenAIProviderConfig(
+                name=name,
+                base_url=pconf.get("base_url", ""),
+                api_key=api_key,
+                supports_streaming=pconf.get("supports_streaming", False),
+                supports_tools=pconf.get("supports_tools", True),
+                model_chains=model_chains,
+                model_chains_light=model_chains_light,
+                extra_headers=pconf.get("extra_headers") or {},
+                extra_body=pconf.get("extra_body") or {},
+                quirks=quirk_instances,
+                limits=limits,
+            )
+            provider = GenericOpenAIProvider(provider_config)
+
+        elif ptype == "gemini":
+            from providers.gemini_provider import GeminiProvider
+            gemini_cfg = {
+                "model_chains": model_chains,
+                "model_chains_light": model_chains_light,
+                "limits": limits,
+            }
+            provider = GeminiProvider(config=gemini_cfg)
+
+        elif ptype == "anthropic":
+            from providers.anthropic_provider import AnthropicProvider
+            anthropic_cfg = {
+                "name": name,
+                "api_key": api_key,
+                "model_chains": model_chains,
+                "model_chains_light": model_chains_light,
+                "supports_streaming": pconf.get("supports_streaming", True),
+                "supports_tools": pconf.get("supports_tools", True),
+                "max_tokens": pconf.get("max_tokens", 16384),
+            }
+            provider = AnthropicProvider(config=anthropic_cfg)
+
+        else:
+            logger.warning(f"Unknown provider type '{ptype}' for '{name}', skipping")
+            continue
+
+        provider.model_tiers = {name: meta.get("tier", 2) for name, meta in config.model_metadata.items()}
+        provider.model_metadata = config.model_metadata
+
+        n_chains = len(model_chains)
+        logger.info(f"Loaded provider: {name} ({ptype}) with {n_chains} model chain(s)")
+        providers.append(provider)
+
+    return providers
+
+
+def get_routing_table(config: ModelConfig) -> tuple[dict, dict]:
+    """Return (routing_table_heavy, routing_table_light) as dict[TaskType, list[str]]."""
+    heavy: dict[TaskType, list[str]] = {}
+    light: dict[TaskType, list[str]] = {}
+
+    for task_str, variants in config.routing.items():
+        task_type = TASK_TYPE_MAP.get(task_str)
+        if task_type is None:
+            continue
+        heavy[task_type] = variants.get("heavy", [])
+        light[task_type] = variants.get("light", [])
+
+    return heavy, light
+
+
+def reload_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
+    logger.info(f"Reloading model config from {path}")
+    return load_config(path)
