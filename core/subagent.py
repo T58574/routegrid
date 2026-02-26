@@ -1,0 +1,302 @@
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from providers.base import Message, CompletionResult, TaskType
+from core.router import ProviderRouter
+from tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class SubAgentResult:
+    step_id: int
+    description: str
+    status: str = "pending"  # pending, completed, failed, timeout, max_rounds
+    output: str = ""
+    tools_used: list[str] = field(default_factory=list)
+    error: str = ""
+    tokens_used: int = 0
+    elapsed_seconds: float = 0.0
+
+
+class SubAgent:
+    """Lightweight agent: system prompt + task + tools + max_rounds LLM loops."""
+
+    def __init__(
+        self,
+        step_id: int,
+        description: str,
+        router: ProviderRouter,
+        tool_registry: ToolRegistry,
+        semaphore: asyncio.Semaphore,
+        max_rounds: int = 5,
+        timeout: int = 120,
+        on_event: Optional[Callable] = None,
+    ):
+        self.step_id = step_id
+        self.description = description
+        self.router = router
+        self.tools = tool_registry
+        self.semaphore = semaphore
+        self.max_rounds = max_rounds
+        self.timeout = timeout
+        self.on_event = on_event
+        self.messages: list[Message] = []
+        self._tools_used: list[str] = []
+        self._tokens = 0
+
+    def _emit(self, event_type: str, **kwargs):
+        if self.on_event:
+            try:
+                self.on_event({"type": event_type, "step_id": self.step_id, **kwargs})
+            except Exception as e:
+                logger.debug(f"Event emit failed: {e}")
+
+    async def execute(self) -> SubAgentResult:
+        """Run mini agent loop. Returns SubAgentResult."""
+        t0 = time.monotonic()
+        self._emit("subagent_start", description=self.description)
+
+        system = (
+            "You are a focused sub-agent. Complete ONLY this specific task.\n"
+            "Use tools as needed. Be concise. Return the final answer as plain text.\n"
+            f"Task: {self.description}"
+        )
+        self.messages = [
+            Message(role="system", content=system),
+            Message(role="user", content=self.description),
+        ]
+
+        tools_schema = self.tools.get_openai_schema(user_message=self.description)
+
+        try:
+            result = await asyncio.wait_for(
+                self._loop(tools_schema), timeout=self.timeout
+            )
+            result.elapsed_seconds = time.monotonic() - t0
+            self._emit("subagent_complete", status=result.status, output=result.output[:200])
+            return result
+        except asyncio.TimeoutError:
+            elapsed = time.monotonic() - t0
+            self._emit("subagent_error", error="timeout")
+            return SubAgentResult(
+                step_id=self.step_id,
+                description=self.description,
+                status="timeout",
+                error=f"Timed out after {self.timeout}s",
+                tools_used=self._tools_used,
+                tokens_used=self._tokens,
+                elapsed_seconds=elapsed,
+            )
+        except Exception as e:
+            elapsed = time.monotonic() - t0
+            self._emit("subagent_error", error=str(e))
+            return SubAgentResult(
+                step_id=self.step_id,
+                description=self.description,
+                status="failed",
+                error=str(e),
+                tools_used=self._tools_used,
+                tokens_used=self._tokens,
+                elapsed_seconds=elapsed,
+            )
+
+    async def _loop(self, tools_schema: list[dict]) -> SubAgentResult:
+        """Inner agent loop with LLM calls gated by semaphore."""
+        for round_num in range(self.max_rounds):
+            route = self.router.select_provider(
+                TaskType.CHAT, prefer_light=True, needs_tools=bool(tools_schema)
+            )
+            if not route:
+                return SubAgentResult(
+                    step_id=self.step_id,
+                    description=self.description,
+                    status="failed",
+                    error="No provider available",
+                    tools_used=self._tools_used,
+                    tokens_used=self._tokens,
+                )
+
+            provider, model = route
+
+            async with self.semaphore:
+                try:
+                    completion: CompletionResult = await provider.complete(
+                        messages=self.messages,
+                        model=model,
+                        tools=tools_schema if tools_schema else None,
+                    )
+                    self._tokens += completion.input_tokens + completion.output_tokens
+                    self.router.report_success(provider.name)
+                except Exception as e:
+                    self.router.report_failure(provider.name)
+                    route2 = self.router.select_provider(
+                        TaskType.CHAT, prefer_light=True, needs_tools=bool(tools_schema)
+                    )
+                    if not route2:
+                        return SubAgentResult(
+                            step_id=self.step_id,
+                            description=self.description,
+                            status="failed",
+                            error=f"Provider failed: {e}",
+                            tools_used=self._tools_used,
+                            tokens_used=self._tokens,
+                        )
+                    provider2, model2 = route2
+                    try:
+                        completion = await provider2.complete(
+                            messages=self.messages,
+                            model=model2,
+                            tools=tools_schema if tools_schema else None,
+                        )
+                        self._tokens += completion.input_tokens + completion.output_tokens
+                        self.router.report_success(provider2.name)
+                    except Exception as e2:
+                        self.router.report_failure(provider2.name)
+                        return SubAgentResult(
+                            step_id=self.step_id,
+                            description=self.description,
+                            status="failed",
+                            error=f"Fallback provider failed: {e2}",
+                            tools_used=self._tools_used,
+                            tokens_used=self._tokens,
+                        )
+
+            if not completion.tool_calls:
+                return SubAgentResult(
+                    step_id=self.step_id,
+                    description=self.description,
+                    status="completed",
+                    output=completion.content,
+                    tools_used=self._tools_used,
+                    tokens_used=self._tokens,
+                )
+
+            self.messages.append(Message(
+                role="assistant",
+                content=completion.content or "",
+                tool_calls=completion.tool_calls,
+            ))
+
+            for tc in completion.tool_calls:
+                func_name = tc["function"]["name"]
+                try:
+                    args = json.loads(tc["function"]["arguments"])
+                except (json.JSONDecodeError, TypeError):
+                    args = {}
+
+                self._emit("subagent_tool", tool=func_name)
+                self._tools_used.append(func_name)
+
+                try:
+                    tool_result = await asyncio.wait_for(
+                        self.tools.execute(func_name, args), timeout=30
+                    )
+                except asyncio.TimeoutError:
+                    tool_result = f"Error: tool {func_name} timed out"
+                except Exception as e:
+                    tool_result = f"Error: {e}"
+
+                result_str = str(tool_result)
+                if len(result_str) > 2000:
+                    result_str = result_str[:2000] + "\n... [truncated]"
+                self.messages.append(Message(
+                    role="tool", content=result_str, tool_call_id=tc["id"]
+                ))
+
+        return SubAgentResult(
+            step_id=self.step_id,
+            description=self.description,
+            status="max_rounds",
+            output="Max rounds reached. " + (self.messages[-1].content if self.messages else ""),
+            tools_used=self._tools_used,
+            tokens_used=self._tokens,
+        )
+
+
+class SubAgentCoordinator:
+    """Runs execution groups: groups sequentially, steps within a group concurrently."""
+
+    def __init__(
+        self,
+        router: ProviderRouter,
+        tool_registry: ToolRegistry,
+        max_concurrent: int = 3,
+        max_rounds: int = 5,
+        timeout: int = 120,
+        on_event: Optional[Callable] = None,
+    ):
+        self.router = router
+        self.tools = tool_registry
+        self.semaphore = asyncio.Semaphore(max_concurrent)
+        self.max_rounds = max_rounds
+        self.timeout = timeout
+        self.on_event = on_event
+
+    async def execute(self, parallel_plan) -> list[SubAgentResult]:
+        """Execute a ParallelPlan. Returns all results."""
+        all_results: list[SubAgentResult] = []
+
+        for group in parallel_plan.groups:
+            agents = [
+                SubAgent(
+                    step_id=step.id,
+                    description=step.description,
+                    router=self.router,
+                    tool_registry=self.tools,
+                    semaphore=self.semaphore,
+                    max_rounds=self.max_rounds,
+                    timeout=self.timeout,
+                    on_event=self.on_event,
+                )
+                for step in group.steps
+            ]
+
+            results = await asyncio.gather(
+                *(a.execute() for a in agents),
+                return_exceptions=True,
+            )
+
+            for i, r in enumerate(results):
+                step = group.steps[i]
+                if isinstance(r, Exception):
+                    all_results.append(SubAgentResult(
+                        step_id=step.id,
+                        description=step.description,
+                        status="failed",
+                        error=str(r),
+                    ))
+                else:
+                    step.status = r.status
+                    step.result = r.output[:500] if r.output else ""
+                    step.error = r.error
+                    all_results.append(r)
+
+        return all_results
+
+
+class ResultAggregator:
+    """Merges sub-agent results into a synthesis prompt for final LLM call."""
+
+    @staticmethod
+    def build_synthesis_prompt(task: str, results: list[SubAgentResult]) -> str:
+        parts = [
+            "You executed multiple sub-tasks in parallel. Synthesize the results into a unified, natural response for the user.",
+            f"\nOriginal request: {task}\n",
+            "Sub-task results:",
+        ]
+
+        for r in results:
+            if r.status == "completed" and r.output:
+                parts.append(f"\n[Step {r.step_id}: {r.description}]")
+                parts.append(r.output[:1500])
+            elif r.status in ("failed", "timeout"):
+                parts.append(f"\n[Step {r.step_id}: {r.description}] — FAILED: {r.error}")
+
+        parts.append("\nCombine all successful results into one coherent response. Mention failures briefly. Respond in the user's language.")
+        return "\n".join(parts)

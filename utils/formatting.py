@@ -125,12 +125,13 @@ def strip_for_tts(text: str) -> str:
     """Strip all markdown/HTML formatting for clean TTS input.
 
     Returns plain text with no markup, suitable for speech synthesis.
+    Optimized for natural pauses via punctuation (edge-tts has no SSML support).
     """
     if not text or not text.strip():
         return text or ""
 
-    # Remove fenced code blocks entirely (or keep just the code content)
-    text = re.sub(r"```\w*\n(.*?)```", r"\1", text, flags=re.DOTALL)
+    # Remove fenced code blocks — replace with spoken label
+    text = re.sub(r"```\w*\n.*?```", " ... код пропущен ... ", text, flags=re.DOTALL)
 
     # Remove inline code backticks
     text = re.sub(r"`([^`]+)`", r"\1", text)
@@ -138,8 +139,8 @@ def strip_for_tts(text: str) -> str:
     # Remove links, keep text: [text](url) -> text
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
 
-    # Remove headers markers
-    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
+    # Remove headers markers, add pause after
+    text = re.sub(r"^#{1,6}\s+(.+)$", r"\1.", text, flags=re.MULTILINE)
 
     # Remove bold markers
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
@@ -152,8 +153,11 @@ def strip_for_tts(text: str) -> str:
     # Remove strikethrough
     text = re.sub(r"~~(.+?)~~", r"\1", text)
 
-    # Convert bullet lists to plain text
-    text = re.sub(r"^[\-\*]\s+", "", text, flags=re.MULTILINE)
+    # Convert bullet lists — add comma for natural pause
+    text = re.sub(r"^[\-\*]\s+", "  ", text, flags=re.MULTILINE)
+
+    # Convert numbered lists — keep number, add pause
+    text = re.sub(r"^(\d+)\.\s+", r"\1, ", text, flags=re.MULTILINE)
 
     # Remove any remaining stray markdown characters
     text = re.sub(r"(?<![a-zA-Z0-9])[\*_~`#](?![a-zA-Z0-9])", "", text)
@@ -161,8 +165,16 @@ def strip_for_tts(text: str) -> str:
     # Remove HTML tags if any slipped through
     text = re.sub(r"<[^>]+>", "", text)
 
-    # Collapse multiple blank lines
-    text = re.sub(r"\n{3,}", "\n\n", text)
+    # Convert paragraph breaks to natural pauses (double newline → period + space)
+    text = re.sub(r"\n{2,}", ". ", text)
+
+    # Single newlines → comma for slight pause
+    text = re.sub(r"\n", ", ", text)
+
+    # Clean up double punctuation from conversions
+    text = re.sub(r"[.,]{2,}", ".", text)
+    text = re.sub(r"\.\s*,", ".", text)
+    text = re.sub(r",\s*\.", ".", text)
 
     # Collapse multiple spaces
     text = re.sub(r" {2,}", " ", text)

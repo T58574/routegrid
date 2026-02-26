@@ -1,0 +1,311 @@
+import asyncio
+import atexit
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+import yaml
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class MCPServerConnection:
+    name: str
+    config: dict
+    session: ClientSession | None = None
+    tools: list[str] = field(default_factory=list)
+    _cm_transport: Any = None
+    _cm_session: Any = None
+    _http_client: Any = None
+    _connected: bool = False
+
+
+class MCPManager:
+    CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "mcp_servers.yaml")
+    MAX_TOOLS_PER_SERVER = 50
+    _SERVER_NAME_RE = re.compile(r"^[a-z0-9_-]+$")
+
+    def __init__(self, tool_registry, config_path: str | None = None):
+        self._registry = tool_registry
+        self._config_path = config_path or self.CONFIG_PATH
+        self._servers: dict[str, MCPServerConnection] = {}
+        self._reload_locks: dict[str, asyncio.Lock] = {}
+        atexit.register(self._atexit_cleanup)
+
+    async def start(self) -> dict[str, bool]:
+        config = self._load_config()
+        results: dict[str, bool] = {}
+        for name, server_config in config.items():
+            if not server_config.get("enabled", True):
+                continue
+            server = MCPServerConnection(name=name, config=server_config)
+            self._servers[name] = server
+            self._reload_locks[name] = asyncio.Lock()
+            try:
+                await self._connect_server(server)
+                await self._register_tools(server)
+                results[name] = True
+            except Exception as e:
+                logger.warning(f"MCP '{name}': failed to connect — {e}")
+                results[name] = False
+        return results
+
+    async def stop(self):
+        for server in list(self._servers.values()):
+            try:
+                await self._disconnect_server(server)
+            except Exception as e:
+                logger.error(f"MCP '{server.name}': error during stop — {e}")
+        self._servers.clear()
+        self._reload_locks.clear()
+
+    async def reload_server(self, name: str) -> bool:
+        if name not in self._servers:
+            return False
+        async with self._reload_locks[name]:
+            server = self._servers[name]
+            try:
+                await self._disconnect_server(server)
+                self._registry.unregister_mcp_group(f"mcp_{name}")
+                config = self._load_config()
+                new_config = config.get(name)
+                if not new_config:
+                    logger.warning(f"MCP '{name}': not found in config after reload")
+                    return False
+                server.config = new_config
+                server.tools = []
+                await self._connect_server(server)
+                await self._register_tools(server)
+                return True
+            except Exception as e:
+                logger.error(f"MCP '{name}': reload failed — {e}")
+                return False
+
+    async def install_server(self, name: str, config: dict) -> tuple[bool, str]:
+        """Connect a new server at runtime. Returns (success, error_message)."""
+        if name in self._servers:
+            return False, "Server already exists"
+        server = MCPServerConnection(name=name, config=config)
+        self._servers[name] = server
+        self._reload_locks[name] = asyncio.Lock()
+        try:
+            await self._connect_server(server)
+            await self._register_tools(server)
+            return True, ""
+        except Exception as e:
+            logger.error(f"MCP '{name}': install failed — {e}")
+            self._servers.pop(name, None)
+            self._reload_locks.pop(name, None)
+            return False, str(e)
+
+    async def uninstall_server(self, name: str) -> bool:
+        """Disconnect and remove a server at runtime."""
+        server = self._servers.get(name)
+        if not server:
+            return False
+        try:
+            await self._disconnect_server(server)
+        except Exception as e:
+            logger.error(f"MCP '{name}': disconnect error during uninstall — {e}")
+        self._registry.unregister_mcp_group(f"mcp_{name}")
+        self._servers.pop(name, None)
+        self._reload_locks.pop(name, None)
+        return True
+
+    def get_installed_names(self) -> set[str]:
+        """Return set of server names from loaded YAML config."""
+        config = self._load_config()
+        return set(config.keys())
+
+    def get_servers_info(self) -> list[dict]:
+        result = []
+        for name, server in self._servers.items():
+            result.append({
+                "name": name,
+                "transport": server.config.get("transport", "stdio"),
+                "connected": server._connected,
+                "tools_count": len(server.tools),
+                "tools": list(server.tools),
+                "enabled": server.config.get("enabled", True),
+            })
+        return result
+
+    async def _connect_server(self, server: MCPServerConnection):
+        transport = server.config.get("transport", "stdio")
+        try:
+            if transport == "stdio":
+                env = self._resolve_env(server.config.get("env", {}))
+                full_env = {**os.environ, **env}
+                params = StdioServerParameters(
+                    command=server.config["command"],
+                    args=server.config.get("args", []),
+                    env=full_env,
+                )
+                transport_cm = stdio_client(params)
+                read_stream, write_stream = await transport_cm.__aenter__()
+                server._cm_transport = transport_cm
+            elif transport == "http":
+                url = server.config["url"]
+                self._validate_transport(server)
+                headers = self._resolve_env(server.config.get("headers", {}))
+                http_client = httpx.AsyncClient(headers=headers) if headers else None
+                if http_client:
+                    await http_client.__aenter__()
+                    server._http_client = http_client
+                transport_cm = streamable_http_client(url=url, http_client=http_client)
+                read_stream, write_stream, _ = await transport_cm.__aenter__()
+                server._cm_transport = transport_cm
+            else:
+                raise ValueError(f"Unsupported transport: {transport}")
+
+            session_cm = ClientSession(read_stream, write_stream)
+            server.session = await session_cm.__aenter__()
+            server._cm_session = session_cm
+            await server.session.initialize()
+            server._connected = True
+        except Exception:
+            if server._cm_session:
+                try:
+                    await server._cm_session.__aexit__(None, None, None)
+                except Exception:
+                    pass
+            if server._cm_transport:
+                try:
+                    await server._cm_transport.__aexit__(None, None, None)
+                except Exception:
+                    pass
+            if server._http_client:
+                try:
+                    await server._http_client.__aexit__(None, None, None)
+                except Exception:
+                    pass
+            server.session = None
+            server._cm_transport = None
+            server._cm_session = None
+            server._http_client = None
+            server._connected = False
+            raise
+
+    async def _disconnect_server(self, server: MCPServerConnection):
+        if server._cm_session:
+            try:
+                await server._cm_session.__aexit__(None, None, None)
+            except Exception as e:
+                logger.error(f"MCP '{server.name}': session exit error — {e}")
+        if server._cm_transport:
+            try:
+                await server._cm_transport.__aexit__(None, None, None)
+            except Exception as e:
+                logger.error(f"MCP '{server.name}': transport exit error — {e}")
+        if server._http_client:
+            try:
+                await server._http_client.__aexit__(None, None, None)
+            except Exception as e:
+                logger.error(f"MCP '{server.name}': http client exit error — {e}")
+        server.session = None
+        server._cm_transport = None
+        server._cm_session = None
+        server._http_client = None
+        server._connected = False
+
+    async def _register_tools(self, server: MCPServerConnection):
+        result = await server.session.list_tools()
+        mcp_tools = result.tools
+
+        tools_filter = set(server.config.get("tools_filter", []))
+        if tools_filter:
+            mcp_tools = [t for t in mcp_tools if t.name in tools_filter]
+
+        if len(mcp_tools) > self.MAX_TOOLS_PER_SERVER:
+            logger.warning(
+                f"MCP '{server.name}': {len(mcp_tools)} tools exceed limit {self.MAX_TOOLS_PER_SERVER}, truncating"
+            )
+            mcp_tools = mcp_tools[: self.MAX_TOOLS_PER_SERVER]
+        elif len(mcp_tools) > 30:
+            logger.warning(f"MCP '{server.name}': {len(mcp_tools)} tools is large, may affect LLM context")
+
+        for tool in mcp_tools:
+            tool_name = f"mcp_{server.name}_{re.sub(r'[^a-z0-9_]', '_', tool.name.lower())}"
+            wrapper = self._make_tool_wrapper(server, tool.name)
+            schema = tool.inputSchema or {"type": "object", "properties": {}}
+            self._registry.register(
+                name=tool_name,
+                description=tool.description or "",
+                parameters=schema,
+                func=wrapper,
+            )
+            server.tools.append(tool_name)
+
+        self._registry.register_mcp_group(f"mcp_{server.name}", server.tools, f"MCP: {server.name}")
+        logger.info(f"MCP '{server.name}': registered {len(server.tools)} tools")
+
+    def _make_tool_wrapper(self, server: MCPServerConnection, original_tool_name: str):
+        async def wrapper(**kwargs) -> str:
+            if not server._connected or not server.session:
+                return f"[MCP:{server.name}] Error: server disconnected"
+            try:
+                result = await server.session.call_tool(original_tool_name, kwargs)
+                parts = []
+                for block in result.content:
+                    if hasattr(block, "text"):
+                        parts.append(block.text)
+                    else:
+                        parts.append(str(block))
+                text = "\n".join(parts)
+                return f"[MCP:{server.name}/{original_tool_name}] {text}"
+            except Exception as e:
+                logger.error(f"MCP tool {server.name}/{original_tool_name} failed: {e}")
+                return f"[MCP:{server.name}/{original_tool_name}] Error: {e}"
+
+        return wrapper
+
+    def _resolve_env(self, env_dict: dict) -> dict:
+        resolved = {}
+        for key, value in env_dict.items():
+            def replacer(m):
+                var = m.group(1)
+                val = os.environ.get(var, "")
+                if not val:
+                    logger.warning(f"MCP env var '{var}' is empty")
+                return val
+
+            resolved[key] = re.sub(r"\$\{(\w+)\}", replacer, str(value))
+        return resolved
+
+    def _load_config(self) -> dict:
+        if not os.path.exists(self._config_path):
+            return {}
+        with open(self._config_path, "r", encoding="utf-8") as f:
+            config = yaml.safe_load(f) or {}
+        servers = config.get("servers", {}) or {}
+        valid = {}
+        for name, cfg in servers.items():
+            if self._SERVER_NAME_RE.match(name):
+                valid[name] = cfg
+            else:
+                logger.warning(f"MCP: skipping server with invalid name '{name}'")
+        return valid
+
+    def _validate_transport(self, server: MCPServerConnection):
+        url = server.config.get("url", "")
+        if not url.startswith("https://"):
+            host = url.split("://")[-1].split("/")[0].split(":")[0]
+            if host not in ("localhost", "127.0.0.1"):
+                logger.warning(f"MCP '{server.name}': HTTP without TLS — data may be exposed")
+
+    def _atexit_cleanup(self):
+        for server in self._servers.values():
+            if server.config.get("transport", "stdio") == "stdio" and server._cm_transport:
+                try:
+                    proc = getattr(server._cm_transport, "process", None)
+                    if proc and proc.returncode is None:
+                        proc.kill()
+                except Exception:
+                    pass

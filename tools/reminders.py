@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from datetime import datetime
 
@@ -24,16 +23,15 @@ async def _reminder_fire(reminder_id: int, text: str, action_mode: str, repeat_c
     """Called when a reminder triggers."""
     try:
         if action_mode == "execute" and _orchestrator:
-            # Run text through LLM
-            response = await _orchestrator.process_message(text)
-            msg = f"🔔 Reminder #{reminder_id} (executed):\n{text}\n\nResult:\n{response}"
+            safe_text = f"[Scheduled reminder] {text}"
+            response = await _orchestrator.process_message(safe_text)
+            msg = f"Reminder #{reminder_id} (executed):\n{text}\n\nResult:\n{response}"
         else:
-            msg = f"🔔 Reminder #{reminder_id}:\n{text}"
+            msg = f"Reminder #{reminder_id}:\n{text}"
 
         if _notifier:
             await _notifier.send(msg)
 
-        # Mark one-time reminders as done
         if not repeat_cron:
             db = await get_connection()
             try:
@@ -57,7 +55,6 @@ def _schedule_reminder(reminder_id: int, text: str, remind_at: str, repeat_cron:
     job_id = f"reminder_{reminder_id}"
 
     if repeat_cron:
-        # Parse cron: "minute hour day month day_of_week"
         parts = repeat_cron.strip().split()
         if len(parts) == 5:
             _scheduler.add_job(
@@ -73,7 +70,6 @@ def _schedule_reminder(reminder_id: int, text: str, remind_at: str, repeat_cron:
                 replace_existing=True,
             )
     else:
-        # One-time reminder
         try:
             dt = datetime.fromisoformat(remind_at)
             _scheduler.add_job(
@@ -110,6 +106,8 @@ async def load_active_reminders():
         await db.close()
 
 
+# --- Individual functions (used by web_server.py directly) ---
+
 async def create_reminder(
     text: str,
     remind_at: str,
@@ -122,25 +120,16 @@ async def create_reminder(
 
     cron_val = repeat_cron if repeat_cron else None
 
-    # Validate cron format: must have exactly 5 fields
     if cron_val:
         cron_parts = cron_val.strip().split()
         if len(cron_parts) != 5:
             return f"Invalid cron format: '{cron_val}'. Need exactly 5 fields: minute hour day month day_of_week"
 
-    # For cron reminders, remind_at is just a reference timestamp
-    # For one-time reminders, it must be a valid future datetime
     try:
         dt = datetime.fromisoformat(remind_at)
     except ValueError:
-        if cron_val:
-            # Cron reminder — use current time as reference
-            dt = datetime.now()
-            remind_at = dt.isoformat()
-        else:
-            return f"Invalid date format: '{remind_at}'. Use ISO format: 2026-02-27T18:00:00"
+        return f"Invalid date format: '{remind_at}'. Use ISO format: 2026-02-27T18:00:00"
 
-    # For one-time reminders, check that the date is in the future
     if not cron_val and dt <= datetime.now():
         return f"Reminder date '{remind_at}' is in the past. Please specify a future date."
 
@@ -155,7 +144,6 @@ async def create_reminder(
     finally:
         await db.close()
 
-    # Schedule the job
     try:
         _schedule_reminder(rid, text, remind_at, cron_val, action_mode)
     except Exception as e:
@@ -191,8 +179,8 @@ async def list_reminders(include_done: bool = False) -> str:
         lines = [f"Reminders ({len(rows)}):"]
         for row in rows:
             rid, text, remind_at, repeat_cron, action_mode, is_done, created = row
-            status = "✅" if is_done else "⏰"
-            mode = "🤖" if action_mode == "execute" else "🔔"
+            status = "done" if is_done else "active"
+            mode = "exec" if action_mode == "execute" else "notify"
 
             try:
                 dt = datetime.fromisoformat(remind_at)
@@ -201,7 +189,7 @@ async def list_reminders(include_done: bool = False) -> str:
                 time_str = remind_at
 
             cron_str = f" (repeat: {repeat_cron})" if repeat_cron else ""
-            lines.append(f"  {status} #{rid} {mode} [{time_str}]{cron_str} {text}")
+            lines.append(f"  [{status}] #{rid} [{mode}] {time_str}{cron_str} {text}")
 
         return "\n".join(lines)
     finally:
@@ -222,7 +210,6 @@ async def delete_reminder(reminder_id: int) -> str:
     finally:
         await db.close()
 
-    # Remove scheduled job
     if _scheduler:
         job_id = f"reminder_{reminder_id}"
         try:
@@ -233,70 +220,84 @@ async def delete_reminder(reminder_id: int) -> str:
     return f"Reminder #{reminder_id} ({row[0]}) deleted"
 
 
+# --- Unified tool dispatcher ---
+
+async def reminders(
+    action: str,
+    text: str = "",
+    remind_at: str = "",
+    repeat_cron: str = "",
+    action_mode: str = "notify",
+    reminder_id: int = 0,
+    include_done: bool = False,
+) -> str:
+    """Unified reminders tool -- create, list, or delete reminders."""
+    if action == "create":
+        if not text:
+            return "Error: 'text' is required for action='create'"
+        if not remind_at:
+            return "Error: 'remind_at' is required for action='create'"
+        return await create_reminder(text, remind_at, repeat_cron, action_mode)
+
+    if action == "list":
+        return await list_reminders(include_done)
+
+    if action == "delete":
+        if not reminder_id:
+            return "Error: 'reminder_id' is required for action='delete'"
+        return await delete_reminder(reminder_id)
+
+    return f"Unknown action '{action}'. Use: create, list, delete"
+
+
 def get_tool_definitions() -> list[dict]:
     """Return tool definitions for registration."""
     return [
         {
-            "name": "create_reminder",
+            "name": "reminders",
             "description": (
-                "Create a reminder. One-time or repeating (cron). "
-                "action_mode='notify' sends a text notification, 'execute' runs the text through LLM. "
-                "For one-time: set remind_at to ISO datetime (e.g. '2026-02-27T18:00:00'). "
-                "For repeating: set repeat_cron to cron pattern (e.g. '0 20 * * *' = daily at 20:00)."
+                "Manage reminders. Actions:\n"
+                "- create: Set a reminder (requires text + remind_at in ISO format, optional repeat_cron, action_mode)\n"
+                "- list: List active reminders (optional include_done=true)\n"
+                "- delete: Delete a reminder (requires reminder_id)\n"
+                "action_mode: 'notify' sends notification, 'execute' runs text through LLM."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "list", "delete"],
+                        "description": "Action to perform",
+                    },
                     "text": {
                         "type": "string",
-                        "description": "Reminder text (what to remind about)",
+                        "description": "Reminder text (for create)",
                     },
                     "remind_at": {
                         "type": "string",
-                        "description": "ISO datetime for the reminder (e.g. '2026-02-27T18:00:00')",
+                        "description": "ISO datetime (for create, e.g. '2026-02-27T18:00:00')",
                     },
                     "repeat_cron": {
                         "type": "string",
-                        "description": "Cron pattern for repeating reminders (e.g. '0 9 * * *' for daily at 9:00)",
+                        "description": "Cron pattern for repeating (for create, e.g. '0 9 * * *')",
                     },
                     "action_mode": {
                         "type": "string",
                         "enum": ["notify", "execute"],
-                        "description": "'notify' for text notification, 'execute' to run through LLM",
+                        "description": "'notify' for text notification, 'execute' to run through LLM (for create)",
                     },
-                },
-                "required": ["text", "remind_at"],
-            },
-            "func": create_reminder,
-        },
-        {
-            "name": "list_reminders",
-            "description": "List all active reminders. Set include_done=true to also show completed ones.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "include_done": {
-                        "type": "boolean",
-                        "description": "Include completed reminders (false by default)",
-                    },
-                },
-                "required": [],
-            },
-            "func": list_reminders,
-        },
-        {
-            "name": "delete_reminder",
-            "description": "Delete a reminder by its ID and cancel the scheduled job.",
-            "parameters": {
-                "type": "object",
-                "properties": {
                     "reminder_id": {
                         "type": "integer",
-                        "description": "Reminder ID to delete",
+                        "description": "Reminder ID (for delete)",
+                    },
+                    "include_done": {
+                        "type": "boolean",
+                        "description": "Include completed reminders (for list)",
                     },
                 },
-                "required": ["reminder_id"],
+                "required": ["action"],
             },
-            "func": delete_reminder,
+            "func": reminders,
         },
     ]

@@ -1,3 +1,10 @@
+"""Volume control — UI-only module.
+
+NOT registered in ToolRegistry (not an LLM tool).
+Called directly from web_server.py REST endpoints (/api/volume).
+Has get_tool_definitions() for consistency but it is intentionally
+not imported in registry.register_all_tools().
+"""
 import asyncio
 import logging
 import subprocess
@@ -14,7 +21,7 @@ using System;
 using System.Runtime.InteropServices;
 
 [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {
+public interface IAudioEndpointVolume {
     int _0(); int _1(); int _2(); int _3(); int _4(); int _5(); int _6(); int _7(); int _8(); int _9(); int _10(); int _11(); int _12();
     int GetMasterVolumeLevelScalar(out float level);
     int SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
@@ -24,17 +31,17 @@ interface IAudioEndpointVolume {
 }
 
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {
+public interface IMMDevice {
     int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 }
 
 [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {
+public interface IMMDeviceEnumerator {
     int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
 }
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-class MMDeviceEnumeratorComObject { }
+public class MMDeviceEnumeratorComObject { }
 
 public class AudioManager {
     public static IAudioEndpointVolume GetVolumeObject() {

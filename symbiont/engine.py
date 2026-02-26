@@ -30,6 +30,7 @@ class SymbiontEngine:
         self._db_factory = db_factory
         self._scheduler = scheduler
         self._router = provider_router
+        self._shown_suggestions: set[str] = set()  # track sent suggestion keys
 
     async def initialize(self):
         """Load monitor configs from DB, register default monitors, schedule jobs."""
@@ -136,6 +137,26 @@ class SymbiontEngine:
         if self.habit_tracker:
             await self.habit_tracker.track_interaction(text, tool_calls or [])
 
+    async def analyze_habits(self):
+        """Run habit pattern decay/cleanup, then send any new automation suggestions."""
+        if not self.habit_tracker:
+            return
+        await self.habit_tracker.analyze_patterns()
+        await self.check_suggestions()
+
+    async def check_suggestions(self):
+        """Send unseen automation suggestions from confirmed habits."""
+        if not self.habit_tracker:
+            return
+        suggestions = await self.habit_tracker.suggest_automation()
+        for s in suggestions:
+            key = s["monitor_type"] + ":" + s["action"]
+            if key in self._shown_suggestions:
+                continue
+            self._shown_suggestions.add(key)
+            await self.send_alert(s["message"])
+            logger.info("Automation suggestion sent: %s", key)
+
     async def send_alert(self, text: str, parse_mode: str = "HTML"):
         """Send proactive notification via NotificationService."""
         if self._notifier:
@@ -199,3 +220,4 @@ class SymbiontEngine:
             instance = cls(config=current_config)
             self.monitors[monitor_type] = instance
             self._schedule_monitors()
+

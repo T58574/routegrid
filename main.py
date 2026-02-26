@@ -1,12 +1,14 @@
 import asyncio
 import logging
+from typing import Callable, Optional
+
 from config import settings
 from cli import print_banner, setup_logging, StartupDisplay
 from memory.manager import MemoryManager
 from memory.storage import get_backend
 from memory.summarizer import Summarizer
 from memory.db import get_connection, init_db
-from audio.stt import SpeechToText
+from audio.stt import STTManager
 from audio.tts import TextToSpeech
 from tools.registry import ToolRegistry
 from tools.app_database import AppDatabase
@@ -32,14 +34,14 @@ from symbiont.sources.rss_feed import RSS_FEEDS
 from tools.symbiont_tools import set_engine_ref
 from tools.feed_tools import set_content_manager
 
-setup_logging()
 logger = logging.getLogger("NEXUS")
 
 
-async def main():
-    print_banner()
-    startup = StartupDisplay()
-    scheduler_ref = None
+async def initialize_nexus(write_callback: Optional[Callable] = None):
+    """Initialize all NEXUS components. Returns NexusState (imported lazily from cli.tui)."""
+    from cli.tui import NexusState
+
+    startup = StartupDisplay(write_callback=write_callback)
 
     # Initialize DB schema (notes, reminders, etc.)
     await init_db()
@@ -64,6 +66,26 @@ async def main():
     skill_router = SkillRouter(tool_registry=tools)
     startup.step("Tools", detail=f"{len(tools.list_tools())} tools, {len(skill_router._skills)} skills")
 
+    # MCP servers (external tools via Model Context Protocol)
+    mcp_manager = None
+    try:
+        from mcp_client import MCPManager
+        mcp_manager = MCPManager(tool_registry=tools)
+        mcp_results = await mcp_manager.start()
+        connected = [n for n, ok in mcp_results.items() if ok]
+        if connected:
+            startup.step("MCP", detail=f"{', '.join(connected)}")
+        else:
+            startup.step("MCP", status="skip", detail="no servers")
+    except Exception as e:
+        if mcp_manager:
+            try:
+                await mcp_manager.stop()
+            except Exception:
+                pass
+        mcp_manager = None
+        startup.step("MCP", status="warn", detail=str(e))
+
     # Context with cloud persistence, summarization, and session context
     context = ConversationContext(
         storage=storage,
@@ -74,7 +96,7 @@ async def main():
     )
 
     # Audio
-    stt = SpeechToText()
+    stt = STTManager()
     tts = TextToSpeech()
     startup.step("Audio")
 
@@ -206,11 +228,13 @@ async def main():
         app_db=app_db,
         auth_token=settings.web_auth_token,
         notifier=notifier,
+        mcp_manager=mcp_manager,
     )
     web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
-    web_url = f"http://{web_host}:{settings.web_port}"
-    startup.step("Web UI", detail=web_url)
+    startup.step("Web UI")
 
+    from cli.net_utils import get_lan_ip
+    display_ip = get_lan_ip() or web_host
     startup.summary({
         "providers": provider_names,
         "tools": len(tools.list_tools()),
@@ -218,20 +242,62 @@ async def main():
         "feeds": len(content_manager.get_feeds()),
         "monitors": len(symbiont_engine.monitors),
         "storage": storage_name,
-        "web_url": web_url,
+        "web_url": f"http://{display_ip}:{settings.web_port}",
     })
 
+    return NexusState(
+        router=router,
+        orchestrator=orchestrator,
+        scheduler=scheduler_ref,
+        memory=memory,
+        symbiont_engine=symbiont_engine,
+        content_manager=content_manager,
+        summarizer=summarizer,
+        web_app=web_app,
+        web_host=web_host,
+        web_port=settings.web_port,
+        auth_token=settings.web_auth_token,
+        storage_name=storage_name,
+        tools_count=len(tools.list_tools()),
+        skills_count=len(skill_router._skills),
+        feeds_count=len(content_manager.get_feeds()),
+        provider_names=provider_names,
+        mcp_manager=mcp_manager,
+    )
+
+
+async def main_headless():
+    """Original behavior: banner → startup steps → Uvicorn blocks forever."""
+    setup_logging()
+    print_banner()
+
+    state = await initialize_nexus()
+
     # Web server is the main blocking loop
+    startup = StartupDisplay()
     try:
-        await start_web_server(web_app, host=web_host, port=settings.web_port)
+        await start_web_server(state.web_app, host=state.web_host, port=state.web_port)
     finally:
+        if state.mcp_manager:
+            await state.mcp_manager.stop()
         startup.shutdown()
-        if scheduler_ref and scheduler_ref.running:
-            scheduler_ref.shutdown(wait=False)
+        if state.scheduler and state.scheduler.running:
+            state.scheduler.shutdown(wait=False)
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    import sys
+    from cli.setup import run_cli
+
+    if run_cli(sys.argv[1:]):
+        sys.exit(0)
+
+    if "--headless" in sys.argv:
+        try:
+            asyncio.run(main_headless())
+        except KeyboardInterrupt:
+            pass
+    else:
+        from cli.tui import NexusApp
+        app = NexusApp()
+        app.run()

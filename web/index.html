@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NEXUS</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
     <header id="header">
@@ -30,10 +33,21 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v2m6.4 1.6l-1.4 1.4M22 12h-2M17.6 18.4l-1.4-1.4M12 22v-2M6.4 18.4l1.4-1.4M2 12h2M6.4 5.6l1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
                     <span>Погода</span>
                 </button>
-                <button class="tool-chip" data-action="Покажи информацию о системе" title="Система">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
-                    <span>Система</span>
-                </button>
+                <div class="media-controls">
+                    <button class="media-btn" data-media="previous" title="Предыдущий">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4"/><line x1="5" y1="4" x2="5" y2="20" stroke="currentColor" stroke-width="2"/></svg>
+                    </button>
+                    <button class="media-btn media-play" data-media="play" title="Play/Pause">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
+                    </button>
+                    <button class="media-btn" data-media="next" title="Следующий">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20"/><line x1="19" y1="4" x2="19" y2="20" stroke="currentColor" stroke-width="2"/></svg>
+                    </button>
+                    <button class="media-btn volume-btn" id="mute-toggle" title="Mute">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                    </button>
+                    <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="50" title="Громкость">
+                </div>
                 <button class="tool-chip" data-action="Покажи мои заметки" title="Заметки">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     <span>Заметки</span>
@@ -64,6 +78,10 @@
             <div class="modal-header">
                 <span class="modal-label">ТРАНСКРИБАЦИЯ</span>
                 <button id="transcribe-modal-close" class="modal-close">&times;</button>
+            </div>
+            <div id="stt-provider-row" class="stt-provider-row">
+                <span class="stt-provider-label">Провайдер:</span>
+                <div id="stt-provider-buttons" class="stt-provider-buttons"></div>
             </div>
             <div id="transcribe-status" class="transcribe-status">
                 <div class="transcribe-ready">
@@ -106,7 +124,10 @@
         <a href="#symbiont" class="nav-item" data-section="symbiont">🤖 Симбионт</a>
         <a href="#memory" class="nav-item" data-section="memory">🧠 Память</a>
         <a href="#apps" class="nav-item" data-section="apps">📦 Приложения</a>
+        <a href="#tools" class="nav-item" data-section="tools">🛠 Инструменты</a>
+        <a href="#marketplace" class="nav-item" data-section="marketplace">🏪 Маркетплейс</a>
         <a href="#models" class="nav-item" data-section="models">🔧 Модели</a>
+        <a href="#architecture" class="nav-item" data-section="architecture">🔬 Архитектура</a>
     </nav>
 
     <main id="content"></main>
@@ -116,6 +137,9 @@
     <script src="/js/api.js"></script>
     <script src="/js/chat.js"></script>
     <script src="/js/dashboard.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+    <script src="/js/architecture.js"></script>
+    <script src="/js/marketplace.js"></script>
     <script src="/js/app.js"></script>
 </body>
 </html>

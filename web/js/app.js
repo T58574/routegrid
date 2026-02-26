@@ -1,6 +1,6 @@
 window.NexusApp = (function() {
     let currentSection = 'chat';
-    const sections = ['chat', 'status', 'notes', 'feeds', 'symbiont', 'memory', 'apps', 'models'];
+    const sections = ['chat', 'status', 'notes', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'marketplace', 'models', 'architecture'];
 
     function init() {
         // Nav items
@@ -37,6 +37,9 @@ window.NexusApp = (function() {
         // Transcription tool
         _initTranscriber();
 
+        // Volume/Media controls
+        _initMediaControls();
+
         // Clear context button
         document.getElementById('clear-context-btn').addEventListener('click', function() {
             NexusAPI.post('/api/clear').then(function() {
@@ -56,12 +59,18 @@ window.NexusApp = (function() {
         });
 
         // Connect WebSocket
-        NexusAPI.connectChat(
-            function(chunk) { NexusChat.onChunk(chunk); },
-            function(tool) { NexusChat.onTool(tool); },
-            function() { NexusChat.onDone(); },
-            function(err) { NexusChat.onError(err); }
-        );
+        NexusAPI.connectChat({
+            onChunk: function(chunk) { NexusChat.onChunk(chunk); },
+            onTool: function(tool) { NexusChat.onTool(tool); },
+            onDone: function() { NexusChat.onDone(); },
+            onError: function(err) { NexusChat.onError(err); },
+            onPlan: function(data) { NexusChat.onPlan(data); },
+            onPlanStep: function(data) { NexusChat.onPlanStep(data); },
+            onPlanComplete: function(data) { NexusChat.onPlanComplete(data); },
+            onParallelPlan: function(data) { NexusChat.onParallelPlan(data); },
+            onParallelPlanComplete: function(data) { NexusChat.onParallelPlanComplete(data); },
+            onSubagentEvent: function(data) { NexusChat.onSubagentEvent(data); },
+        });
 
         // Notification toasts
         NexusAPI.onNotification(function(text) {
@@ -111,7 +120,10 @@ window.NexusApp = (function() {
             case 'symbiont': NexusDashboard.renderSymbiont(content); break;
             case 'memory': NexusDashboard.renderMemory(content); break;
             case 'apps': NexusDashboard.renderApps(content); break;
+            case 'tools': NexusDashboard.renderTools(content); break;
+            case 'marketplace': NexusMarketplace.render(content); break;
             case 'models': NexusDashboard.renderModels(content); break;
+            case 'architecture': NexusArchitecture.render(content); break;
         }
     }
 
@@ -143,8 +155,37 @@ window.NexusApp = (function() {
         var copyBtn = document.getElementById('transcribe-copy');
         var sendBtn = document.getElementById('transcribe-send');
         var retryBtn = document.getElementById('transcribe-retry');
+        var providerRow = document.getElementById('stt-provider-row');
+        var providerBtns = document.getElementById('stt-provider-buttons');
+
+        // Load STT providers
+        function _loadProviders() {
+            NexusAPI.get('/api/stt/provider').then(function(data) {
+                providerBtns.innerHTML = '';
+                if (data.available.length < 2) {
+                    providerRow.style.display = 'none';
+                    return;
+                }
+                providerRow.style.display = '';
+                data.available.forEach(function(name) {
+                    var btn = document.createElement('button');
+                    btn.className = 'stt-provider-btn' + (name === data.provider ? ' active' : '');
+                    btn.textContent = name === 'groq' ? 'Groq Whisper' : name === 'speechmatics' ? 'Speechmatics' : name;
+                    btn.addEventListener('click', function() {
+                        NexusAPI.post('/api/stt/provider', { provider: name }).then(function() {
+                            providerBtns.querySelectorAll('.stt-provider-btn').forEach(function(b) { b.classList.remove('active'); });
+                            btn.classList.add('active');
+                        }).catch(console.error);
+                    });
+                    providerBtns.appendChild(btn);
+                });
+            }).catch(function() {
+                providerRow.style.display = 'none';
+            });
+        }
 
         openBtn.addEventListener('click', function() {
+            _loadProviders();
             modal.classList.remove('hidden');
             _tResetUI();
         });
@@ -263,15 +304,7 @@ window.NexusApp = (function() {
             var formData = new FormData();
             formData.append('file', blob, 'voice.webm');
 
-            var headers = {};
-            var token = NexusAPI.getToken();
-            if (token) headers['Authorization'] = 'Bearer ' + token;
-
-            fetch('/api/voice', { method: 'POST', body: formData, headers: headers })
-                .then(function(resp) {
-                    if (!resp.ok) throw new Error('STT error');
-                    return resp.json();
-                })
+            NexusAPI.postForm('/api/voice', formData)
                 .then(function(data) {
                     _tLastText = (data.text || '').trim();
                     if (_tLastText) {
@@ -297,6 +330,56 @@ window.NexusApp = (function() {
                     recordBtn.className = 'transcribe-record-btn';
                     recordLabel.textContent = 'Попробовать снова';
                 });
+        }
+    }
+
+    // ── Volume / Media controls ──────────────────────────────────────
+    function _initMediaControls() {
+        var slider = document.getElementById('volume-slider');
+        var muteBtn = document.getElementById('mute-toggle');
+        var mediaBtns = document.querySelectorAll('.media-btn[data-media]');
+        var _muted = false;
+        var _debounce = null;
+
+        // Load initial volume
+        NexusAPI.get('/api/volume').then(function(data) {
+            slider.value = data.level;
+            _muted = data.muted;
+            _updateMuteIcon();
+        }).catch(function() {});
+
+        // Volume slider
+        slider.addEventListener('input', function() {
+            if (_debounce) clearTimeout(_debounce);
+            _debounce = setTimeout(function() {
+                NexusAPI.post('/api/volume', { level: parseInt(slider.value) }).catch(console.error);
+            }, 150);
+        });
+
+        // Mute toggle
+        muteBtn.addEventListener('click', function() {
+            _muted = !_muted;
+            NexusAPI.post('/api/volume', { muted: _muted }).then(function() {
+                _updateMuteIcon();
+            }).catch(console.error);
+        });
+
+        // Media buttons
+        mediaBtns.forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var action = this.dataset.media;
+                NexusAPI.post('/api/media', { action: action }).catch(console.error);
+            });
+        });
+
+        function _updateMuteIcon() {
+            if (_muted) {
+                muteBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+                muteBtn.classList.add('muted');
+            } else {
+                muteBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+                muteBtn.classList.remove('muted');
+            }
         }
     }
 

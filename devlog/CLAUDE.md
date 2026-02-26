@@ -26,23 +26,24 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 ```
 
 ## Файлы
-- `session-01-init.md` — Инициализация, провайдеры, базовые тулы, UI
-- `session-02-streaming-context.md` — TTS, стриминг, система контекстов
-- `session-03-tools-expansion.md` — Массовое расширение инструментов
-- `session-04-smart-tools-scheduler.md` — Умная фильтрация, планировщик, заметки
-- `session-05-provider-load-balancing.md` — Load balancing провайдеров, TPM tracking, compact tools
-- `session-06-rate-limits-tool-fixes.md` — Фикс rate limits, web_search, Cerebras tool blocking, Unicode валидация
-- `session-07-dynamic-model-management.md` — Config-driven модели, GenericOpenAIProvider, quirks, loader
-- `session-08-auto-continue.md` — Auto-continue для ReAct loop, устранение "Продолжить" кнопки
-- `session-09-critical-fixes.md` — Phase 1 critical fixes: tier routing, summarizer, tool safety, skills anchoring, provider exhaustion, quirks
-- `session-10-phase2-architecture.md` — Phase 2: model metadata, mode switch, context compression, task continuity
-- `session-11-critical-bugfixes.md` — Critical bugfixes: summarization, lock timeout, Gemini cap, hybrid masking, skills gate
-- `session-12-phase3-symbiont.md` — Phase 3: SymbiontEngine, 3 монитора, HabitTracker, BriefingGenerator, 3 тула
-- `session-13-token-optimization.md` — Token optimization: English prompts, tool results, translator module
-- `session-14-phase4-content-platform.md` — Phase 4: ContentFeed platform, 9 фидов, enhanced briefing, mood tracking
-- `session-15-interactive-guide.md` — Интерактивный /guide, обновлённый HELP_TEXT, единая _main_keyboard
-- `session-16-web-interface.md` — Web UI: FastAPI + Vanilla JS, WebSocket чат, дашборд
-- `session-17-web-security-review.md` — Web UI security review & fixes: XSS, CSP, token handling, validation, LAN IP detection
-- `session-18-weather-open-meteo.md` — Weather: wttr.in → Open-Meteo (бесплатный, без ключей, расширенные данные)
-- `session-19-telegram-to-webui-migration.md` — Миграция Telegram → Web UI: NotificationService, 13 endpoints, 6 фронтенд-страниц, telegram_bot stripped to alert-only
+
+### Архив (session 01–18)
+Фундамент проекта: init, провайдеры, тулы, scheduler, rate limits, config-driven модели, quirks, auto-continue, critical fixes (phases 1-2), symbiont (phase 3), token optimization, content platform (phase 4), interactive guide, Web UI + security review, Open-Meteo weather.
+
+### Актуальные (session 19–28)
+- `session-19` — Миграция Telegram → Web UI: NotificationService, 13 endpoints, alert-only bot
+- `session-20` — CLI: Rich-based логи, баннер, startup display, interactive setup
+- `session-21` — Фикс Anthropic setup: удаление OAuth, API key only
+- `session-22` — TTS: ElevenLabs + edge-tts. HabitTracker: suggest_automation
+- `session-23` — Voice UI: waveform, error handling, TTS playback
+- `session-24` — Router & Orchestrator: parallel tools, health tracking, session stats
+- `session-25` — Voice bugfixes: CSP, mic race condition, TTS errors
+- `session-26` — Multi-step planning: AgentPlanner, plan-execute-verify
+- `session-27` — Self-correction + retry, страница Инструменты
+- `session-28` — Glassmorphism redesign: CSS variables, backdrop-filter, glow
+- `session-29` — Sub-agent parallel execution: SubAgent/Coordinator, parallel plans, Web UI lanes
+- `session-30` — MCP Client review + bugfixes: 11 fixes (4 critical, 7 important), XSS, httpx leak, import crash
+- `session-31` — Architecture Graph: D3.js интерактивный граф архитектуры в Web UI, 13 нод, 20+ рёбер, improvements
+
+### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)

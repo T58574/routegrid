@@ -1,0 +1,38 @@
+/* NEXUS TUI — Textual CSS */
+
+Screen {
+    layout: vertical;
+}
+
+#status-header {
+    dock: top;
+    height: 1;
+    background: #1a1a2e;
+    color: #00d4ff;
+    text-style: bold;
+    padding: 0 2;
+    content-align: center middle;
+}
+
+#log {
+    height: 1fr;
+    border: round #00d4ff;
+    scrollbar-size: 1 1;
+    padding: 0 1;
+}
+
+#input-box {
+    dock: bottom;
+    height: 3;
+    border: round #00d4ff;
+    padding: 0 1;
+}
+
+#footer-bar {
+    dock: bottom;
+    height: 1;
+    background: #1a1a2e;
+    color: #666688;
+    padding: 0 2;
+    text-style: italic;
+}

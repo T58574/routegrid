@@ -207,12 +207,74 @@ class HabitTracker:
         # Refresh cache from DB
         await self.initialize()
 
-    async def suggest_automation(self) -> str | None:
-        """If a strong morning crypto pattern is detected, suggest automation."""
+    async def suggest_automation(self) -> list[dict]:
+        """Return actionable automation suggestions based on confirmed habits."""
         habits = await self.get_confirmed_habits()
-        for h in habits:
-            if h["pattern_type"] == "topic_frequency" and "morning_crypto" in h["pattern_key"]:
-                return (
-                    "Ты часто спрашиваешь курс крипты по утрам. Включить мониторинг?"
-                )
-        return None
+        suggestions = []
+
+        PATTERN_MAP = [
+            (
+                "morning_crypto",
+                "topic_frequency",
+                "Ты часто спрашиваешь курс крипты по утрам. Включить мониторинг крипты?",
+                "enable_monitor",
+                "crypto",
+            ),
+            (
+                "morning_weather",
+                "topic_frequency",
+                "Ты часто проверяешь погоду по утрам. Добавить погоду в утренний брифинг?",
+                "enable_briefing_section",
+                "weather",
+            ),
+            (
+                "evening_news",
+                "topic_frequency",
+                "Ты часто проверяешь новости по вечерам. Включить мониторинг новостей?",
+                "enable_monitor",
+                "news",
+            ),
+            (
+                "frequent_shell_sysinfo",
+                "tool_usage",
+                "Ты часто проверяешь состояние системы. Включить мониторинг здоровья системы?",
+                "enable_monitor",
+                "system",
+            ),
+            (
+                "morning_notes",
+                "topic_frequency",
+                "Ты часто проверяешь заметки и задачи по утрам. Включить задачи в утренний брифинг?",
+                "enable_briefing_section",
+                "notes",
+            ),
+            (
+                "morning_web",
+                "topic_frequency",
+                "Ты часто ищешь что-то в интернете по утрам. Предложить добавить веб-дайджест в брифинг?",
+                "suggest_tool",
+                "web_search",
+            ),
+            (
+                "evening_crypto",
+                "topic_frequency",
+                "Ты часто проверяешь курс крипты по вечерам. Включить вечерный мониторинг крипты?",
+                "enable_monitor",
+                "crypto",
+            ),
+            (
+                "frequent_web_search",
+                "tool_usage",
+                "Ты часто используешь веб-поиск. Подключить агрегатор новостей Hacker News?",
+                "suggest_tool",
+                "hackernews",
+            ),
+        ]
+
+        for pattern_key, pattern_type, message, action, monitor_type in PATTERN_MAP:
+            for h in habits:
+                if h["pattern_type"] == pattern_type and pattern_key in h["pattern_key"]:
+                    suggestions.append({"message": message, "action": action, "monitor_type": monitor_type})
+                    break
+
+        return suggestions

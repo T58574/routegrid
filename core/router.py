@@ -1,7 +1,8 @@
 import logging
 import time
+from collections import deque
 from typing import Optional
-from providers.base import BaseProvider, TaskType, CompletionResult, Message
+from providers.base import BaseProvider, TaskType
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,16 @@ COOLDOWN_TPM = 3.0      # TPM 429 — short wait, resets every minute
 COOLDOWN_RATE_LIMIT = 60.0  # RPM/RPD 429 — standard cooldown
 COOLDOWN_ERROR = 30.0    # Other errors
 
+# Health tracking
+HEALTH_MIN = 0.3         # Providers below this are skipped
+HEALTH_LATENCY_WINDOW = 10  # Number of recent response times to track
+
+# Capability requirements per task/request attribute
+_TASK_CAPABILITIES: dict[TaskType, str] = {
+    TaskType.VISION: "vision",
+    TaskType.CODING: "coding",
+}
+
 
 class ProviderRouter:
     """Routes requests to the best available provider based on task type, rate limits, and quota."""
@@ -25,6 +36,9 @@ class ProviderRouter:
     ):
         self.providers: dict[str, BaseProvider] = {}
         self.cooldowns: dict[str, float] = {}  # provider -> timestamp when available
+        self._health: dict[str, float] = {}           # provider -> health score [0.0, 1.0]
+        self._latency: dict[str, deque] = {}          # provider -> deque of response times
+        self._consec_failures: dict[str, int] = {}    # provider -> consecutive failure count
         self.ROUTING_TABLE: dict[TaskType, list[str]] = routing_table or {
             TaskType.CHAT: ["groq", "cerebras", "openrouter", "gemini"],
             TaskType.CODING: ["cerebras", "groq", "openrouter", "gemini"],
@@ -65,6 +79,36 @@ class ProviderRouter:
         deadline = self.cooldowns.get(provider_name, 0)
         return time.time() < deadline
 
+    def _health_score(self, provider_name: str) -> float:
+        return self._health.get(provider_name, 1.0)
+
+    def report_success(self, provider_name: str) -> None:
+        """Record a successful completion — improves health, resets failure streak."""
+        self._health[provider_name] = min(1.0, self._health.get(provider_name, 1.0) + 0.1)
+        self._consec_failures[provider_name] = 0
+
+    def report_failure(self, provider_name: str) -> None:
+        """Record a failed completion — degrades health, extends cooldown exponentially."""
+        self._health[provider_name] = max(0.0, self._health.get(provider_name, 1.0) - 0.3)
+        failures = self._consec_failures.get(provider_name, 0) + 1
+        self._consec_failures[provider_name] = failures
+        backoff = COOLDOWN_ERROR * (2 ** min(failures - 1, 4))
+        self.set_cooldown(provider_name, backoff)
+        logger.warning(f"Provider {provider_name} failure #{failures}, health={self._health[provider_name]:.1f}, backoff={backoff}s")
+
+    def report_latency(self, provider_name: str, seconds: float) -> None:
+        """Record a response latency sample (sliding window of last 10)."""
+        if provider_name not in self._latency:
+            self._latency[provider_name] = deque(maxlen=HEALTH_LATENCY_WINDOW)
+        self._latency[provider_name].append(seconds)
+
+    def get_avg_latency(self, provider_name: str) -> float:
+        """Return average latency for a provider; 0.0 if no data."""
+        samples = self._latency.get(provider_name)
+        if not samples:
+            return 0.0
+        return sum(samples) / len(samples)
+
     def select_provider(
         self,
         task_type: TaskType,
@@ -77,19 +121,33 @@ class ProviderRouter:
 
         prefer_light=True uses ROUTING_TABLE_LIGHT (Gemini/Cerebras first).
         estimated_tokens: rough token estimate for TPM budget check.
-        needs_tools=True skips providers where supports_tools is False.
+        needs_tools=True skips providers where supports_tools is False, and
+        requires selected model to have "tools" capability.
 
         Returns (provider, model) or None if no provider is available.
         """
         table = self.ROUTING_TABLE_LIGHT if prefer_light else self.ROUTING_TABLE
         candidates = table.get(task_type, table[TaskType.CHAT])
 
-        for name in candidates:
+        # Build required capabilities list
+        required_caps: list[str] = []
+        if needs_tools:
+            required_caps.append("tools")
+        task_cap = _TASK_CAPABILITIES.get(task_type)
+        if task_cap:
+            required_caps.append(task_cap)
+
+        # Build eligible list for first pass, then pick lowest latency among ties
+        eligible: list[tuple[int, float, str, BaseProvider, str]] = []  # (priority, latency, name, provider, model)
+        for idx, name in enumerate(candidates):
             provider = self.providers.get(name)
             if not provider or not provider.is_available() or self._is_on_cooldown(name):
                 continue
             if needs_tools and not provider.supports_tools:
                 logger.debug(f"Skipping {name} (no tool support)")
+                continue
+            if self._health_score(name) < HEALTH_MIN:
+                logger.info(f"Skipping {name} (health {self._health_score(name):.1f})")
                 continue
 
             # Determine if we should use light model
@@ -106,11 +164,21 @@ class ProviderRouter:
                 logger.info(f"Skipping {name} (TPM budget insufficient for ~{estimated_tokens} tokens)")
                 continue
 
-            model = provider.get_model_for_task(task_type, light=use_light, max_tier=max_tier)
+            model = provider.get_model_for_task(
+                task_type, light=use_light, max_tier=max_tier, required_capabilities=required_caps
+            )
             if not model:
                 continue
+            eligible.append((idx, self.get_avg_latency(name), name, provider, model))
+
+        if eligible:
+            # Sort by routing priority first, then latency as tiebreaker
+            eligible.sort(key=lambda x: (x[0], x[1]))
+            _, _, name, provider, model = eligible[0]
+            quota = provider.get_quota_percent()
+            use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
             tier = "light" if use_light else "heavy"
-            logger.debug(f"Selected {name}/{model} ({tier}, quota {quota:.0%}) for {task_type.value}")
+            logger.debug(f"Selected {name}/{model} ({tier}, quota {quota:.0%}, latency {self.get_avg_latency(name):.2f}s) for {task_type.value}")
             return provider, model
 
         # Fallback: try any provider with remaining quota (even critical), ignore TPM
@@ -122,13 +190,15 @@ class ProviderRouter:
                 continue
             quota = provider.get_quota_percent()
             if quota < 1.0:
-                model = provider.get_model_for_task(task_type, light=True, max_tier=max_tier)
+                model = provider.get_model_for_task(
+                    task_type, light=True, max_tier=max_tier, required_capabilities=required_caps
+                )
                 if not model:
                     continue
                 logger.warning(f"Fallback to {name}/{model} (quota {quota:.0%})")
                 return provider, model
 
-        # Last resort: ignore cooldowns entirely
+        # Last resort: ignore cooldowns and capabilities entirely
         for name in candidates:
             provider = self.providers.get(name)
             if not provider or not provider.is_available():
@@ -142,61 +212,3 @@ class ProviderRouter:
 
         logger.error(f"No available provider for task type: {task_type.value}")
         return None
-
-    async def complete(
-        self,
-        messages: list[Message],
-        task_type: TaskType = TaskType.CHAT,
-        tools: Optional[list] = None,
-        prefer_light: bool = False,
-    ) -> CompletionResult:
-        """Route a completion request with automatic fallback on rate limits.
-
-        Alternative method not used by Orchestrator (which handles routing externally).
-        Tries providers in priority order. On 429 RateLimitError, sets a
-        cooldown and moves to next provider.
-        """
-        needs_tools = bool(tools)
-        table = self.ROUTING_TABLE_LIGHT if prefer_light else self.ROUTING_TABLE
-        candidates = table.get(task_type, table[TaskType.CHAT])
-        last_error: Optional[Exception] = None
-
-        for name in candidates:
-            provider = self.providers.get(name)
-            if not provider or not provider.is_available() or self._is_on_cooldown(name):
-                continue
-            if needs_tools and not provider.supports_tools:
-                continue
-
-            quota = provider.get_quota_percent()
-            use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
-            model = provider.get_model_for_task(task_type, light=use_light)
-
-            try:
-                tier = "light" if use_light else "heavy"
-                logger.info(f"Trying {name}/{model} ({tier}) for {task_type.value}")
-                result = await provider.complete(messages, model, tools=tools)
-                return result
-            except Exception as e:
-                last_error = e
-                error_str = str(e).lower()
-                status = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
-                is_rate_limit = (
-                    status == 429
-                    or "rate_limit" in error_str
-                    or "429" in error_str
-                    or type(e).__name__ in ("RateLimitError", "HTTPStatusError")
-                )
-                if is_rate_limit:
-                    # TPM errors get short cooldown, RPD/RPM get long
-                    is_tpm = "tokens" in error_str and ("per minute" in error_str or "tpm" in error_str)
-                    cooldown = COOLDOWN_TPM if is_tpm else COOLDOWN_RATE_LIMIT
-                    logger.warning(f"Rate limited by {name} ({'TPM' if is_tpm else 'RPM/RPD'}), cooldown {cooldown}s: {e}")
-                    self.set_cooldown(name, cooldown)
-                else:
-                    logger.error(f"Provider {name} failed: {e}")
-                    self.set_cooldown(name, COOLDOWN_ERROR)
-
-        raise RuntimeError(
-            f"All providers exhausted for {task_type.value}"
-        ) from last_error

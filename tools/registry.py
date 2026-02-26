@@ -24,7 +24,7 @@ class Tool:
 
     @staticmethod
     def _strip_defaults(schema: dict) -> dict:
-        """Remove 'default' fields — unsupported by Groq and Gemini."""
+        """Remove 'default' fields -- unsupported by Groq and Gemini."""
         cleaned = {k: v for k, v in schema.items() if k != "default"}
         if "properties" in cleaned:
             cleaned["properties"] = {
@@ -44,51 +44,35 @@ class Tool:
         }
 
 
-# Core tools — always sent in normal mode (small, universal)
+# Core tools -- always sent to LLM
 _CORE_TOOLS = {
-    "web_search", "execute_python", "get_system_info",
-    "open_application", "close_application", "list_running_apps",
-    "get_weather", "get_exchange_rate", "get_news",
-    "create_note", "list_notes", "toggle_note", "delete_note",
-    "create_reminder", "list_reminders", "delete_reminder",
-    "fetch_webpage", "read_file",
+    "web_search", "execute_shell", "read_file",
+    "fetch_webpage", "notes", "reminders",
 }
 
-# Tool groups — activated by keywords in user message
+# Tool groups -- enabled/disabled via web UI
 _TOOL_GROUPS: dict[str, set[str]] = {
+    "info": {"get_weather", "get_exchange_rate", "get_news"},
     "files": {
         "create_file", "create_folder", "delete_file", "delete_folder",
         "rename", "copy_file", "list_directory",
     },
-    "windows": {
-        "list_windows", "focus_window", "minimize_window",
-        "maximize_window", "close_window", "move_window",
-    },
-    "volume": {"set_volume", "get_volume", "set_mute"},
+    "windows": {"list_windows"},
     "pc": {
         "type_text", "press_key", "take_screenshot",
         "open_url", "get_clipboard", "set_clipboard", "system_command",
     },
-    "media": {"media_control"},
-    "shell": {"execute_shell"},
-    "git": {"git_command"},
-    "apps": {"list_applications", "search_application"},
     "symbiont": {"manage_monitor", "get_my_habits", "set_briefing_preference"},
     "feeds": {"manage_feed", "check_feed_now"},
 }
 
-# Keywords that activate tool groups
-_GROUP_KEYWORDS: dict[str, list[str]] = {
-    "files": ["создай файл", "создай папку", "удали файл", "удали папку", "файл", "папк", "копир", "переименуй", "содержимое", "file", "folder", "directory", "delete file", "delete folder", "copy", "rename"],
-    "windows": ["окно", "окна", "сверни", "разверни", "перемести", "window", "minimize", "maximize", "focus"],
-    "volume": ["громкость", "звук", "тише", "громче", "mute", "volume", "звука"],
-    "pc": ["скриншот", "клавиш", "напечатай", "набери", "буфер", "clipboard", "screenshot", "type", "key", "блокируй", "lock", "sleep"],
-    "media": ["музык", "плей", "пауз", "следующ", "предыдущ", "трек", "play", "pause", "next track", "previous track", "media"],
-    "shell": ["выполни команду", "запусти команду", "terminal", "cmd", "powershell", "shell"],
-    "git": ["git", "коммит", "commit", "push", "pull", "branch", "diff", "репозитор"],
-    "apps": ["приложени", "программ", "установлен", "application", "installed", "app"],
-    "symbiont": ["монитор", "привычк", "брифинг", "monitor", "habit", "briefing", "настрой мониторинг", "слежение"],
-    "feeds": ["feed", "фид", "контент", "content", "reddit", "news", "новости", "rss", "nasa", "hacker", "arxiv"],
+_GROUP_DESCRIPTIONS: dict[str, str] = {
+    "info": "Погода, курсы валют, новости",
+    "files": "Создание, удаление, копирование файлов и папок",
+    "windows": "Список открытых окон",
+    "pc": "Скриншоты, клавиатура, буфер обмена, URL",
+    "symbiont": "Управление мониторами, привычками, брифингами",
+    "feeds": "Управление контент-фидами",
 }
 
 
@@ -97,6 +81,9 @@ class ToolRegistry:
 
     def __init__(self):
         self._tools: dict[str, Tool] = {}
+        self._enabled_groups: set[str] = set(_TOOL_GROUPS.keys())
+        self._mcp_groups: dict[str, set[str]] = {}
+        self._mcp_group_descriptions: dict[str, str] = {}
 
     def register(
         self,
@@ -108,29 +95,89 @@ class ToolRegistry:
         self._tools[name] = Tool(name, description, parameters, func)
         logger.debug(f"Registered tool: {name}")
 
+    def register_mcp_group(self, group_name: str, tool_names: list[str], description: str) -> None:
+        is_new = group_name not in self._mcp_groups
+        self._mcp_groups[group_name] = set(tool_names)
+        self._mcp_group_descriptions[group_name] = description
+        if is_new:
+            self._enabled_groups.add(group_name)
+        logger.info(f"Registered MCP group '{group_name}' with {len(tool_names)} tools")
+
+    def unregister_mcp_group(self, group_name: str) -> None:
+        tool_names = self._mcp_groups.pop(group_name, set())
+        self._mcp_group_descriptions.pop(group_name, None)
+        self._enabled_groups.discard(group_name)
+        for tn in tool_names:
+            self._tools.pop(tn, None)
+        logger.info(f"Unregistered MCP group '{group_name}'")
+
     def get_openai_schema(self, user_message: str = "") -> list[dict]:
-        """Return tool schemas, filtered by relevance to save tokens.
+        """Return tool schemas based on enabled groups.
 
-        Without user_message: returns ALL tools (for providers with large context).
-        With user_message: returns core tools + relevant groups (~15-25 tools instead of 45).
+        Core tools always included. Group tools included if group is enabled.
         """
-        if not user_message:
-            return [tool.to_openai_schema() for tool in self._tools.values()]
-
-        # Start with core tools
         active_tools = set(_CORE_TOOLS)
 
-        # Activate groups based on keywords in user message
-        msg_lower = user_message.lower()
-        for group, keywords in _GROUP_KEYWORDS.items():
-            if any(kw in msg_lower for kw in keywords):
+        for group in self._enabled_groups:
+            if group in _TOOL_GROUPS:
                 active_tools |= _TOOL_GROUPS[group]
+            if group in self._mcp_groups:
+                active_tools |= self._mcp_groups[group]
 
         return [
             tool.to_openai_schema()
             for name, tool in self._tools.items()
             if name in active_tools
         ]
+
+    def set_group_enabled(self, group: str, enabled: bool) -> bool:
+        """Enable/disable a tool group. Returns True if group exists."""
+        if group not in _TOOL_GROUPS and group not in self._mcp_groups:
+            return False
+        if enabled:
+            self._enabled_groups.add(group)
+        else:
+            self._enabled_groups.discard(group)
+        return True
+
+    def get_groups_info(self) -> list[dict]:
+        """Return info about all tool groups for the web UI."""
+        groups = []
+        for group, tool_names in _TOOL_GROUPS.items():
+            tools_detail = []
+            for tn in sorted(tool_names):
+                tool = self._tools.get(tn)
+                if tool:
+                    tools_detail.append({"name": tn, "description": tool.description})
+            groups.append({
+                "name": group,
+                "description": _GROUP_DESCRIPTIONS.get(group, ""),
+                "enabled": group in self._enabled_groups,
+                "tools": tools_detail,
+            })
+        for group, tool_names in self._mcp_groups.items():
+            tools_detail = []
+            for tn in sorted(tool_names):
+                tool = self._tools.get(tn)
+                if tool:
+                    tools_detail.append({"name": tn, "description": tool.description})
+            groups.append({
+                "name": group,
+                "description": self._mcp_group_descriptions.get(group, ""),
+                "enabled": group in self._enabled_groups,
+                "tools": tools_detail,
+                "is_mcp": True,
+            })
+        return groups
+
+    def get_core_tools_info(self) -> list[dict]:
+        """Return info about core (always-on) tools."""
+        result = []
+        for tn in sorted(_CORE_TOOLS):
+            tool = self._tools.get(tn)
+            if tool:
+                result.append({"name": tn, "description": tool.description})
+        return result
 
     async def execute(self, name: str, args: dict) -> str:
         tool = self._tools.get(name)
@@ -151,16 +198,16 @@ class ToolRegistry:
     def register_all_tools(self) -> None:
         """Import all tool modules and register their tools."""
         from tools import (
-            pc_control, web_search, code_exec, system_info,
-            file_management, window_management, volume_control,
-            web_reader, weather, currency, news, shell, git_tools,
+            pc_control, web_search,
+            file_management, window_management,
+            web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
         )
 
         modules = [
-            pc_control, web_search, code_exec, system_info,
-            file_management, window_management, volume_control,
-            web_reader, weather, currency, news, shell, git_tools,
+            pc_control, web_search,
+            file_management, window_management,
+            web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
         ]
         for module in modules:

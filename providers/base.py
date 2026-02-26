@@ -79,11 +79,18 @@ class BaseProvider(ABC):
         """Check if provider has quota remaining."""
         pass
 
-    def get_model_for_task(self, task_type: TaskType, light: bool = False, max_tier: int = 3) -> str:
+    def get_model_for_task(
+        self,
+        task_type: TaskType,
+        light: bool = False,
+        max_tier: int = 3,
+        required_capabilities: list[str] | None = None,
+    ) -> str:
         """Return best available model from MODEL_CHAINS for given task type.
 
-        Walks the chain in priority order, skipping models on per-model cooldown
-        and models exceeding max_tier (1=best only, 2=medium+, 3=any).
+        Walks the chain in priority order, skipping models on per-model cooldown,
+        models exceeding max_tier (1=best only, 2=medium+, 3=any), and models
+        missing required_capabilities (empty list or None = no filter).
         Stores task_type/light for _get_next_model() calls during complete() retries.
         """
         self._last_task_type = task_type
@@ -95,12 +102,21 @@ class BaseProvider(ABC):
         now = time.time()
         cooldowns = getattr(self, '_mcooldowns', {})
         model_tiers = getattr(self, 'model_tiers', {})
+        model_metadata = getattr(self, 'model_metadata', {})
+        caps_required = set(required_capabilities) if required_capabilities else set()
+
+        def _has_capabilities(model: str) -> bool:
+            if not caps_required:
+                return True
+            model_caps = set(model_metadata.get(model, {}).get("capabilities", []))
+            return caps_required.issubset(model_caps)
+
         for model in chain:
-            if cooldowns.get(model, 0) < now and model_tiers.get(model, 2) <= max_tier:
+            if cooldowns.get(model, 0) < now and model_tiers.get(model, 2) <= max_tier and _has_capabilities(model):
                 return model
-        # Fallback: return first non-cooled model ignoring tier
+        # Fallback: return first non-cooled model with capabilities (ignore tier)
         for model in chain:
-            if cooldowns.get(model, 0) < now:
+            if cooldowns.get(model, 0) < now and _has_capabilities(model):
                 return model
         return chain[0] if chain else ""
 

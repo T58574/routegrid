@@ -81,10 +81,10 @@ async def send_daily_digest() -> None:
 
 
 async def run_habit_analysis() -> None:
-    """Periodic habit pattern analysis and decay."""
-    if _symbiont_engine and _symbiont_engine.habit_tracker:
+    """Periodic habit pattern analysis, decay, and automation suggestions."""
+    if _symbiont_engine:
         try:
-            await _symbiont_engine.habit_tracker.analyze_patterns()
+            await _symbiont_engine.analyze_habits()
             logger.info("Habit analysis complete")
         except Exception as e:
             logger.warning(f"Habit analysis failed: {e}")

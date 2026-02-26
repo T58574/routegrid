@@ -1,0 +1,356 @@
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+
+from providers.base import TaskType, Message, CompletionResult
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PlanStep:
+    id: int
+    description: str
+    status: str = "pending"  # pending, in_progress, completed, failed
+    result: str = ""
+    tools_hint: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AgentPlan:
+    task: str
+    steps: list[PlanStep] = field(default_factory=list)
+    status: str = "executing"  # executing, completed, failed
+    current_step_idx: int = 0
+
+    @property
+    def current_step(self) -> PlanStep | None:
+        if 0 <= self.current_step_idx < len(self.steps):
+            return self.steps[self.current_step_idx]
+        return None
+
+    def advance(self) -> PlanStep | None:
+        """Mark current done, move to next step. Returns next step or None if plan complete."""
+        self.current_step_idx += 1
+        step = self.current_step
+        if step:
+            step.status = "in_progress"
+            return step
+        self.status = "completed"
+        return None
+
+    def mark_current_complete(self, result: str = ""):
+        step = self.current_step
+        if step:
+            step.status = "completed"
+            step.result = result
+
+    def mark_current_failed(self, error: str = ""):
+        step = self.current_step
+        if step:
+            step.status = "failed"
+            step.result = error
+
+    def is_complete(self) -> bool:
+        return self.current_step_idx >= len(self.steps)
+
+    def to_dict(self) -> dict:
+        return {
+            "task": self.task,
+            "steps": [
+                {"id": s.id, "description": s.description, "status": s.status}
+                for s in self.steps
+            ],
+            "status": self.status,
+            "current_step": self.current_step_idx,
+        }
+
+    def get_context_string(self) -> str:
+        """Compact plan representation for system prompt injection."""
+        icons = {"pending": "○", "in_progress": "▶", "completed": "✓", "failed": "✗"}
+        lines = [f"Plan: {self.task[:120]}"]
+        for s in self.steps:
+            lines.append(f"  {icons.get(s.status, '○')} Step {s.id}: {s.description}")
+        step = self.current_step
+        if step:
+            lines.append(f"\nNOW EXECUTE step {step.id}: {step.description}")
+            if step.tools_hint:
+                lines.append(f"Suggested tools: {', '.join(step.tools_hint)}")
+        return "\n".join(lines)
+
+
+# --- Complexity detection heuristics ---
+
+_MULTI_STEP_KW = [
+    "потом", "затем", "после этого", "далее", "следующим шагом",
+    "во-первых", "во-вторых", "сначала", "а потом", "и ещё",
+    "then", "after that", "next", "first", "finally", "also",
+    "и отправь", "и сохрани", "и создай", "и удали", "и открой",
+    "а также", "плюс ещё", "кроме того",
+]
+
+_COMPLEX_PATTERNS = [
+    "исследуй", "проанализируй и", "собери информацию",
+    "сравни", "составь отчёт", "подготовь обзор",
+    "research", "analyze and", "compare", "prepare", "compile",
+    "напиши и протестируй", "создай и настрой",
+]
+
+_ACTION_VERBS_RU = [
+    "открой", "закрой", "найди", "создай", "удали",
+    "отправь", "сохрани", "запусти", "проверь", "обнови",
+    "напиши", "скачай", "установи", "настрой", "собери",
+    "исследуй", "проанализируй", "сравни", "подготовь",
+    "составь", "оптимизируй", "разберись",
+]
+
+_PLAN_GEN_PROMPT = """Break this task into 2-5 concrete steps. Each step = one clear action.
+Return ONLY valid JSON:
+{{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"]}}]}}
+
+Available tools: {tools}
+Task: {task}"""
+
+
+class AgentPlanner:
+    """Detects complex tasks and generates structured execution plans."""
+
+    def __init__(self, min_length: int = 80):
+        self.min_length = min_length
+
+    def should_plan(self, text: str, task_type: TaskType) -> bool:
+        """Heuristic complexity check — no LLM cost."""
+        if task_type == TaskType.VISION:
+            return False
+
+        text_lower = text.lower()
+
+        # Multi-step keywords — strong signal, skip length check
+        if any(kw in text_lower for kw in _MULTI_STEP_KW):
+            return True
+
+        # 2+ action verbs — strong signal, skip length check
+        verb_count = sum(1 for v in _ACTION_VERBS_RU if v in text_lower)
+        if verb_count >= 2:
+            return True
+
+        # Below: length-gated checks
+        if len(text) < self.min_length:
+            return False
+
+        # Complex task patterns
+        if any(p in text_lower for p in _COMPLEX_PATTERNS):
+            return True
+
+        # Long reasoning/coding with multiple sentences
+        sentences = [s.strip() for s in re.split(r'[.!?\n]', text) if len(s.strip()) > 10]
+        if len(sentences) >= 3 and task_type in (TaskType.CODING, TaskType.REASONING):
+            return True
+
+        return False
+
+    async def create_plan(self, text: str, provider, model: str, tool_names: list[str]) -> AgentPlan | None:
+        """Generate plan via lightweight LLM call. Returns None on failure."""
+        prompt = _PLAN_GEN_PROMPT.format(
+            tools=", ".join(tool_names[:25]),
+            task=text[:500],
+        )
+        messages = [
+            Message(role="system", content="You are a task planner. Return only valid JSON."),
+            Message(role="user", content=prompt),
+        ]
+
+        try:
+            result: CompletionResult = await provider.complete(messages=messages, model=model)
+            content = result.content.strip()
+
+            # Extract JSON from markdown code blocks if wrapped
+            md_match = re.search(r'```(?:json)?\s*(.*?)```', content, re.DOTALL)
+            if md_match:
+                content = md_match.group(1).strip()
+
+            data = json.loads(content)
+            steps_data = data.get("steps", [])
+
+            if not steps_data or len(steps_data) > 7:
+                return None
+
+            steps = [
+                PlanStep(
+                    id=i + 1,
+                    description=s.get("description", f"Step {i + 1}"),
+                    tools_hint=s.get("tools_hint", []),
+                )
+                for i, s in enumerate(steps_data)
+            ]
+
+            plan = AgentPlan(task=text[:200], steps=steps)
+            plan.steps[0].status = "in_progress"
+            logger.info(f"Plan created: {len(steps)} steps for '{text[:60]}'")
+            return plan
+
+        except Exception as e:
+            logger.warning(f"Plan generation failed: {e}")
+            return None
+
+    # --- Parallel planning ---
+
+    _CONJUNCTION_MARKERS = [
+        "и ", " и ", " а также", " плюс ", " plus ",
+        " and ", " also ", " as well as ",
+    ]
+
+    def should_parallelize(self, text: str, task_type: TaskType) -> bool:
+        """Stricter than should_plan(): needs conjunction/list marker AND action verbs."""
+        if task_type == TaskType.VISION:
+            return False
+        text_lower = text.lower()
+
+        has_conjunction = any(m in text_lower for m in self._CONJUNCTION_MARKERS)
+        list_items = re.findall(r'(?:^|\n)\s*(?:\d+[.)]\s|-\s|\*\s)', text)
+        has_list = len(list_items) >= 2
+
+        if not has_conjunction and not has_list:
+            return False
+
+        verb_count = sum(1 for v in _ACTION_VERBS_RU if v in text_lower)
+        en_verbs = ["check", "get", "find", "search", "open", "show", "tell"]
+        verb_count += sum(1 for v in en_verbs if v in text_lower)
+
+        if verb_count >= 2:
+            return True
+
+        return False
+
+    async def create_parallel_plan(
+        self, text: str, provider, model: str, tool_names: list[str]
+    ) -> "ParallelPlan | None":
+        """Generate parallel plan via LLM. Returns None if no parallelism or on failure."""
+        prompt = _PARALLEL_PLAN_PROMPT.format(
+            tools=", ".join(tool_names[:25]),
+            task=text[:500],
+        )
+        messages = [
+            Message(role="system", content="You are a task planner. Return only valid JSON."),
+            Message(role="user", content=prompt),
+        ]
+
+        try:
+            result: CompletionResult = await provider.complete(messages=messages, model=model)
+            content = result.content.strip()
+
+            md_match = re.search(r'```(?:json)?\s*(.*?)```', content, re.DOTALL)
+            if md_match:
+                content = md_match.group(1).strip()
+
+            data = json.loads(content)
+            groups_data = data.get("groups", [])
+
+            if not groups_data or len(groups_data) > 5:
+                return None
+
+            groups = []
+            step_id = 1
+            for gi, gd in enumerate(groups_data):
+                steps_data = gd.get("steps", [])
+                if not steps_data:
+                    continue
+                steps = []
+                for sd in steps_data[:4]:
+                    steps.append(ParallelPlanStep(
+                        id=step_id,
+                        description=sd.get("description", f"Step {step_id}"),
+                        group_id=gi + 1,
+                        tools_hint=sd.get("tools_hint", []),
+                    ))
+                    step_id += 1
+                groups.append(ExecutionGroup(id=gi + 1, steps=steps))
+
+            plan = ParallelPlan(task=text[:200], groups=groups)
+
+            if not plan.has_parallelism:
+                logger.info("Parallel plan has no parallelism, skipping")
+                return None
+
+            logger.info(f"Parallel plan created: {len(groups)} groups, {plan.total_steps} steps")
+            return plan
+
+        except Exception as e:
+            logger.warning(f"Parallel plan generation failed: {e}")
+            return None
+
+
+@dataclass
+class ParallelPlanStep:
+    id: int
+    description: str
+    group_id: int
+    tools_hint: list[str] = field(default_factory=list)
+    status: str = "pending"  # pending, in_progress, completed, failed
+    result: str = ""
+    error: str = ""
+
+
+@dataclass
+class ExecutionGroup:
+    id: int
+    steps: list[ParallelPlanStep] = field(default_factory=list)
+
+    @property
+    def is_complete(self) -> bool:
+        return all(s.status in ("completed", "failed") for s in self.steps)
+
+
+@dataclass
+class ParallelPlan:
+    task: str
+    groups: list[ExecutionGroup] = field(default_factory=list)
+    task_hash: str = ""
+
+    @property
+    def has_parallelism(self) -> bool:
+        return any(len(g.steps) > 1 for g in self.groups)
+
+    @property
+    def total_steps(self) -> int:
+        return sum(len(g.steps) for g in self.groups)
+
+    def to_dict(self) -> dict:
+        return {
+            "task": self.task,
+            "groups": [
+                {
+                    "id": g.id,
+                    "steps": [
+                        {
+                            "id": s.id,
+                            "description": s.description,
+                            "status": s.status,
+                            "group_id": s.group_id,
+                        }
+                        for s in g.steps
+                    ],
+                }
+                for g in self.groups
+            ],
+        }
+
+
+_PARALLEL_PLAN_PROMPT = """Analyze this task and split it into groups of steps.
+Steps WITHIN a group can run in PARALLEL (they are independent).
+Groups run SEQUENTIALLY (group 2 waits for group 1).
+
+Return ONLY valid JSON:
+{{"groups": [
+  {{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"]}}]}}
+]}}
+
+Rules:
+- If steps are independent (e.g. check weather AND check crypto) → same group
+- If step B needs result of step A → different groups (A in earlier group)
+- 1-3 groups, 1-4 steps per group
+- Each step = one clear action with one tool
+
+Available tools: {tools}
+Task: {task}"""

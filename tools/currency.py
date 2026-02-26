@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 
 import httpx
 
@@ -31,8 +32,17 @@ def _is_crypto(symbol: str) -> bool:
     return symbol.lower() in _CRYPTO_MAP
 
 
+def _validate_currency(code: str) -> bool:
+    """Validate currency code is alphabetic and 2-5 chars."""
+    return bool(re.match(r'^[A-Za-z]{2,5}$', code))
+
+
 async def get_exchange_rate(from_currency: str, to_currency: str, amount: float = 1.0) -> str:
     """Get exchange rate between two currencies or crypto."""
+    if not _validate_currency(from_currency):
+        return f"Invalid currency code: '{from_currency}'. Must be 2-5 letters (e.g. USD, BTC)"
+    if not _validate_currency(to_currency):
+        return f"Invalid currency code: '{to_currency}'. Must be 2-5 letters (e.g. RUB, ETH)"
 
     from_upper = from_currency.upper()
     to_upper = to_currency.upper()

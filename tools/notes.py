@@ -1,10 +1,11 @@
-import asyncio
 import logging
 
 from memory.db import get_connection
 
 logger = logging.getLogger(__name__)
 
+
+# --- Individual functions (used by web_server.py directly) ---
 
 async def create_note(title: str, content: str = "", list_name: str = "default") -> str:
     """Create a new note/TODO item."""
@@ -26,30 +27,18 @@ async def list_notes(list_name: str = "", show_done: bool = False) -> str:
     """List notes/TODO items."""
     db = await get_connection()
     try:
+        query = "SELECT id, title, content, list_name, is_done, created_at FROM notes"
+        conditions = []
+        params = []
         if list_name:
-            if show_done:
-                cursor = await db.execute(
-                    "SELECT id, title, content, list_name, is_done, created_at FROM notes "
-                    "WHERE list_name = ? ORDER BY is_done, id",
-                    (list_name,),
-                )
-            else:
-                cursor = await db.execute(
-                    "SELECT id, title, content, list_name, is_done, created_at FROM notes "
-                    "WHERE list_name = ? AND is_done = 0 ORDER BY id",
-                    (list_name,),
-                )
-        else:
-            if show_done:
-                cursor = await db.execute(
-                    "SELECT id, title, content, list_name, is_done, created_at FROM notes "
-                    "ORDER BY is_done, id"
-                )
-            else:
-                cursor = await db.execute(
-                    "SELECT id, title, content, list_name, is_done, created_at FROM notes "
-                    "WHERE is_done = 0 ORDER BY id"
-                )
+            conditions.append("list_name = ?")
+            params.append(list_name)
+        if not show_done:
+            conditions.append("is_done = 0")
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY is_done, id" if show_done else " ORDER BY id"
+        cursor = await db.execute(query, params)
 
         rows = await cursor.fetchall()
         if not rows:
@@ -62,10 +51,10 @@ async def list_notes(list_name: str = "", show_done: bool = False) -> str:
 
         for row in rows:
             note_id, title, content, lname, is_done, created = row
-            status = "✅" if is_done else "⬜"
-            content_preview = f" — {content[:50]}..." if content and len(content) > 50 else (f" — {content}" if content else "")
+            status = "done" if is_done else "todo"
+            content_preview = f" -- {content[:50]}..." if content and len(content) > 50 else (f" -- {content}" if content else "")
             list_tag = f" [{lname}]" if not list_name and lname != "default" else ""
-            lines.append(f"  {status} #{note_id} {title}{content_preview}{list_tag}")
+            lines.append(f"  [{status}] #{note_id} {title}{content_preview}{list_tag}")
 
         return "\n".join(lines)
     finally:
@@ -89,8 +78,8 @@ async def toggle_note(note_id: int) -> str:
         )
         await db.commit()
 
-        status_text = "done ✅" if new_status else "not done ⬜"
-        return f"Note #{note_id} ({title}) — {status_text}"
+        status_text = "done" if new_status else "not done"
+        return f"Note #{note_id} ({title}) marked as {status_text}"
     finally:
         await db.close()
 
@@ -111,85 +100,81 @@ async def delete_note(note_id: int) -> str:
         await db.close()
 
 
+# --- Unified tool dispatcher ---
+
+async def notes(
+    action: str,
+    title: str = "",
+    content: str = "",
+    list_name: str = "",
+    note_id: int = 0,
+    show_done: bool = False,
+) -> str:
+    """Unified notes tool -- create, list, toggle, or delete notes."""
+    if action == "create":
+        if not title:
+            return "Error: 'title' is required for action='create'"
+        return await create_note(title, content, list_name or "default")
+
+    if action == "list":
+        return await list_notes(list_name, show_done)
+
+    if action == "toggle":
+        if not note_id:
+            return "Error: 'note_id' is required for action='toggle'"
+        return await toggle_note(note_id)
+
+    if action == "delete":
+        if not note_id:
+            return "Error: 'note_id' is required for action='delete'"
+        return await delete_note(note_id)
+
+    return f"Unknown action '{action}'. Use: create, list, toggle, delete"
+
+
 def get_tool_definitions() -> list[dict]:
     """Return tool definitions for registration."""
     return [
         {
-            "name": "create_note",
+            "name": "notes",
             "description": (
-                "Create a new note or TODO item. Notes can be organized into lists. "
-                "Use list_name to group related notes together."
+                "Manage notes and TODO items. Actions:\n"
+                "- create: Create a note (requires title, optional content and list_name)\n"
+                "- list: List notes (optional list_name filter, show_done=true to include completed)\n"
+                "- toggle: Toggle done/undone (requires note_id)\n"
+                "- delete: Delete a note (requires note_id)"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "list", "toggle", "delete"],
+                        "description": "Action to perform",
+                    },
                     "title": {
                         "type": "string",
-                        "description": "Note title or TODO item text",
+                        "description": "Note title (for create)",
                     },
                     "content": {
                         "type": "string",
-                        "description": "Optional detailed content",
+                        "description": "Detailed note content (for create)",
                     },
                     "list_name": {
                         "type": "string",
-                        "description": "List name for grouping (e.g. 'shopping', 'work', 'ideas')",
+                        "description": "List name for grouping (for create/list, e.g. 'shopping', 'work')",
                     },
-                },
-                "required": ["title"],
-            },
-            "func": create_note,
-        },
-        {
-            "name": "list_notes",
-            "description": (
-                "List all notes/TODO items. Optionally filter by list name. "
-                "By default shows only incomplete items. Set show_done=true to include completed."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "list_name": {
-                        "type": "string",
-                        "description": "Filter by list name (empty for all lists)",
+                    "note_id": {
+                        "type": "integer",
+                        "description": "Note ID (for toggle/delete)",
                     },
                     "show_done": {
                         "type": "boolean",
-                        "description": "Include completed items (false by default)",
+                        "description": "Include completed notes in list (for list)",
                     },
                 },
-                "required": [],
+                "required": ["action"],
             },
-            "func": list_notes,
-        },
-        {
-            "name": "toggle_note",
-            "description": "Toggle a note between done and not done status.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "note_id": {
-                        "type": "integer",
-                        "description": "Note ID to toggle",
-                    },
-                },
-                "required": ["note_id"],
-            },
-            "func": toggle_note,
-        },
-        {
-            "name": "delete_note",
-            "description": "Delete a note by its ID.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "note_id": {
-                        "type": "integer",
-                        "description": "Note ID to delete",
-                    },
-                },
-                "required": ["note_id"],
-            },
-            "func": delete_note,
+            "func": notes,
         },
     ]

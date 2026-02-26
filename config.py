@@ -12,15 +12,24 @@ class Settings(BaseSettings):
     telegram_bot_token: str
     telegram_user_id: int
     groq_api_key: str
-    anthropic_api_key: str = ""
     gemini_api_key: str = ""
     cerebras_api_key: str = ""
     openrouter_api_key: str = ""
+    sambanova_api_key: str = ""
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    mistral_api_key: str = ""
     elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = ""
+    tts_provider: str = "edge"              # "edge", "elevenlabs", "auto"
     tts_voice_ru: str = "ru-RU-SvetlanaNeural"
-    tts_voice_en: str = "en-US-AriaNeural"
+    tts_voice_en: str = "en-US-EmmaMultilingualNeural"
     tts_rate: str = "+20%"
     voice_responses: bool = False
+
+    # STT
+    stt_provider: str = "groq"             # "groq" or "speechmatics"
+    speechmatics_api_key: str = ""
 
     # Supabase (cloud storage)
     supabase_url: str = ""
@@ -47,6 +56,12 @@ class Settings(BaseSettings):
     hn_keywords: str = "LLM,AI,GPT,Claude,Machine Learning,Neural"
     arxiv_categories: str = "cs.AI,cs.CL"
     mood_check_time: str = "21:00"
+
+    # Sub-agents (parallel execution)
+    subagent_max_concurrent: int = 3
+    subagent_max_rounds: int = 5
+    subagent_timeout: int = 120
+    subagent_enabled: bool = True
 
     # Web interface
     web_port: int = 8765

@@ -14,6 +14,12 @@ window.NexusAPI = (function() {
     let _onDone = null;
     let _onError = null;
     let _onNotification = null;
+    let _onPlan = null;
+    let _onPlanStep = null;
+    let _onPlanComplete = null;
+    let _onParallelPlan = null;
+    let _onParallelPlanComplete = null;
+    let _onSubagentEvent = null;
     let _connectionCallbacks = [];
     let _reconnectTimer = null;
 
@@ -23,11 +29,17 @@ window.NexusAPI = (function() {
         return h;
     }
 
-    function connectChat(onChunk, onTool, onDone, onError) {
-        _onChunk = onChunk;
-        _onTool = onTool;
-        _onDone = onDone;
-        _onError = onError;
+    function connectChat(opts) {
+        _onChunk = opts.onChunk || null;
+        _onTool = opts.onTool || null;
+        _onDone = opts.onDone || null;
+        _onError = opts.onError || null;
+        _onPlan = opts.onPlan || null;
+        _onPlanStep = opts.onPlanStep || null;
+        _onPlanComplete = opts.onPlanComplete || null;
+        _onParallelPlan = opts.onParallelPlan || null;
+        _onParallelPlanComplete = opts.onParallelPlanComplete || null;
+        _onSubagentEvent = opts.onSubagentEvent || null;
         _connect();
     }
 
@@ -48,6 +60,12 @@ window.NexusAPI = (function() {
                 else if (msg.type === 'done' && _onDone) _onDone();
                 else if (msg.type === 'error' && _onError) _onError(msg.message);
                 else if (msg.type === 'notification' && _onNotification) _onNotification(msg.text);
+                else if (msg.type === 'plan' && _onPlan) _onPlan(msg.data);
+                else if (msg.type === 'plan_step' && _onPlanStep) _onPlanStep(msg.data);
+                else if (msg.type === 'plan_complete' && _onPlanComplete) _onPlanComplete(msg.data);
+                else if (msg.type === 'parallel_plan' && _onParallelPlan) _onParallelPlan(msg.data);
+                else if (msg.type === 'parallel_plan_complete' && _onParallelPlanComplete) _onParallelPlanComplete(msg.data);
+                else if (msg.type === 'subagent_event' && _onSubagentEvent) _onSubagentEvent(msg.data);
             } catch(err) { console.error('WS parse error:', err); }
         };
         _ws.onclose = function() {

@@ -169,25 +169,69 @@ async def list_directory(path: str) -> str:
     return await asyncio.to_thread(_work)
 
 
-async def read_file(path: str, max_lines: int = 200) -> str:
-    """Read a file's text content (up to max_lines lines)."""
+_SENSITIVE_PATTERNS = [
+    ".env", ".ssh", ".gnupg", ".aws/credentials", ".docker/config.json",
+    ".git/config", "id_rsa", "id_ed25519", ".pem", ".key",
+]
+_SENSITIVE_DIRS = [
+    "system32\\config", "system32/config",
+]
+
+
+def _is_sensitive_path(p: Path) -> bool:
+    """Check if path points to a sensitive file."""
+    path_lower = str(p).lower()
+    name_lower = p.name.lower()
+    # Block exact sensitive filenames
+    if name_lower in (".env", ".env.local", ".env.production"):
+        return True
+    # Block sensitive patterns in path
+    for pattern in _SENSITIVE_PATTERNS:
+        if pattern.lower() in path_lower:
+            return True
+    for d in _SENSITIVE_DIRS:
+        if d in path_lower:
+            return True
+    return False
+
+
+async def read_file(path: str, offset: int = 0, limit: int = 200) -> str:
+    """Read a file's text content with line numbers. Blocks sensitive files (.env, SSH keys, etc.)."""
 
     def _work() -> str:
-        target = _validate_path(path)
-        if not target.exists():
-            return f"File not found: {target}"
-        if not target.is_file():
-            return f"Not a file: {target}"
+        p = Path(path).expanduser()
+        if not p.is_absolute():
+            p = _USER_HOME / p
         try:
-            lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+            p = p.resolve()
+        except (OSError, ValueError) as e:
+            return f"Cannot resolve path '{path}': {e}"
+        if _is_sensitive_path(p):
+            return f"Access denied: '{p.name}' is a sensitive file (credentials/keys). Cannot read."
+        if not p.exists():
+            return f"File not found: {p}"
+        if not p.is_file():
+            return f"Not a file: {p}"
+        try:
+            all_lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
         except Exception as e:
             return f"Cannot read file: {e}"
-        total = len(lines)
-        truncated = lines[:max_lines]
-        content = "\n".join(truncated)
-        if total > max_lines:
-            return f"{content}\n\n[... shown {max_lines} of {total} lines]"
-        return content
+
+        total = len(all_lines)
+        start = max(0, offset)
+        end = start + limit
+        selected = all_lines[start:end]
+
+        numbered = []
+        for i, line in enumerate(selected, start=start + 1):
+            numbered.append(f"{i:>6}\t{line}")
+
+        result = "\n".join(numbered)
+        if end < total:
+            result += f"\n\n[... showing lines {start + 1}-{end} of {total} total]"
+        elif start > 0:
+            result += f"\n\n[... showing lines {start + 1}-{min(end, total)} of {total} total]"
+        return result
 
     return await asyncio.to_thread(_work)
 
@@ -318,17 +362,25 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "read_file",
-            "description": "Read text content of a file. Returns up to max_lines lines (default 200). Restricted to safe user directories.",
+            "description": (
+                "Read text content of a file with line numbers. "
+                "Can read files outside safe directories, but blocks sensitive files (.env, SSH keys, credentials). "
+                "Use offset and limit to read specific portions of large files."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "File path to read",
+                        "description": "File path (absolute or relative to user home)",
                     },
-                    "max_lines": {
+                    "offset": {
                         "type": "integer",
-                        "description": "Maximum number of lines to return (default 200)",
+                        "description": "Start reading from this line (0-based, default 0)",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Number of lines to return (default 200)",
                     },
                 },
                 "required": ["path"],

@@ -37,6 +37,7 @@ class ConversationContext:
         self._db_factory = db_connection_factory  # async callable returning aiosqlite.Connection
         self._session_context: str = ""  # cached notes/reminders for system prompt
         self._habits_context: str = ""  # cached symbiont habits for system prompt
+        self.plan_context: str = ""   # active plan state for system prompt
         self.tool_count = tool_count    # injected from ToolRegistry after registration
         self.task_brief: str = ""
 
@@ -175,6 +176,9 @@ class ConversationContext:
         if self._habits_context:
             system_content += f"\n\n{self._habits_context}"
 
+        if self.plan_context:
+            system_content += f"\n\n<execution_plan>\n{self.plan_context}\n</execution_plan>"
+
         if self.task_brief:
             system_content += f"\n\n<current_task>\n{self.task_brief}\n</current_task>"
 
@@ -239,4 +243,5 @@ class ConversationContext:
         self._summaries.clear()
         self._session_context = ""
         self._habits_context = ""
+        self.plan_context = ""
         self.task_brief = ""

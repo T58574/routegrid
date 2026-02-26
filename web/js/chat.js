@@ -56,8 +56,18 @@ window.NexusChat = (function() {
     let _currentBotBubble = null;
     let _currentBotText = '';
     let _currentToolStatus = null;
+    let _planEl = null;
+    let _parallelPlanEl = null;
     let _lastUserMessage = '';
     let _actionsEl = null;
+    let _currentAudio = null;
+    let _currentTtsBtn = null;
+    let _audioContext = null;
+    let _analyser = null;
+    let _waveformEl = null;
+    let _waveformBars = [];
+    let _animFrameId = null;
+    let _micStarting = false;
 
     function render(container) {
         // Build chat HTML
@@ -76,6 +86,15 @@ window.NexusChat = (function() {
         _micBtn.className = 'mic-btn';
         _micBtn.title = 'Голосовой ввод';
         _micBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+
+        _waveformEl = document.createElement('div');
+        _waveformEl.className = 'voice-waveform hidden';
+        for (var i = 0; i < 6; i++) {
+            var bar = document.createElement('span');
+            bar.className = 'waveform-bar';
+            _waveformEl.appendChild(bar);
+            _waveformBars.push(bar);
+        }
 
         _imgBtn = document.createElement('button');
         _imgBtn.className = 'mic-btn img-btn';
@@ -100,6 +119,7 @@ window.NexusChat = (function() {
         _sendBtn.textContent = '➤';
 
         inputArea.appendChild(_micBtn);
+        inputArea.appendChild(_waveformEl);
         inputArea.appendChild(_imgBtn);
         inputArea.appendChild(_imgInput);
         inputArea.appendChild(_inputEl);
@@ -398,7 +418,55 @@ window.NexusChat = (function() {
         }
     }
 
+    function _startWaveformAnimation() {
+        if (!_analyser) return;
+        var data = new Uint8Array(_analyser.frequencyBinCount);
+        function tick() {
+            _animFrameId = requestAnimationFrame(tick);
+            _analyser.getByteFrequencyData(data);
+            var step = Math.floor(data.length / _waveformBars.length);
+            for (var i = 0; i < _waveformBars.length; i++) {
+                var val = data[i * step] / 255;
+                var height = Math.max(0.15, val);
+                _waveformBars[i].style.transform = 'scaleY(' + height + ')';
+            }
+        }
+        tick();
+    }
+
+    function _stopWaveformAnimation() {
+        if (_animFrameId) {
+            cancelAnimationFrame(_animFrameId);
+            _animFrameId = null;
+        }
+        _waveformBars.forEach(function(bar) { bar.style.transform = 'scaleY(0.15)'; });
+        _waveformEl.classList.add('hidden');
+    }
+
+    function _micError(msg) {
+        _micBtn.classList.remove('recording', 'transcribing');
+        _micBtn.classList.add('mic-error');
+        _micBtn.title = msg;
+        setTimeout(function() {
+            _micBtn.classList.remove('mic-error');
+            _micBtn.title = 'Голосовой ввод';
+        }, 2000);
+    }
+
+    function _showMicHint(text) {
+        var hint = document.createElement('span');
+        hint.className = 'mic-hint';
+        hint.textContent = text;
+        _waveformEl.parentNode.insertBefore(hint, _waveformEl.nextSibling);
+        setTimeout(function() {
+            hint.classList.add('mic-hint-fade');
+            setTimeout(function() { if (hint.parentNode) hint.parentNode.removeChild(hint); }, 400);
+        }, 1800);
+    }
+
     function _startRecording() {
+        if (_micStarting) return;
+        _micStarting = true;
         navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
             _audioChunks = [];
             var mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
@@ -408,18 +476,41 @@ window.NexusChat = (function() {
                 if (e.data.size > 0) _audioChunks.push(e.data);
             });
 
+            _mediaRecorder.addEventListener('error', function() {
+                _stopRecording();
+                _micError('Ошибка записи');
+            });
+
             _mediaRecorder.addEventListener('stop', function() {
                 stream.getTracks().forEach(function(t) { t.stop(); });
+                _stopWaveformAnimation();
+                if (_audioContext) { _audioContext.close(); _audioContext = null; _analyser = null; }
                 if (_audioChunks.length === 0) return;
                 var blob = new Blob(_audioChunks, { type: mimeType });
                 _sendVoice(blob);
             });
 
+            // Web Audio API waveform
+            try {
+                _audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                _analyser = _audioContext.createAnalyser();
+                _analyser.fftSize = 128;
+                var source = _audioContext.createMediaStreamSource(stream);
+                source.connect(_analyser);
+                _waveformEl.classList.remove('hidden');
+                _startWaveformAnimation();
+            } catch (e) {
+                // Waveform not critical — continue without it
+            }
+
             _mediaRecorder.start();
             _isRecording = true;
+            _micStarting = false;
             _micBtn.classList.add('recording');
         }).catch(function(err) {
+            _micStarting = false;
             console.error('Mic access denied:', err);
+            _micError('Нет доступа к микрофону');
         });
     }
 
@@ -429,33 +520,27 @@ window.NexusChat = (function() {
         }
         _isRecording = false;
         _micBtn.classList.remove('recording');
+        _micBtn.classList.add('transcribing');
     }
 
     function _sendVoice(blob) {
-        _micBtn.classList.add('transcribing');
         var formData = new FormData();
         formData.append('file', blob, 'voice.webm');
 
-        var headers = {};
-        var token = NexusAPI.getToken();
-        if (token) headers['Authorization'] = 'Bearer ' + token;
-
-        fetch('/api/voice', { method: 'POST', body: formData, headers: headers })
-            .then(function(resp) {
-                if (!resp.ok) throw new Error('STT failed');
-                return resp.json();
-            })
+        NexusAPI.postForm('/api/voice', formData)
             .then(function(data) {
                 _micBtn.classList.remove('transcribing');
-                if (data.text) {
+                if (data.text && data.text.trim()) {
                     _inputEl.value = data.text;
                     _autoResize();
                     _inputEl.focus();
+                } else {
+                    _showMicHint('Не распознано');
                 }
             })
             .catch(function(err) {
-                _micBtn.classList.remove('transcribing');
                 console.error('Voice transcription error:', err);
+                _micError('Ошибка распознавания');
             });
     }
 
@@ -489,18 +574,60 @@ window.NexusChat = (function() {
     }
 
     // ── TTS ────────────────────────────────────────────────────────
+    var _SPEAKER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+    var _WAVE_HTML = '<span class="tts-wave"><span></span><span></span><span></span></span>';
+
     function _addTtsButton(bubble, text) {
         var btn = document.createElement('button');
         btn.className = 'tts-btn';
         btn.title = 'Озвучить';
-        btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+        btn.innerHTML = _SPEAKER_SVG;
         btn.addEventListener('click', function() { _playTts(text, btn); });
         bubble.appendChild(btn);
     }
 
+    function _stopCurrentAudio() {
+        if (_currentAudio) {
+            _currentAudio.pause();
+            if (_currentTtsBtn) {
+                _setTtsBtnState(_currentTtsBtn, 'idle');
+                _currentTtsBtn = null;
+            }
+            _currentAudio = null;
+        }
+    }
+
+    function _setTtsBtnState(btn, state) {
+        btn.classList.remove('loading', 'playing');
+        if (state === 'loading') {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="tts-spinner"></span>';
+            btn.classList.add('loading');
+            btn.title = 'Загрузка...';
+        } else if (state === 'playing') {
+            btn.disabled = false;
+            btn.innerHTML = _WAVE_HTML;
+            btn.classList.add('playing');
+            btn.title = 'Остановить';
+        } else {
+            btn.disabled = false;
+            btn.innerHTML = _SPEAKER_SVG;
+            btn.title = 'Озвучить';
+        }
+    }
+
     function _playTts(text, btn) {
-        btn.disabled = true;
-        btn.classList.add('loading');
+        if (btn.classList.contains('playing')) {
+            _stopCurrentAudio();
+            _setTtsBtnState(btn, 'idle');
+            return;
+        }
+
+        // Stop any other playing audio
+        _stopCurrentAudio();
+
+        _setTtsBtnState(btn, 'loading');
+
         var headers = {};
         var token = NexusAPI.getToken();
         if (token) headers['Authorization'] = 'Bearer ' + token;
@@ -516,18 +643,161 @@ window.NexusChat = (function() {
                 return resp.blob();
             })
             .then(function(blob) {
-                btn.disabled = false;
-                btn.classList.remove('loading');
                 var url = URL.createObjectURL(blob);
                 var audio = new Audio(url);
-                audio.play();
-                audio.addEventListener('ended', function() { URL.revokeObjectURL(url); });
+                _currentAudio = audio;
+                _currentTtsBtn = btn;
+                audio.addEventListener('error', function() {
+                    URL.revokeObjectURL(url);
+                    if (_currentAudio === audio) { _currentAudio = null; _currentTtsBtn = null; }
+                    _setTtsBtnState(btn, 'idle');
+                    console.error('TTS audio decode error');
+                });
+                audio.addEventListener('ended', function() {
+                    URL.revokeObjectURL(url);
+                    if (_currentAudio === audio) { _currentAudio = null; _currentTtsBtn = null; }
+                    _setTtsBtnState(btn, 'idle');
+                });
+                _setTtsBtnState(btn, 'playing');
+                audio.play().catch(function(e) {
+                    URL.revokeObjectURL(url);
+                    if (_currentAudio === audio) { _currentAudio = null; _currentTtsBtn = null; }
+                    _setTtsBtnState(btn, 'idle');
+                    console.error('TTS play error:', e);
+                });
             })
             .catch(function(err) {
-                btn.disabled = false;
-                btn.classList.remove('loading');
+                _currentAudio = null;
+                _setTtsBtnState(btn, 'idle');
                 console.error('TTS error:', err);
             });
+    }
+
+    // ── Plan rendering ─────────────────────────────────────────────
+    function _escapeHTML(str) {
+        var el = document.createElement('span');
+        el.textContent = str;
+        return el.innerHTML;
+    }
+
+    function _renderPlanHTML(plan) {
+        var icons = {pending: '○', in_progress: '◉', completed: '✓', failed: '✗'};
+        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
+        var html = '<div class="plan-header">Plan</div>';
+        html += '<div class="plan-steps">';
+        for (var i = 0; i < plan.steps.length; i++) {
+            var s = plan.steps[i];
+            var status = validStatuses.indexOf(s.status) !== -1 ? s.status : 'pending';
+            var icon = icons[status] || '○';
+            var cls = 'plan-step plan-step-' + status;
+            html += '<div class="' + cls + '">';
+            html += '<span class="plan-step-icon">' + icon + '</span>';
+            html += '<span class="plan-step-text">' + _escapeHTML(s.description) + '</span>';
+            html += '</div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function onPlan(dataStr) {
+        _removeTyping();
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _planEl = document.createElement('div');
+        _planEl.className = 'plan-panel';
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        _messagesEl.appendChild(_planEl);
+        _scrollToBottom();
+    }
+
+    function onPlanStep(dataStr) {
+        if (!_planEl) return;
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        _scrollToBottom();
+    }
+
+    function onPlanComplete(dataStr) {
+        if (!_planEl) return;
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        _planEl.classList.add('plan-complete');
+        _planEl = null;
+        _scrollToBottom();
+    }
+
+    // ── Parallel plan rendering ──────────────────────────────────────
+    function _renderParallelPlanHTML(plan) {
+        var icons = {pending: '○', in_progress: '◉', completed: '✓', failed: '✗'};
+        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
+        var html = '<div class="plan-header">Parallel Execution</div>';
+        html += '<div class="parallel-lanes">';
+        for (var gi = 0; gi < plan.groups.length; gi++) {
+            var group = plan.groups[gi];
+            if (plan.groups.length > 1) {
+                html += '<div class="parallel-group-label">Group ' + group.id + '</div>';
+            }
+            for (var si = 0; si < group.steps.length; si++) {
+                var step = group.steps[si];
+                var status = validStatuses.indexOf(step.status) !== -1 ? step.status : 'pending';
+                var icon = icons[status] || '○';
+                var cls = 'parallel-lane parallel-lane-' + status;
+                html += '<div class="' + cls + '" data-step-id="' + step.id + '">';
+                html += '<span class="plan-step-icon">' + icon + '</span>';
+                html += '<span class="plan-step-text">' + _escapeHTML(step.description) + '</span>';
+                html += '<span class="parallel-lane-tool"></span>';
+                html += '</div>';
+            }
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function onParallelPlan(dataStr) {
+        _removeTyping();
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _parallelPlanEl = document.createElement('div');
+        _parallelPlanEl.className = 'plan-panel';
+        _parallelPlanEl.innerHTML = _renderParallelPlanHTML(plan);
+        _messagesEl.appendChild(_parallelPlanEl);
+        _scrollToBottom();
+    }
+
+    function onSubagentEvent(dataStr) {
+        if (!_parallelPlanEl) return;
+        try { var event = JSON.parse(dataStr); } catch(e) { return; }
+        var stepId = event.step_id;
+        if (!stepId) return;
+
+        var lane = _parallelPlanEl.querySelector('[data-step-id="' + stepId + '"]');
+        if (!lane) return;
+
+        if (event.type === 'subagent_start') {
+            lane.className = 'parallel-lane parallel-lane-running';
+            lane.querySelector('.plan-step-icon').textContent = '◉';
+        } else if (event.type === 'subagent_tool') {
+            var toolEl = lane.querySelector('.parallel-lane-tool');
+            if (toolEl && event.tool) {
+                toolEl.textContent = '⚙ ' + event.tool;
+            }
+        } else if (event.type === 'subagent_complete') {
+            lane.className = 'parallel-lane parallel-lane-completed';
+            lane.querySelector('.plan-step-icon').textContent = '✓';
+            var toolEl2 = lane.querySelector('.parallel-lane-tool');
+            if (toolEl2) toolEl2.textContent = '';
+        } else if (event.type === 'subagent_error') {
+            lane.className = 'parallel-lane parallel-lane-failed';
+            lane.querySelector('.plan-step-icon').textContent = '✗';
+            var toolEl3 = lane.querySelector('.parallel-lane-tool');
+            if (toolEl3) toolEl3.textContent = event.error || 'error';
+        }
+        _scrollToBottom();
+    }
+
+    function onParallelPlanComplete(dataStr) {
+        if (!_parallelPlanEl) return;
+        _parallelPlanEl.classList.add('plan-complete');
+        _parallelPlanEl = null;
+        _scrollToBottom();
     }
 
     // ── Notification in chat ───────────────────────────────────────
@@ -561,11 +831,13 @@ window.NexusChat = (function() {
         _currentBotBubble = null;
         _currentBotText = '';
         _currentToolStatus = null;
+        _planEl = null;
+        _parallelPlanEl = null;
         _isStreaming = false;
         _hideActions();
         _clearImagePreview();
         if (_sendBtn) _sendBtn.disabled = false;
     }
 
-    return { render, onChunk, onTool, onDone, onError, onNotification, sendMessage, sendQuickAction, clearChat };
+    return { render, onChunk, onTool, onDone, onError, onNotification, onPlan, onPlanStep, onPlanComplete, onParallelPlan, onSubagentEvent, onParallelPlanComplete, sendMessage, sendQuickAction, clearChat };
 })();

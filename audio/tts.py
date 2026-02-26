@@ -1,3 +1,4 @@
+import asyncio
 import io
 import logging
 import edge_tts
@@ -5,6 +6,9 @@ from config import settings
 from utils.formatting import strip_for_tts
 
 logger = logging.getLogger(__name__)
+
+ELEVENLABS_MONTHLY_LIMIT = 10000
+ELEVENLABS_WARN_THRESHOLD = 8000
 
 
 class TextToSpeech:
@@ -14,11 +18,56 @@ class TextToSpeech:
         self.voice_ru = settings.tts_voice_ru
         self.voice_en = settings.tts_voice_en
         self.rate = settings.tts_rate
+        self._elevenlabs_chars_used = 0
 
     def _detect_language(self, text: str) -> str:
         """Simple language detection based on character sets."""
         cyrillic_count = sum(1 for c in text if "\u0400" <= c <= "\u04ff")
         return "ru" if cyrillic_count > len(text) * 0.3 else "en"
+
+    async def _synthesize_edge(self, text: str, lang: str) -> bytes:
+        voice = self.voice_ru if lang == "ru" else self.voice_en
+        communicate = edge_tts.Communicate(text, voice, rate=self.rate)
+        buffer = io.BytesIO()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buffer.write(chunk["data"])
+        audio_bytes = buffer.getvalue()
+        logger.info(f"TTS (edge) synthesized {len(text)} chars -> {len(audio_bytes)} bytes ({voice})")
+        return audio_bytes
+
+    async def _synthesize_elevenlabs(self, text: str) -> bytes:
+        from elevenlabs.client import ElevenLabs
+
+        if self._elevenlabs_chars_used + len(text) > ELEVENLABS_MONTHLY_LIMIT:
+            raise RuntimeError(
+                f"ElevenLabs monthly limit reached ({self._elevenlabs_chars_used}/{ELEVENLABS_MONTHLY_LIMIT} chars)"
+            )
+
+        voice_id = settings.elevenlabs_voice_id or "JBFqnCBsd6RMkjVDRZzb"  # default: George
+
+        def _call_api():
+            client = ElevenLabs(api_key=settings.elevenlabs_api_key)
+            audio_generator = client.text_to_speech.convert(
+                voice_id=voice_id,
+                text=text,
+                model_id="eleven_multilingual_v2",
+                output_format="mp3_44100_128",
+            )
+            return b"".join(audio_generator)
+
+        audio_bytes = await asyncio.to_thread(_call_api)
+
+        self._elevenlabs_chars_used += len(text)
+        if self._elevenlabs_chars_used >= ELEVENLABS_WARN_THRESHOLD:
+            logger.warning(
+                f"ElevenLabs usage: {self._elevenlabs_chars_used}/{ELEVENLABS_MONTHLY_LIMIT} chars "
+                f"({self._elevenlabs_chars_used / ELEVENLABS_MONTHLY_LIMIT * 100:.0f}%)"
+            )
+        else:
+            logger.info(f"TTS (elevenlabs) synthesized {len(text)} chars -> {len(audio_bytes)} bytes")
+
+        return audio_bytes
 
     async def synthesize(self, text: str, lang: str = "") -> bytes:
         """Convert text to speech audio bytes (MP3)."""
@@ -30,17 +79,24 @@ class TextToSpeech:
         if not lang:
             lang = self._detect_language(text)
 
-        voice = self.voice_ru if lang == "ru" else self.voice_en
+        provider = settings.tts_provider
+
+        if provider == "elevenlabs":
+            try:
+                return await self._synthesize_elevenlabs(text)
+            except Exception as e:
+                logger.warning(f"ElevenLabs TTS failed, falling back to edge-tts: {e}")
+                return await self._synthesize_edge(text, lang)
+
+        if provider == "auto" and settings.elevenlabs_api_key:
+            try:
+                return await self._synthesize_elevenlabs(text)
+            except Exception as e:
+                logger.warning(f"ElevenLabs TTS failed, falling back to edge-tts: {e}")
+                return await self._synthesize_edge(text, lang)
 
         try:
-            communicate = edge_tts.Communicate(text, voice, rate=self.rate)
-            buffer = io.BytesIO()
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    buffer.write(chunk["data"])
-            audio_bytes = buffer.getvalue()
-            logger.info(f"TTS synthesized {len(text)} chars -> {len(audio_bytes)} bytes ({voice})")
-            return audio_bytes
+            return await self._synthesize_edge(text, lang)
         except Exception as e:
             logger.error(f"TTS failed: {e}")
             raise

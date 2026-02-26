@@ -1,24 +1,31 @@
 model_metadata:
-  # Tier 1 — Anthropic Claude (latest generation)
-  claude-opus-4-6:
+  # Tier 1 — Moonshot (direct API)
+  moonshot-v1-128k:
     tier: 1
-    context_window: 200000
-    capabilities: [coding, reasoning, tools, long_context, vision]
-  claude-sonnet-4-6:
-    tier: 1
-    context_window: 200000
-    capabilities: [coding, reasoning, tools, long_context, vision]
-  # Tier 2 — Anthropic Claude (fast)
-  claude-haiku-4-5-20251001:
+    context_window: 131072
+    capabilities: [coding, reasoning, tools, long_context]
+  moonshot-v1-32k:
     tier: 2
-    context_window: 200000
-    capabilities: [chat, coding, tools, vision]
-  # Legacy Claude (still available)
-  claude-sonnet-4-5-20250929:
+    context_window: 32768
+    capabilities: [chat, coding, tools]
+  moonshot-v1-8k:
+    tier: 3
+    context_window: 8192
+    capabilities: [chat]
+  # Z.ai (GLM models)
+  GLM-4.7-Flash:
     tier: 1
-    context_window: 200000
-    capabilities: [coding, reasoning, tools, long_context, vision]
-  # Tier 1 — large, capable
+    context_window: 131072
+    capabilities: [coding, reasoning, tools, long_context]
+  GLM-4.5-Flash:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, coding, tools]
+  GLM-4.6V-Flash:
+    tier: 1
+    context_window: 131072
+    capabilities: [chat, tools, vision]
+# Tier 1 — large, capable
   qwen/qwen3-32b:
     tier: 1
     context_window: 32768
@@ -89,42 +96,99 @@ model_metadata:
     tier: 3
     context_window: 8192
     capabilities: [chat]
+  # SambaNova — fast inference (DeepSeek, Llama, Qwen)
+  DeepSeek-R1:
+    tier: 1
+    context_window: 128000
+    capabilities: [reasoning, coding]
+  DeepSeek-V3-0324:
+    tier: 1
+    context_window: 128000
+    capabilities: [coding, reasoning, tools]
+  DeepSeek-V3.1:
+    tier: 1
+    context_window: 128000
+    capabilities: [coding, reasoning, tools, long_context]
+  DeepSeek-R1-Distill-Llama-70B:
+    tier: 2
+    context_window: 128000
+    capabilities: [chat, reasoning]
+  Meta-Llama-3.3-70B-Instruct:
+    tier: 1
+    context_window: 128000
+    capabilities: [chat, coding, tools, long_context]
+  Meta-Llama-3.1-8B-Instruct:
+    tier: 3
+    context_window: 16384
+    capabilities: [chat]
+  Llama-4-Maverick-17B-128E-Instruct:
+    tier: 2
+    context_window: 128000
+    capabilities: [chat, tools, vision]
+  Qwen3-235B-A22B-Instruct-2507:
+    tier: 1
+    context_window: 65536
+    capabilities: [coding, reasoning]
+  Qwen3-32B:
+    tier: 1
+    context_window: 8192
+    capabilities: [coding, reasoning, tools]
+  # Mistral AI — free Experiment plan (1 RPS, 500K TPM)
+  mistral-large-3-25-12:
+    tier: 1
+    context_window: 131072
+    capabilities: [coding, reasoning, tools, vision, long_context]
+  mistral-medium-3-1-25-08:
+    tier: 1
+    context_window: 131072
+    capabilities: [coding, reasoning, tools, vision]
+  devstral-2-25-12:
+    tier: 1
+    context_window: 131072
+    capabilities: [coding, tools, long_context]
+  mistral-small-3-2-25-06:
+    tier: 2
+    context_window: 131072
+    capabilities: [chat, coding, tools]
+  magistral-medium-2512:
+    tier: 1
+    context_window: 40960
+    capabilities: [reasoning]
+  magistral-small-2512:
+    tier: 2
+    context_window: 40960
+    capabilities: [reasoning]
+  ministral-3-8b-25-12:
+    tier: 3
+    context_window: 131072
+    capabilities: [chat, vision]
+  # Cloudflare Workers AI — 10K neurons/day free
+  "@cf/openai/gpt-oss-120b":
+    tier: 1
+    context_window: 128000
+    capabilities: [coding, reasoning, tools]
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast":
+    tier: 1
+    context_window: 24000
+    capabilities: [chat, coding, tools]
+  "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b":
+    tier: 1
+    context_window: 80000
+    capabilities: [reasoning, coding, tools]
+  "@cf/qwen/qwen3-30b-a3b-fp8":
+    tier: 1
+    context_window: 32768
+    capabilities: [coding, reasoning, tools]
+  "@cf/mistralai/mistral-small-3.1-24b-instruct":
+    tier: 2
+    context_window: 128000
+    capabilities: [chat, coding, tools, long_context]
+  "@cf/meta/llama-3.1-8b-instruct-fast":
+    tier: 3
+    context_window: 8192
+    capabilities: [chat]
 
 providers:
-  anthropic:
-    type: anthropic
-    api_key_env: ANTHROPIC_API_KEY
-    supports_streaming: true
-    supports_tools: true
-    max_tokens: 16384
-    limits: {}
-    models:
-      chat:
-        heavy:
-          - claude-sonnet-4-6               # Latest, fast + smart
-          - claude-opus-4-6                  # Fallback, most capable
-        light:
-          - claude-haiku-4-5-20251001        # Fastest
-          - claude-sonnet-4-6
-      coding:
-        heavy:
-          - claude-sonnet-4-6               # Best for coding
-          - claude-opus-4-6                  # Complex tasks
-        light:
-          - claude-sonnet-4-6
-          - claude-haiku-4-5-20251001
-      reasoning:
-        heavy:
-          - claude-opus-4-6                  # Best reasoning
-          - claude-sonnet-4-6
-        light:
-          - claude-sonnet-4-6
-      vision:
-        heavy:
-          - claude-sonnet-4-6
-        light:
-          - claude-haiku-4-5-20251001
-
   groq:
     type: openai_compatible
     base_url: https://api.groq.com/openai/v1
@@ -288,19 +352,215 @@ providers:
           - nvidia/nemotron-3-nano-30b-a3b:free
           - openrouter/free
 
+  moonshot:
+    type: openai_compatible
+    base_url: https://api.moonshot.cn/v1
+    api_key_env: MOONSHOT_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits: {}
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - moonshot-v1-128k
+          - moonshot-v1-32k
+        light:
+          - moonshot-v1-32k
+          - moonshot-v1-8k
+      coding:
+        heavy:
+          - moonshot-v1-128k
+          - moonshot-v1-32k
+        light:
+          - moonshot-v1-32k
+          - moonshot-v1-8k
+      reasoning:
+        heavy:
+          - moonshot-v1-128k
+        light:
+          - moonshot-v1-128k
+          - moonshot-v1-32k
+
+  sambanova:
+    type: openai_compatible
+    base_url: https://api.sambanova.ai/v1
+    api_key_env: SAMBANOVA_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_tokens: 200000   # TPD per model, free tier
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - DeepSeek-V3.1                        # 128K ctx, strongest general
+          - Meta-Llama-3.3-70B-Instruct          # 128K ctx, solid all-round
+          - DeepSeek-V3-0324                     # 128K ctx, fallback
+        light:
+          - Meta-Llama-3.1-8B-Instruct           # 16K ctx, fast
+          - Meta-Llama-3.3-70B-Instruct          # Quality fallback
+          - DeepSeek-V3.1
+      coding:
+        heavy:
+          - DeepSeek-V3.1                        # Best coder
+          - Qwen3-235B-A22B-Instruct-2507        # 235B params, strong
+          - DeepSeek-V3-0324                     # Fallback
+        light:
+          - DeepSeek-V3.1
+          - Qwen3-32B                            # Fast, 8K ctx
+          - Meta-Llama-3.3-70B-Instruct
+      reasoning:
+        heavy:
+          - DeepSeek-R1                          # Dedicated reasoning model
+          - DeepSeek-V3.1                        # Strong general reasoning
+          - Qwen3-235B-A22B-Instruct-2507        # Large, capable
+        light:
+          - DeepSeek-V3.1
+          - DeepSeek-V3-0324
+          - DeepSeek-R1-Distill-Llama-70B        # Distilled reasoning
+      vision:
+        heavy:
+          - Llama-4-Maverick-17B-128E-Instruct   # Multimodal, 128K ctx
+        light:
+          - Llama-4-Maverick-17B-128E-Instruct
+
+  cloudflare:
+    type: openai_compatible
+    base_url: https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1
+    api_key_env: CLOUDFLARE_API_TOKEN
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_neurons: 10000   # Free tier, resets 00:00 UTC
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - "@cf/openai/gpt-oss-120b"                         # 128K ctx, strongest
+          - "@cf/meta/llama-3.3-70b-instruct-fp8-fast"         # 24K ctx, fast
+          - "@cf/mistralai/mistral-small-3.1-24b-instruct"     # 128K ctx
+        light:
+          - "@cf/meta/llama-3.1-8b-instruct-fast"              # Fast, cheap
+          - "@cf/qwen/qwen3-30b-a3b-fp8"                       # 32K ctx, MoE
+          - "@cf/mistralai/mistral-small-3.1-24b-instruct"
+      coding:
+        heavy:
+          - "@cf/openai/gpt-oss-120b"                          # Best coder
+          - "@cf/qwen/qwen3-30b-a3b-fp8"                       # Strong coding
+          - "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"     # 80K ctx
+        light:
+          - "@cf/qwen/qwen3-30b-a3b-fp8"
+          - "@cf/meta/llama-3.1-8b-instruct-fast"
+      reasoning:
+        heavy:
+          - "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"     # Dedicated reasoning
+          - "@cf/openai/gpt-oss-120b"                          # General reasoning
+          - "@cf/qwen/qwen3-30b-a3b-fp8"
+        light:
+          - "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
+          - "@cf/qwen/qwen3-30b-a3b-fp8"
+
+  mistral:
+    type: openai_compatible
+    base_url: https://api.mistral.ai/v1
+    api_key_env: MISTRAL_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      tpm: 500000   # Free Experiment plan — 500K TPM, ~1 RPS
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - mistral-large-3-25-12              # Flagship, vision + tools
+          - mistral-medium-3-1-25-08           # Good balance, multimodal
+          - mistral-small-3-2-25-06            # Fast fallback
+        light:
+          - mistral-small-3-2-25-06            # Fast
+          - mistral-medium-3-1-25-08           # Quality fallback
+          - ministral-3-8b-25-12               # Tiny, fast
+      coding:
+        heavy:
+          - devstral-2-25-12                   # Code specialist, 128K ctx
+          - mistral-large-3-25-12              # General coding
+          - mistral-medium-3-1-25-08           # Fallback
+        light:
+          - devstral-2-25-12                   # Code specialist
+          - mistral-small-3-2-25-06            # Fast
+      reasoning:
+        heavy:
+          - magistral-medium-2512              # Reasoning specialist, 40K
+          - mistral-large-3-25-12              # General reasoning
+        light:
+          - magistral-small-2512               # Compact reasoning, 40K
+          - mistral-large-3-25-12              # Fallback
+      vision:
+        heavy:
+          - mistral-large-3-25-12              # Vision capable
+          - mistral-medium-3-1-25-08           # Multimodal
+        light:
+          - mistral-medium-3-1-25-08           # Multimodal
+          - ministral-3-8b-25-12               # Small, vision
+
+  zai:
+    type: openai_compatible
+    base_url: https://api.z.ai/api/paas/v4
+    api_key_env: ZAI_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits: {}
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+          - GLM-4.7-Flash
+          - GLM-4.5-Flash
+        light:
+          - GLM-4.5-Flash
+          - GLM-4.7-Flash
+      coding:
+        heavy:
+          - GLM-4.7-Flash
+          - GLM-4.5-Flash
+        light:
+          - GLM-4.5-Flash
+          - GLM-4.7-Flash
+      reasoning:
+        heavy:
+          - GLM-4.7-Flash
+        light:
+          - GLM-4.7-Flash
+          - GLM-4.5-Flash
+      vision:
+        heavy:
+          - GLM-4.6V-Flash
+        light:
+          - GLM-4.6V-Flash
+
 routing:
   chat:
-    heavy: [anthropic, groq, cerebras, openrouter, gemini]
-    light: [groq, cerebras, anthropic, openrouter, gemini]
+    heavy: [groq, sambanova, cloudflare, mistral, moonshot, zai, cerebras, openrouter, gemini]
+    light: [groq, sambanova, cloudflare, mistral, moonshot, zai, cerebras, openrouter, gemini]
   coding:
-    heavy: [anthropic, groq, openrouter, gemini, cerebras]
-    light: [anthropic, groq, openrouter, gemini, cerebras]
+    heavy: [groq, sambanova, mistral, cloudflare, moonshot, zai, openrouter, gemini, cerebras]
+    light: [groq, sambanova, mistral, cloudflare, moonshot, zai, openrouter, gemini, cerebras]
   reasoning:
-    heavy: [anthropic, cerebras, groq, openrouter, gemini]
-    light: [anthropic, groq, cerebras, openrouter, gemini]
+    heavy: [sambanova, cloudflare, mistral, cerebras, groq, moonshot, zai, openrouter, gemini]
+    light: [sambanova, cloudflare, mistral, groq, moonshot, zai, cerebras, openrouter, gemini]
   vision:
-    heavy: [anthropic, gemini, groq]
-    light: [gemini, anthropic, groq]
+    heavy: [gemini, groq, sambanova, mistral, zai]
+    light: [gemini, groq, sambanova, mistral, zai]
   stt:
     heavy: [groq]
     light: [groq]

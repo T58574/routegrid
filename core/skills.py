@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
 
-from tools.registry import ToolRegistry
+from tools.registry import ToolRegistry, _CORE_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ def _parse_remind_at(m: re.Match) -> dict:
     else:
         delta = timedelta(minutes=amount)
     remind_at = (datetime.now() + delta).isoformat(timespec="seconds")
-    return {"text": text, "remind_at": remind_at}
+    return {"action": "create", "text": text, "remind_at": remind_at}
 
 
 @dataclass
@@ -122,24 +122,6 @@ class SkillRouter:
                 keywords=["новости", "news"],
             ),
             SkillDefinition(
-                name="open_app",
-                tool_name="open_application",
-                patterns=[
-                    re.compile(r"^(?:открой|запусти|launch|open)\s+(?P<name>.+)", re.I),
-                ],
-                arg_extractor=lambda m: {"name": m.group("name").strip()},
-                keywords=["открой", "запусти", "open", "launch"],
-            ),
-            SkillDefinition(
-                name="close_app",
-                tool_name="close_application",
-                patterns=[
-                    re.compile(r"^(?:закрой|close)\s+(?P<name>.+)", re.I),
-                ],
-                arg_extractor=lambda m: {"name": m.group("name").strip()},
-                keywords=["закрой", "close"],
-            ),
-            SkillDefinition(
                 name="screenshot",
                 tool_name="take_screenshot",
                 patterns=[
@@ -147,57 +129,6 @@ class SkillRouter:
                 ],
                 arg_extractor=lambda m: {},
                 keywords=["скриншот", "screenshot"],
-            ),
-            SkillDefinition(
-                name="system_info",
-                tool_name="get_system_info",
-                patterns=[
-                    re.compile(r"(?:статус|система|cpu|ram|память|процессор|system\s+info|sysinfo)", re.I),
-                ],
-                arg_extractor=lambda m: {},
-                keywords=["статус", "система", "cpu", "ram", "память", "процессор"],
-            ),
-            SkillDefinition(
-                name="volume_control",
-                tool_name="media_control",
-                patterns=[
-                    re.compile(r"(?:тише|volume\s+down)", re.I),
-                    re.compile(r"(?:громче|volume\s+up)", re.I),
-                ],
-                arg_extractor=lambda m: {
-                    "action": "volume_down" if re.search(r"тише|down", m.group(0), re.I) else "volume_up"
-                },
-                keywords=["тише", "громче"],
-            ),
-            SkillDefinition(
-                name="volume_set",
-                tool_name="set_volume",
-                patterns=[
-                    re.compile(r"(?:громкость|volume)\s+(?:на\s+)?(?P<percent>\d+)", re.I),
-                ],
-                arg_extractor=lambda m: {"percent": int(m.group("percent"))},
-                keywords=["громкость", "volume"],
-            ),
-            SkillDefinition(
-                name="mute",
-                tool_name="set_mute",
-                patterns=[
-                    re.compile(r"(?:mute|без\s+звука|заглуши)", re.I),
-                    re.compile(r"(?:unmute|включи\s+звук)", re.I),
-                ],
-                arg_extractor=lambda m: {
-                    "muted": not bool(re.search(r"unmute|включи\s+звук", m.group(0), re.I))
-                },
-                keywords=["mute", "без звука", "заглуши", "unmute"],
-            ),
-            SkillDefinition(
-                name="media",
-                tool_name="media_control",
-                patterns=[
-                    re.compile(r"(?P<action>пауза|pause|play|воспроизвед|следующий|next|предыдущий|previous|стоп|stop)", re.I),
-                ],
-                arg_extractor=lambda m: {"action": _map_media_action(m.group("action"))},
-                keywords=["пауза", "pause", "play", "следующий", "next", "предыдущий", "previous", "стоп"],
             ),
             SkillDefinition(
                 name="web_search",
@@ -210,26 +141,26 @@ class SkillRouter:
             ),
             SkillDefinition(
                 name="create_note",
-                tool_name="create_note",
+                tool_name="notes",
                 patterns=[
                     re.compile(r"^(?:запиши|заметка|note down|write down)[:\s]+(?P<title>.+)", re.I),
                     re.compile(r"^создай\s+заметку\s+(?P<title>.+)", re.I),
                 ],
-                arg_extractor=lambda m: {"title": m.group("title").strip()},
+                arg_extractor=lambda m: {"action": "create", "title": m.group("title").strip()},
                 keywords=["запиши", "заметка", "заметку", "note"],
             ),
             SkillDefinition(
                 name="list_notes",
-                tool_name="list_notes",
+                tool_name="notes",
                 patterns=[
                     re.compile(r"(?:список\s+заметок|мои\s+заметки|list\s+notes|show\s+notes)", re.I),
                 ],
-                arg_extractor=lambda m: {},
+                arg_extractor=lambda m: {"action": "list"},
                 keywords=["список заметок", "мои заметки", "list notes"],
             ),
             SkillDefinition(
                 name="reminder",
-                tool_name="create_reminder",
+                tool_name="reminders",
                 patterns=[
                     re.compile(
                         r"напомни\s+(?P<text>.+?)\s+через\s+(?P<amount>\d+)\s+(?P<unit>минут|минуту|час|часа|часов|секунд|секунду|день|дней|дня)",
@@ -245,11 +176,11 @@ class SkillRouter:
             ),
             SkillDefinition(
                 name="list_reminders",
-                tool_name="list_reminders",
+                tool_name="reminders",
                 patterns=[
                     re.compile(r"(?:список\s+напоминаний|мои\s+напоминания|list\s+reminders)", re.I),
                 ],
-                arg_extractor=lambda m: {},
+                arg_extractor=lambda m: {"action": "list"},
                 keywords=["список напоминаний", "мои напоминания", "list reminders"],
             ),
         ]
@@ -273,17 +204,14 @@ class SkillRouter:
         if not self._last_skill or len(text) > 50:
             return None
         t = text.lower().strip()
-        # "а в {city}?" → update weather city
         m = re.match(r"^а\s+(?:в\s+)?(?P<city>[a-zа-яёA-ZА-ЯЁ]+)\??$", t)
         if m and self._last_skill == "weather":
             args = {**self._last_args, "city": m.group("city").capitalize()}
             return SkillMatch("weather", "get_weather", args)
-        # "а {currency}?" → update from_currency
         m = re.match(r"^а\s+(?P<cur>[a-zа-яёA-ZА-ЯЁ]+)\??$", t)
         if m and self._last_skill == "currency":
             new_from = _map_currency(m.group("cur"))
             to = self._last_args.get("to_currency", "RUB")
-            # Avoid same→same (e.g. prior was USD→EUR, follow-up "а евро?" → EUR→RUB)
             if new_from == to:
                 to = "RUB" if new_from != "RUB" else "USD"
             args = {**self._last_args, "from_currency": new_from, "to_currency": to}
@@ -291,7 +219,6 @@ class SkillRouter:
         return None
 
     def try_match(self, text: str) -> SkillMatch | None:
-        # Long messages → let LLM decide, don't try skill shortcuts
         words = text.strip().split()
         if len(words) > 12 or len(text) > 120:
             return None
@@ -312,19 +239,37 @@ class SkillRouter:
             return result
         return self._try_followup(text)
 
+    def _is_tool_available(self, tool_name: str) -> bool:
+        """Check if a tool is currently registered and in an active group."""
+        if tool_name not in self._tool_registry._tools:
+            return False
+        if tool_name in _CORE_TOOLS:
+            return True
+        # Check if tool belongs to an enabled group
+        from tools.registry import _TOOL_GROUPS
+        for group, tools in _TOOL_GROUPS.items():
+            if tool_name in tools:
+                return group in self._tool_registry._enabled_groups
+        return True  # Not in any group = always available
+
     async def execute(self, match: SkillMatch) -> str:
         all_matches = [match] + match._compound
-        if len(all_matches) > 1:
-            tasks = [self._tool_registry.execute(m.tool_name, m.tool_args) for m in all_matches]
+        # Filter out matches for unavailable tools
+        available = [m for m in all_matches if self._is_tool_available(m.tool_name)]
+        if not available:
+            return f"Tool '{match.tool_name}' is currently disabled. Enable its group in Settings."
+
+        if len(available) > 1:
+            tasks = [self._tool_registry.execute(m.tool_name, m.tool_args) for m in available]
             results = await asyncio.gather(*tasks)
             self._last_skill = match.skill_name
             self._last_args = match.tool_args
             return "\n\n---\n\n".join(results)
 
-        result = await self._tool_registry.execute(match.tool_name, match.tool_args)
+        result = await self._tool_registry.execute(available[0].tool_name, available[0].tool_args)
         self._last_skill = match.skill_name
         self._last_args = match.tool_args
-        logger.info(f"Skill shortcut: {match.skill_name} → {match.tool_name}({match.tool_args})")
+        logger.info(f"Skill shortcut: {match.skill_name} -> {match.tool_name}({match.tool_args})")
         return result
 
 
@@ -335,18 +280,3 @@ def _safe_group(m: re.Match, name: str) -> str | None:
         return m.group(name)
     except IndexError:
         return None
-
-
-_MEDIA_ACTION_MAP = {
-    "пауза": "pause", "воспроизвед": "play", "следующий": "next",
-    "предыдущий": "previous", "стоп": "pause",
-    "pause": "pause", "play": "play", "next": "next", "previous": "previous", "stop": "pause",
-}
-
-
-def _map_media_action(raw: str) -> str:
-    r = raw.lower()
-    for key, val in _MEDIA_ACTION_MAP.items():
-        if r.startswith(key):
-            return val
-    return r

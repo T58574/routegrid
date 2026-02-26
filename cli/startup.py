@@ -1,9 +1,20 @@
+from typing import Callable, Optional
+
 from rich.table import Table
 from rich.text import Text
 from cli.console import console
 
 
 class StartupDisplay:
+    def __init__(self, write_callback: Optional[Callable] = None):
+        self._write = write_callback
+
+    def _output(self, renderable) -> None:
+        if self._write:
+            self._write(renderable)
+        else:
+            console.print(renderable)
+
     def step(self, name: str, status: str = "ok", detail: str = "") -> None:
         icons = {
             "ok": ("✓", "success"),
@@ -17,7 +28,7 @@ class StartupDisplay:
         line.append(f" {name}", style="component" if status == "ok" else style)
         if detail:
             line.append(f"  {detail}", style="dim")
-        console.print(line)
+        self._output(line)
 
     def summary(self, stats: dict) -> None:
         providers = stats.get("providers", [])
@@ -53,8 +64,8 @@ class StartupDisplay:
         table.add_row("storage", Text(storage, style="dim"))
         table.add_row("web", Text(web_url, style="url"))
 
-        console.print(table)
-        console.print(Text("  \u26a1 NEXUS online", style="bold cyan"))
+        self._output(table)
+        self._output(Text("  ⚡ NEXUS online", style="bold cyan"))
 
     def shutdown(self) -> None:
-        console.print(Text("  ⏻ NEXUS offline", style="dim"))
+        self._output(Text("  ⏻ NEXUS offline", style="dim"))

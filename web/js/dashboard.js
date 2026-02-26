@@ -117,7 +117,7 @@ window.NexusDashboard = (function() {
                 data.providers.forEach(function(p) {
                     const item = document.createElement('div');
                     item.className = 'provider-item';
-                    item.innerHTML = '<span class="status-dot ' + (p.available ? 'active' : 'inactive') + '"></span><span>' + p.name + '</span>';
+                    item.innerHTML = '<span class="status-dot ' + (p.available ? 'active' : 'inactive') + '"></span><span>' + _escHtml(p.name) + '</span>';
                     list.appendChild(item);
                 });
                 prov.body.appendChild(list);
@@ -576,8 +576,8 @@ window.NexusDashboard = (function() {
                     li.style.flexDirection = 'column';
                     li.style.alignItems = 'flex-start';
                     let html = '<div>';
-                    if (item.url) {
-                        html += '<a href="' + _escHtml(item.url) + '" target="_blank">' + _escHtml(item.title) + '</a>';
+                    if (item.url && /^https?:\/\//.test(item.url)) {
+                        html += '<a href="' + _escHtml(item.url) + '" target="_blank" rel="noopener noreferrer">' + _escHtml(item.title) + '</a>';
                     } else {
                         html += _escHtml(item.title);
                     }
@@ -835,6 +835,174 @@ window.NexusDashboard = (function() {
         }
     }
 
+    async function renderTools(container) {
+        container.innerHTML = '<h2 class="section-title">🛠 Инструменты</h2><div id="tools-content" style="padding:0 20px 20px"></div>';
+        var content = container.querySelector('#tools-content');
+        content.innerHTML = '<div class="loading"><span class="loading-spinner"></span></div>';
+
+        try {
+            var data = await NexusAPI.get('/api/tools');
+            content.innerHTML = '';
+
+            // Core tools section (always-on)
+            var coreTools = data.core || [];
+            if (coreTools.length) {
+                var coreSection = document.createElement('div');
+                coreSection.style.marginBottom = '24px';
+
+                var coreHeader = document.createElement('div');
+                coreHeader.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:12px';
+                coreHeader.innerHTML = '<span style="font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:#00e5c8">Базовые инструменты</span>' +
+                    '<span class="badge" style="background:rgba(0,229,200,0.1);color:#00e5c8">всегда активны</span>';
+                coreSection.appendChild(coreHeader);
+
+                var coreGrid = document.createElement('div');
+                coreGrid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px';
+                coreTools.forEach(function(tool) {
+                    var item = document.createElement('div');
+                    item.style.cssText = 'padding:8px 12px;background:#0c0c14;border:1px solid rgba(255,255,255,0.06);border-radius:10px';
+                    item.innerHTML = '<div style="font-size:0.88rem;margin-bottom:2px">' + _escHtml(tool.name) + '</div>' +
+                        '<div style="font-size:0.75rem;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(tool.description) + '</div>';
+                    coreGrid.appendChild(item);
+                });
+                coreSection.appendChild(coreGrid);
+                content.appendChild(coreSection);
+            }
+
+            // Tool groups with toggles
+            var groups = data.groups || [];
+            groups.forEach(function(group) {
+                var section = document.createElement('div');
+                section.style.marginBottom = '20px';
+
+                var header = document.createElement('div');
+                header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px';
+
+                var left = document.createElement('div');
+                left.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none';
+                left.innerHTML = '<span style="font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:#00e5c8">' + _escHtml(group.name) + '</span>' +
+                    '<span style="font-size:0.75rem;color:#555">' + _escHtml(group.description) + '</span>';
+
+                var toggle = createToggle(group.enabled, function(enabled) {
+                    NexusAPI.post('/api/tools/groups/' + encodeURIComponent(group.name) + '/toggle', { enabled: enabled }).catch(function(e) {
+                        console.error('Toggle failed:', e);
+                    });
+                    toolsList.style.opacity = enabled ? '1' : '0.4';
+                });
+
+                header.appendChild(left);
+                header.appendChild(toggle);
+                section.appendChild(header);
+
+                var toolsList = document.createElement('div');
+                toolsList.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;transition:opacity 0.2s';
+                if (!group.enabled) toolsList.style.opacity = '0.4';
+
+                (group.tools || []).forEach(function(tool) {
+                    var item = document.createElement('div');
+                    item.style.cssText = 'padding:8px 12px;background:#0c0c14;border:1px solid rgba(255,255,255,0.06);border-radius:10px';
+                    item.innerHTML = '<div style="font-size:0.88rem;margin-bottom:2px">' + _escHtml(tool.name) + '</div>' +
+                        '<div style="font-size:0.75rem;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(tool.description) + '</div>';
+                    toolsList.appendChild(item);
+                });
+
+                left.addEventListener('click', function() {
+                    toolsList.style.display = toolsList.style.display === 'none' ? 'grid' : 'none';
+                });
+
+                section.appendChild(toolsList);
+                content.appendChild(section);
+            });
+
+            // MCP servers section
+            try {
+                var mcpData = await NexusAPI.get('/api/mcp/servers');
+                var mcpServers = mcpData.servers || [];
+                if (mcpServers.length) {
+                    var mcpHeader = document.createElement('div');
+                    mcpHeader.style.cssText = 'display:flex;align-items:center;gap:8px;margin:24px 0 12px';
+                    mcpHeader.innerHTML = '<span style="font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:#a78bfa">MCP Серверы</span>' +
+                        '<span class="badge" style="background:rgba(167,139,250,0.1);color:#a78bfa">внешние</span>';
+                    content.appendChild(mcpHeader);
+
+                    mcpServers.forEach(function(server) {
+                        var section = document.createElement('div');
+                        section.style.marginBottom = '20px';
+
+                        var header = document.createElement('div');
+                        header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px';
+
+                        var left = document.createElement('div');
+                        left.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none';
+                        var statusDot = server.connected ? '<span style="width:6px;height:6px;border-radius:50%;background:#00e676;display:inline-block"></span>' :
+                            '<span style="width:6px;height:6px;border-radius:50%;background:#ff5252;display:inline-block"></span>';
+                        left.innerHTML = statusDot +
+                            '<span style="font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:#a78bfa">' + _escHtml(server.name) + '</span>' +
+                            '<span class="badge" style="background:rgba(255,255,255,0.05);color:#777;font-size:0.65rem">' + _escHtml(server.transport) + '</span>' +
+                            '<span style="font-size:0.75rem;color:#555">' + server.tools_count + ' tools</span>';
+
+                        var controls = document.createElement('div');
+                        controls.style.cssText = 'display:flex;align-items:center;gap:8px';
+
+                        var reloadBtn = document.createElement('button');
+                        reloadBtn.textContent = '↻';
+                        reloadBtn.title = 'Reload';
+                        reloadBtn.style.cssText = 'background:none;border:1px solid rgba(255,255,255,0.1);color:#aaa;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:0.8rem';
+                        reloadBtn.addEventListener('click', function(e) {
+                            e.stopPropagation();
+                            reloadBtn.disabled = true;
+                            NexusAPI.post('/api/mcp/servers/' + encodeURIComponent(server.name) + '/reload').then(function() {
+                                renderTools(container);
+                            }).catch(function(err) {
+                                console.error('MCP reload failed:', err);
+                                reloadBtn.disabled = false;
+                            });
+                        });
+
+                        var mcpToggle = createToggle(server.enabled !== false, function(enabled) {
+                            NexusAPI.post('/api/mcp/servers/' + encodeURIComponent(server.name) + '/toggle', { enabled: enabled }).catch(function(e) {
+                                console.error('MCP toggle failed:', e);
+                            });
+                            mcpToolsList.style.opacity = enabled ? '1' : '0.4';
+                        });
+
+                        controls.appendChild(reloadBtn);
+                        controls.appendChild(mcpToggle);
+                        header.appendChild(left);
+                        header.appendChild(controls);
+                        section.appendChild(header);
+
+                        var mcpToolsList = document.createElement('div');
+                        mcpToolsList.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;transition:opacity 0.2s';
+                        if (server.enabled === false) mcpToolsList.style.opacity = '0.4';
+
+                        (server.tools || []).forEach(function(toolName) {
+                            var item = document.createElement('div');
+                            item.style.cssText = 'padding:8px 12px;background:#0c0c14;border:1px solid rgba(167,139,250,0.1);border-radius:10px';
+                            item.innerHTML = '<div style="font-size:0.88rem;margin-bottom:2px">' + _escHtml(toolName) + '</div>';
+                            mcpToolsList.appendChild(item);
+                        });
+
+                        left.addEventListener('click', function() {
+                            mcpToolsList.style.display = mcpToolsList.style.display === 'none' ? 'grid' : 'none';
+                        });
+
+                        section.appendChild(mcpToolsList);
+                        content.appendChild(section);
+                    });
+                }
+            } catch(mcpErr) {
+                console.error('MCP servers fetch failed:', mcpErr);
+            }
+
+            if (!coreTools.length && !groups.length) {
+                content.innerHTML = '<div class="text-muted">Нет инструментов</div>';
+            }
+        } catch(e) {
+            content.innerHTML = '<div class="error-msg">' + _escHtml(e.message) + '</div>';
+        }
+    }
+
     async function renderModels(container) {
         container.innerHTML = '<h2 class="section-title">🔧 Модели</h2><div class="cards-grid" id="models-grid"></div>';
         const grid = container.querySelector('#models-grid');
@@ -951,5 +1119,5 @@ window.NexusDashboard = (function() {
         reloadModels();
     }
 
-    return { renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderModels };
+    return { renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels };
 })();

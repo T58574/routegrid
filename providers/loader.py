@@ -4,8 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 
 from config import settings
+
+# Load ALL .env vars into os.environ so new providers
+# only need .env + models.yaml — zero Python changes
+load_dotenv(override=False)
 from providers.base import BaseProvider, TaskType
 from providers.openai_provider import GenericOpenAIProvider, OpenAIProviderConfig
 from providers.quirks import create_quirks
@@ -90,9 +95,13 @@ def create_providers(config: ModelConfig) -> list[BaseProvider]:
 
             quirk_instances = create_quirks(quirk_names, limits)
 
+            base_url = pconf.get("base_url", "")
+            if "{" in base_url:
+                base_url = base_url.format_map(os.environ)
+
             provider_config = OpenAIProviderConfig(
                 name=name,
-                base_url=pconf.get("base_url", ""),
+                base_url=base_url,
                 api_key=api_key,
                 supports_streaming=pconf.get("supports_streaming", False),
                 supports_tools=pconf.get("supports_tools", True),
