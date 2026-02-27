@@ -170,6 +170,21 @@ class GenericOpenAIProvider(BaseProvider):
             logger.error(f"{self.name} stream error: {e}")
             raise
 
+    async def health_check(self) -> dict:
+        import httpx
+        start = time.time()
+        try:
+            url = str(self.client.base_url).rstrip("/") + "/models"
+            headers = {"Authorization": f"Bearer {self.client.api_key}"}
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as http:
+                resp = await http.get(url, headers=headers)
+            latency = int((time.time() - start) * 1000)
+            if resp.status_code < 500:
+                return {"ok": True, "latency_ms": latency, "error": None}
+            return {"ok": False, "latency_ms": latency, "error": f"HTTP {resp.status_code}"}
+        except Exception as e:
+            return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(e)[:200]}
+
     async def transcribe(self, audio_path: str, language: str = "ru") -> str:
         stt_chain = self.MODEL_CHAINS.get(TaskType.STT, [])
         stt_model = stt_chain[0] if stt_chain else "whisper-large-v3-turbo"
