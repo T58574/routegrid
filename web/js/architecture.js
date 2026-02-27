@@ -7,6 +7,12 @@ window.NexusArchitecture = (function () {
         intelligence: '#ff4466',
     };
     const STATUS_COLORS = { healthy: '#00e5c8', needs_work: '#f0a030', planned: '#555' };
+    const IMP_STATUS_COLORS = {
+        pending: '#888', accepted: '#4a9eff', in_progress: '#f0a030', done: '#00e5c8', rejected: '#ff4466',
+    };
+    const IMP_STATUS_LABELS = {
+        pending: 'Ожидает', accepted: 'Принято', in_progress: 'В работе', done: 'Готово', rejected: 'Отклонено',
+    };
     const NODE_R_MIN = 25, NODE_R_MAX = 55;
 
     let _svg, _sim, _container, _selectedNode = null, _graphData = null;
@@ -26,10 +32,16 @@ window.NexusArchitecture = (function () {
 
     function _color(d) { return GROUP_COLORS[d.group] || '#888'; }
 
+    function _esc(str) {
+        if (!str) return '';
+        var d = document.createElement('div');
+        d.textContent = str;
+        return d.innerHTML;
+    }
+
     function _buildDefs(svg) {
         const defs = svg.append('defs');
 
-        // Arrow markers per group color
         Object.entries(GROUP_COLORS).forEach(([grp, color]) => {
             defs.append('marker')
                 .attr('id', 'arrow-' + grp)
@@ -43,7 +55,6 @@ window.NexusArchitecture = (function () {
                 .attr('opacity', 0.6);
         });
 
-        // Glow filters per group
         Object.entries(GROUP_COLORS).forEach(([grp, color]) => {
             const filter = defs.append('filter').attr('id', 'glow-' + grp).attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
             filter.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'blur');
@@ -52,18 +63,15 @@ window.NexusArchitecture = (function () {
             merge.append('feMergeNode').attr('in', 'SourceGraphic');
         });
 
-        // Pulse filter for core
         const pulse = defs.append('filter').attr('id', 'glow-pulse').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
         pulse.append('feGaussianBlur').attr('stdDeviation', '6').attr('result', 'blur');
         const pm = pulse.append('feMerge');
         pm.append('feMergeNode').attr('in', 'blur');
         pm.append('feMergeNode').attr('in', 'SourceGraphic');
 
-        // Dot grid pattern
         const pat = defs.append('pattern').attr('id', 'dotgrid').attr('x', 0).attr('y', 0).attr('width', 28).attr('height', 28).attr('patternUnits', 'userSpaceOnUse');
         pat.append('circle').attr('cx', 14).attr('cy', 14).attr('r', 0.8).attr('fill', 'rgba(255,255,255,0.04)');
 
-        // Gradient per group (for edges)
         Object.entries(GROUP_COLORS).forEach(([grp, color]) => {
             const grad = defs.append('linearGradient').attr('id', 'edge-grad-' + grp).attr('gradientUnits', 'userSpaceOnUse');
             grad.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', 0.5);
@@ -87,7 +95,6 @@ window.NexusArchitecture = (function () {
             row.append('text').text(grp).attr('x', 14).attr('y', 4).attr('fill', '#ccc').attr('font-size', 10).attr('font-family', 'Inter, sans-serif');
         });
 
-        // Status legend
         g.append('text').text('Status').attr('x', 88).attr('y', 20).attr('fill', '#999').attr('font-size', 11).attr('font-family', 'Inter, sans-serif');
         [['healthy', '#00e5c8'], ['needs_work', '#f0a030'], ['planned', '#555']].forEach(([s, c], i) => {
             const row = g.append('g').attr('transform', `translate(88, ${30 + i * 14})`);
@@ -110,15 +117,15 @@ window.NexusArchitecture = (function () {
         return panel;
     }
 
-    function _buildDiscussPrompt(node, imps, action) {
+    function _buildDiscussPrompt(node, impItems, action) {
         var label = node.label || node.id;
         var desc = node.description || '';
         var loc = (node.metrics && node.metrics.loc) || '?';
         var files = (node.metrics && node.metrics.files) || '?';
         var classes = (node.metrics && node.metrics.classes) || '?';
         var status = node.status || 'unknown';
-        var impList = (imps && imps.items && imps.items.length)
-            ? imps.items.map(function(i) { return i.title; }).join(', ')
+        var impList = (impItems && impItems.length)
+            ? impItems.map(function(i) { return i.title; }).join(', ')
             : '';
         if (action === 'discuss') {
             return 'Давай обсудим модуль ' + label + ' в NEXUS. ' + desc + '. Метрики: ' + loc + ' LOC, ' + files + ' файлов. Статус: ' + status + '. Какие есть мысли по развитию?';
@@ -132,87 +139,185 @@ window.NexusArchitecture = (function () {
         return '';
     }
 
-    function _showPanel(panel, node, improvements) {
+    function _renderImprovementCard(item, priColor, effortColor) {
+        var st = item.status || 'pending';
+        var stColor = IMP_STATUS_COLORS[st] || '#888';
+        var stLabel = IMP_STATUS_LABELS[st] || st;
+        var rejected = st === 'rejected';
+
+        var actions = '';
+        if (st === 'pending') {
+            actions = '<button class="imp-action-btn imp-accept" data-id="' + item.id + '" data-status="accepted">&#10003; Принять</button>' +
+                      '<button class="imp-action-btn imp-reject" data-id="' + item.id + '" data-status="rejected">&#10007; Отклонить</button>';
+        } else if (st === 'accepted') {
+            actions = '<button class="imp-action-btn imp-start" data-id="' + item.id + '" data-status="in_progress">&#9654; В работу</button>' +
+                      '<button class="imp-action-btn imp-reject" data-id="' + item.id + '" data-status="rejected">&#10007; Отклонить</button>';
+        } else if (st === 'in_progress') {
+            actions = '<button class="imp-action-btn imp-done" data-id="' + item.id + '" data-status="done">&#10003; Готово</button>';
+        } else if (st === 'done' || st === 'rejected') {
+            actions = '<button class="imp-action-btn imp-revert" data-id="' + item.id + '" data-status="pending">&#8617; Вернуть</button>';
+        }
+
+        return '<div class="imp-card" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:12px;margin-bottom:8px;' + (rejected ? 'opacity:0.5;' : '') + '">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">' +
+                '<span style="font-size:13px;font-weight:600;' + (rejected ? 'text-decoration:line-through;' : '') + '">' + _esc(item.title) + '</span>' +
+                '<span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:600;white-space:nowrap;background:' + stColor + '22;color:' + stColor + ';border:1px solid ' + stColor + '44;">' + stLabel + '</span>' +
+            '</div>' +
+            (item.description ? '<p style="font-size:12px;color:#888;line-height:1.4;margin-bottom:8px;">' + _esc(item.description) + '</p>' : '') +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' +
+                '<span style="padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;background:' + ((priColor[item.priority] || '#888') + '22') + ';color:' + (priColor[item.priority] || '#888') + ';">' + _esc(item.priority || '') + '</span>' +
+                (item.effort ? '<span style="padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;background:' + ((effortColor[item.effort] || '#888') + '22') + ';color:' + (effortColor[item.effort] || '#888') + ';">effort: ' + _esc(item.effort) + '</span>' : '') +
+                (item.category ? '<span style="padding:2px 8px;border-radius:4px;font-size:10px;background:rgba(255,255,255,0.06);color:#888;">' + _esc(item.category) + '</span>' : '') +
+                (item.source === 'ai' ? '<span style="padding:2px 8px;border-radius:4px;font-size:10px;background:rgba(124,93,250,0.15);color:#7c5dfa;">AI</span>' : '') +
+            '</div>' +
+            '<div style="display:flex;gap:6px;">' + actions + '</div>' +
+        '</div>';
+    }
+
+    function _showPanel(panel, node) {
         const color = _color(node);
-        const imps = (improvements || []).find(m => m.module === node.id);
         const priColor = { high: '#ff4466', medium: '#f0a030', low: '#00e5c8' };
         const effortColor = { high: '#ff4466', medium: '#f0a030', low: '#7c5dfa' };
+        var moduleId = node.id;
 
-        panel.innerHTML = `
-            <div style="padding:20px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                        <span style="font-size:26px;">${node.icon || '⚙'}</span>
-                        <div>
-                            <div style="font-size:16px;font-weight:600;color:${color};">${node.label || node.id}</div>
-                            <div style="font-size:11px;color:#666;text-transform:uppercase;letter-spacing:1px;">${node.group || ''}</div>
-                        </div>
-                    </div>
-                    <button id="arch-panel-close" style="background:none;border:none;color:#666;font-size:20px;cursor:pointer;padding:4px 8px;">&times;</button>
-                </div>
+        // Build header + metrics (static part)
+        panel.innerHTML =
+            '<div style="padding:20px;">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">' +
+                    '<div style="display:flex;align-items:center;gap:10px;">' +
+                        '<span style="font-size:26px;">' + (node.icon || '\u2699') + '</span>' +
+                        '<div>' +
+                            '<div style="font-size:16px;font-weight:600;color:' + color + ';">' + _esc(node.label || node.id) + '</div>' +
+                            '<div style="font-size:11px;color:#666;text-transform:uppercase;letter-spacing:1px;">' + _esc(node.group || '') + '</div>' +
+                        '</div>' +
+                    '</div>' +
+                    '<button id="arch-panel-close" style="background:none;border:none;color:#666;font-size:20px;cursor:pointer;padding:4px 8px;">&times;</button>' +
+                '</div>' +
+                (node.description ? '<p style="font-size:13px;color:#aaa;line-height:1.5;margin-bottom:16px;">' + _esc(node.description) + '</p>' : '') +
+                '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:16px;">' +
+                    [['LOC', node.metrics && node.metrics.loc], ['Files', node.metrics && node.metrics.files], ['Classes', node.metrics && node.metrics.classes]].map(function(pair) {
+                        return '<div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:10px 8px;text-align:center;">' +
+                            '<div style="font-size:18px;font-weight:700;color:' + color + ';">' + (pair[1] != null ? pair[1] : '\u2014') + '</div>' +
+                            '<div style="font-size:10px;color:#666;margin-top:2px;">' + pair[0] + '</div>' +
+                        '</div>';
+                    }).join('') +
+                '</div>' +
+                '<div style="margin-bottom:16px;">' +
+                    '<span style="display:inline-block;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;' +
+                        'background:' + (STATUS_COLORS[node.status] || '#555') + '22;' +
+                        'color:' + (STATUS_COLORS[node.status] || '#999') + ';' +
+                        'border:1px solid ' + (STATUS_COLORS[node.status] || '#555') + '44;">' +
+                        _esc(node.status || 'unknown') +
+                    '</span>' +
+                '</div>' +
+                '<div id="arch-improvements-section"></div>' +
+                '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid rgba(255,255,255,0.06);padding-top:16px;">' +
+                    '<button class="arch-discuss-btn" data-action="discuss">\uD83D\uDCAC \u041E\u0431\u0441\u0443\u0434\u0438\u0442\u044C \u0441 \u041D\u0435\u043A\u0441\u0443\u0441\u043E\u043C</button>' +
+                    '<button class="arch-discuss-btn" data-action="problems">\uD83D\uDD0D \u0410\u043D\u0430\u043B\u0438\u0437 \u043F\u0440\u043E\u0431\u043B\u0435\u043C</button>' +
+                    '<button class="arch-discuss-btn" data-action="improve">\u2728 \u0412\u0430\u0440\u0438\u0430\u043D\u0442\u044B \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0439</button>' +
+                '</div>' +
+            '</div>';
 
-                ${node.description ? `<p style="font-size:13px;color:#aaa;line-height:1.5;margin-bottom:16px;">${node.description}</p>` : ''}
-
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:16px;">
-                    ${[['LOC', node.metrics && node.metrics.loc], ['Files', node.metrics && node.metrics.files], ['Classes', node.metrics && node.metrics.classes]].map(([k, v]) => `
-                        <div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:10px 8px;text-align:center;">
-                            <div style="font-size:18px;font-weight:700;color:${color};">${v != null ? v : '—'}</div>
-                            <div style="font-size:10px;color:#666;margin-top:2px;">${k}</div>
-                        </div>
-                    `).join('')}
-                </div>
-
-                <div style="margin-bottom:16px;">
-                    <span style="display:inline-block;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;
-                        background:${STATUS_COLORS[node.status] || '#555'}22;
-                        color:${STATUS_COLORS[node.status] || '#999'};
-                        border:1px solid ${STATUS_COLORS[node.status] || '#555'}44;">
-                        ${node.status || 'unknown'}
-                    </span>
-                </div>
-
-                ${imps && imps.items && imps.items.length ? `
-                    <div>
-                        <div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Research / Improvements</div>
-                        ${imps.items.map(item => `
-                            <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:12px;margin-bottom:8px;">
-                                <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
-                                    <span style="font-size:13px;font-weight:600;">${item.title}</span>
-                                </div>
-                                ${item.description ? `<p style="font-size:12px;color:#888;line-height:1.4;margin-bottom:8px;">${item.description}</p>` : ''}
-                                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                                    <span style="padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;
-                                        background:${(priColor[item.priority] || '#888')}22;
-                                        color:${priColor[item.priority] || '#888'};">
-                                        ${item.priority || ''}
-                                    </span>
-                                    ${item.effort ? `<span style="padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;
-                                        background:${(effortColor[item.effort] || '#888')}22;
-                                        color:${effortColor[item.effort] || '#888'};">
-                                        effort: ${item.effort}
-                                    </span>` : ''}
-                                    ${item.category ? `<span style="padding:2px 8px;border-radius:4px;font-size:10px;background:rgba(255,255,255,0.06);color:#888;">${item.category}</span>` : ''}
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>
-                ` : ''}
-
-                <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid rgba(255,255,255,0.06);padding-top:16px;">
-                    <button class="arch-discuss-btn" data-action="discuss">💬 Обсудить с Нексусом</button>
-                    <button class="arch-discuss-btn" data-action="problems">🔍 Анализ проблем</button>
-                    <button class="arch-discuss-btn" data-action="improve">✨ Варианты улучшений</button>
-                </div>
-            </div>
-        `;
         panel.style.right = '0';
-        panel.querySelector('#arch-panel-close').addEventListener('click', () => _hidePanel(panel));
+        panel.querySelector('#arch-panel-close').addEventListener('click', function() { _hidePanel(panel); });
+
+        // Load improvements dynamically
+        var impSection = panel.querySelector('#arch-improvements-section');
+        _loadImprovements(impSection, moduleId, node, priColor, effortColor);
+
+        // Discussion buttons
         panel.querySelectorAll('.arch-discuss-btn').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var action = this.dataset.action;
-                var prompt = _buildDiscussPrompt(node, imps, action);
+                var impCards = impSection.querySelectorAll('.imp-card');
+                var impItems = [];
+                // Just pass empty — prompt builder handles it
+                var prompt = _buildDiscussPrompt(node, impItems, action);
                 NexusApp.navigate('chat');
                 setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+            });
+        });
+    }
+
+    function _loadImprovements(container, moduleId, node, priColor, effortColor) {
+        container.innerHTML =
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
+                '<div style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:1px;">Улучшения</div>' +
+                '<button id="arch-research-btn" style="display:flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid rgba(124,93,250,0.3);border-radius:8px;background:rgba(124,93,250,0.1);color:#7c5dfa;font-size:11px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">' +
+                    '\uD83D\uDD2C \u0413\u043B\u0443\u0431\u043E\u043A\u0438\u0439 \u0430\u043D\u0430\u043B\u0438\u0437' +
+                '</button>' +
+            '</div>' +
+            '<div id="arch-imp-list" style="margin-bottom:8px;">' +
+                '<div style="text-align:center;padding:16px;color:#555;font-size:12px;">Загрузка...</div>' +
+            '</div>';
+
+        var listEl = container.querySelector('#arch-imp-list');
+        var researchBtn = container.querySelector('#arch-research-btn');
+
+        // Fetch improvements
+        NexusAPI.get('/api/architecture/improvements/' + moduleId).then(function(data) {
+            var items = (data && data.improvements) || [];
+            _renderImpList(listEl, items, moduleId, node, priColor, effortColor);
+        }).catch(function() {
+            listEl.innerHTML = '<div style="text-align:center;padding:16px;color:#ff4466;font-size:12px;">Ошибка загрузки</div>';
+        });
+
+        // Research button
+        researchBtn.addEventListener('click', function() {
+            if (researchBtn.disabled) return;
+            researchBtn.disabled = true;
+            researchBtn.style.opacity = '0.5';
+            researchBtn.innerHTML = '<span style="display:inline-block;width:12px;height:12px;border:2px solid rgba(124,93,250,0.3);border-top-color:#7c5dfa;border-radius:50%;animation:arch-spin 0.8s linear infinite;"></span> \u0410\u043D\u0430\u043B\u0438\u0437\u0438\u0440\u0443\u044E...';
+
+            NexusAPI.post('/api/architecture/research/' + moduleId).then(function(data) {
+                researchBtn.disabled = false;
+                researchBtn.style.opacity = '1';
+                researchBtn.innerHTML = '\uD83D\uDD2C \u0413\u043B\u0443\u0431\u043E\u043A\u0438\u0439 \u0430\u043D\u0430\u043B\u0438\u0437';
+                // Reload all improvements
+                NexusAPI.get('/api/architecture/improvements/' + moduleId).then(function(data2) {
+                    var items = (data2 && data2.improvements) || [];
+                    _renderImpList(listEl, items, moduleId, node, priColor, effortColor);
+                });
+                if (window.NexusApp && NexusApp.showToast) {
+                    NexusApp.showToast('Анализ завершён, найдено ' + ((data.improvements || []).length) + ' улучшений');
+                }
+            }).catch(function(err) {
+                researchBtn.disabled = false;
+                researchBtn.style.opacity = '1';
+                researchBtn.innerHTML = '\uD83D\uDD2C \u0413\u043B\u0443\u0431\u043E\u043A\u0438\u0439 \u0430\u043D\u0430\u043B\u0438\u0437';
+                if (window.NexusApp && NexusApp.showToast) {
+                    NexusApp.showToast('Ошибка анализа: ' + (err.message || err));
+                }
+            });
+        });
+    }
+
+    function _renderImpList(listEl, items, moduleId, node, priColor, effortColor) {
+        if (!items.length) {
+            listEl.innerHTML = '<div style="text-align:center;padding:20px;color:#555;font-size:12px;">' +
+                'Нет улучшений. Запустите глубокий анализ.' +
+            '</div>';
+            return;
+        }
+
+        listEl.innerHTML = items.map(function(item) {
+            return _renderImprovementCard(item, priColor, effortColor);
+        }).join('');
+
+        // Bind action buttons
+        listEl.querySelectorAll('.imp-action-btn').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                var id = this.dataset.id;
+                var newStatus = this.dataset.status;
+                NexusAPI.patch('/api/architecture/improvements/' + id, { status: newStatus }).then(function() {
+                    // Reload
+                    NexusAPI.get('/api/architecture/improvements/' + moduleId).then(function(data) {
+                        _renderImpList(listEl, (data && data.improvements) || [], moduleId, node, priColor, effortColor);
+                    });
+                }).catch(function(err) {
+                    if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('Ошибка: ' + (err.message || err));
+                });
             });
         });
     }
@@ -230,10 +335,9 @@ window.NexusArchitecture = (function () {
         container.innerHTML = '';
         container.style.cssText = 'display:flex;flex-direction:column;height:100%;';
 
-        // Header row
         var headerRow = document.createElement('div');
         headerRow.className = 'section-header-row';
-        headerRow.innerHTML = '<h2 class="section-title">🔬 Архитектура</h2><button class="what-is-btn" id="arch-explain-btn">❓ Что это?</button>';
+        headerRow.innerHTML = '<h2 class="section-title">\uD83D\uDD2C \u0410\u0440\u0445\u0438\u0442\u0435\u043A\u0442\u0443\u0440\u0430</h2><button class="what-is-btn" id="arch-explain-btn">\u2753 \u0427\u0442\u043E \u044D\u0442\u043E?</button>';
         container.appendChild(headerRow);
 
         headerRow.querySelector('#arch-explain-btn').addEventListener('click', function() {
@@ -242,7 +346,6 @@ window.NexusArchitecture = (function () {
             setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
         });
 
-        // Graph wrapper
         var graphWrap = document.createElement('div');
         graphWrap.style.cssText = 'position:relative;flex:1;';
         container.appendChild(graphWrap);
@@ -252,17 +355,15 @@ window.NexusArchitecture = (function () {
 
         const panel = _buildPanel(graphWrap);
 
-        // Click outside panel closes it
         graphWrap.addEventListener('click', function(e) {
             if (!e.target.closest('#arch-panel') && !e.target.closest('.node-group')) {
                 _hidePanel(panel);
             }
         });
 
-        // Loading spinner
         const loading = document.createElement('div');
         loading.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;';
-        loading.innerHTML = `<div style="width:40px;height:40px;border:2px solid rgba(0,229,200,0.15);border-top-color:#00e5c8;border-radius:50%;animation:arch-spin 0.8s linear infinite;margin:0 auto 12px;"></div><div style="color:#666;font-size:13px;font-family:Inter,sans-serif;">Loading architecture...</div>`;
+        loading.innerHTML = '<div style="width:40px;height:40px;border:2px solid rgba(0,229,200,0.15);border-top-color:#00e5c8;border-radius:50%;animation:arch-spin 0.8s linear infinite;margin:0 auto 12px;"></div><div style="color:#666;font-size:13px;font-family:Inter,sans-serif;">Loading architecture...</div>';
         graphWrap.appendChild(loading);
 
         NexusAPI.get('/api/architecture').then(function(data) {
@@ -270,7 +371,7 @@ window.NexusArchitecture = (function () {
             _graphData = data;
             _drawGraph(graphWrap, panel, data, W, H);
         }).catch(function(err) {
-            loading.innerHTML = `<div style="color:#ff4466;font-family:Inter,sans-serif;">Failed to load architecture data</div>`;
+            loading.innerHTML = '<div style="color:#ff4466;font-family:Inter,sans-serif;">Failed to load architecture data</div>';
             console.error('Architecture load error:', err);
         });
     }
@@ -278,7 +379,6 @@ window.NexusArchitecture = (function () {
     function _drawGraph(container, panel, data, W, H) {
         const nodes = (data.nodes || []).map(d => Object.assign({}, d));
         const edges = (data.edges || []).map(d => Object.assign({}, d));
-        const improvements = data.improvements || [];
         _cacheLocRange(nodes);
 
         const svg = d3.select(container).append('svg')
@@ -290,10 +390,8 @@ window.NexusArchitecture = (function () {
 
         _buildDefs(svg);
 
-        // Dot grid background
         svg.append('rect').attr('width', W).attr('height', H).attr('fill', 'url(#dotgrid)');
 
-        // Zoom group
         const zoomG = svg.append('g').attr('class', 'zoom-root');
 
         const zoom = d3.zoom().scaleExtent([0.3, 3]).on('zoom', (event) => {
@@ -302,15 +400,12 @@ window.NexusArchitecture = (function () {
         svg.call(zoom);
         svg.on('dblclick.zoom', null);
 
-        // Build edge layer
         const edgeG = zoomG.append('g').attr('class', 'edges');
         const nodeG = zoomG.append('g').attr('class', 'nodes');
 
-        // Map node id -> index for simulation
         const nodeById = {};
         nodes.forEach(n => { nodeById[n.id] = n; });
 
-        // Force simulation
         const sim = d3.forceSimulation(nodes)
             .force('link', d3.forceLink(edges).id(d => d.id).distance(d => {
                 const sr = _nodeRadius(nodeById[d.source.id || d.source]);
@@ -321,7 +416,6 @@ window.NexusArchitecture = (function () {
             .force('center', d3.forceCenter(W / 2, H / 2))
             .force('collision', d3.forceCollide().radius(d => _nodeRadius(d) + 20))
             .force('group', (alpha) => {
-                // Soft group clustering
                 const groupCenters = {};
                 nodes.forEach(n => {
                     if (!groupCenters[n.group]) groupCenters[n.group] = { x: 0, y: 0, count: 0 };
@@ -340,13 +434,11 @@ window.NexusArchitecture = (function () {
             });
         _sim = sim;
 
-        // Apply x/y hints if provided
         nodes.forEach(n => {
             if (n.x_hint != null) n.x = n.x_hint * W;
             if (n.y_hint != null) n.y = n.y_hint * H;
         });
 
-        // Draw edges
         const link = edgeG.selectAll('.edge')
             .data(edges).enter().append('g').attr('class', 'edge');
 
@@ -366,7 +458,6 @@ window.NexusArchitecture = (function () {
                 return `url(#arrow-${grp})`;
             });
 
-        // Draw nodes
         const nodeGroup = nodeG.selectAll('.node-group')
             .data(nodes).enter().append('g')
             .attr('class', 'node-group')
@@ -377,7 +468,6 @@ window.NexusArchitecture = (function () {
                 .on('end', (event, d) => { if (!event.active) sim.alphaTarget(0); d.fx = null; d.fy = null; })
             );
 
-        // Outer glow ring
         nodeGroup.append('circle')
             .attr('class', 'node-glow')
             .attr('r', d => _nodeRadius(d) + 8)
@@ -387,7 +477,6 @@ window.NexusArchitecture = (function () {
             .attr('stroke-opacity', 0)
             .attr('filter', d => `url(#glow-${d.group})`);
 
-        // Main circle
         nodeGroup.append('circle')
             .attr('class', 'node-circle')
             .attr('r', d => _nodeRadius(d))
@@ -400,7 +489,6 @@ window.NexusArchitecture = (function () {
             .attr('stroke-opacity', 0.5)
             .attr('filter', d => d.id === 'core' ? 'url(#glow-pulse)' : `url(#glow-${d.group})`);
 
-        // Icon
         nodeGroup.append('text')
             .attr('class', 'node-icon')
             .attr('text-anchor', 'middle')
@@ -410,7 +498,6 @@ window.NexusArchitecture = (function () {
             .style('user-select', 'none')
             .text(d => d.icon || '');
 
-        // Label
         nodeGroup.append('text')
             .attr('class', 'node-label')
             .attr('text-anchor', 'middle')
@@ -421,7 +508,6 @@ window.NexusArchitecture = (function () {
             .style('user-select', 'none')
             .text(d => d.label || d.id);
 
-        // Status dot
         nodeGroup.append('circle')
             .attr('class', 'node-status')
             .attr('r', 5)
@@ -431,11 +517,9 @@ window.NexusArchitecture = (function () {
             .attr('stroke', '#060609')
             .attr('stroke-width', 1.5);
 
-        // Pulse animation for core
         nodeGroup.filter(d => d.id === 'core').select('.node-circle')
             .style('animation', 'arch-pulse 2.2s ease-in-out infinite');
 
-        // Hover interactions
         nodeGroup.on('mouseenter', function(event, d) {
             const self = d3.select(this);
             self.select('.node-glow').transition().duration(200).attr('stroke-opacity', 0.35);
@@ -469,10 +553,9 @@ window.NexusArchitecture = (function () {
             _selectedNode = d;
             _svg.selectAll('.node-circle').attr('stroke-width', 1.5).attr('stroke-opacity', 0.5);
             d3.select(this).select('.node-circle').attr('stroke-width', 2.5).attr('stroke-opacity', 1);
-            _showPanel(panel, d, improvements);
+            _showPanel(panel, d);
         });
 
-        // Simulation tick
         sim.on('tick', function() {
             linkPath.attr('d', function(d) {
                 const sx = d.source.x, sy = d.source.y, tx = d.target.x, ty = d.target.y;

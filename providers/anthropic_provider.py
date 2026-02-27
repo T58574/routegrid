@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from typing import AsyncGenerator, Optional
 
 import anthropic
@@ -234,6 +235,23 @@ class AnthropicProvider(BaseProvider):
             input_tokens=response.usage.input_tokens if response.usage else 0,
             output_tokens=response.usage.output_tokens if response.usage else 0,
         )
+
+    async def health_check(self) -> dict:
+        start = time.time()
+        chain = self.MODEL_CHAINS_LIGHT.get(TaskType.CHAT) or self.MODEL_CHAINS.get(TaskType.CHAT, [])
+        model = chain[-1] if chain else "claude-haiku-4-5-20251001"
+        try:
+            await asyncio.wait_for(
+                self.client.messages.create(
+                    model=model,
+                    max_tokens=1,
+                    messages=[{"role": "user", "content": "hi"}],
+                ),
+                timeout=10,
+            )
+            return {"ok": True, "latency_ms": int((time.time() - start) * 1000), "error": None}
+        except Exception as e:
+            return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(e)[:200]}
 
     async def stream(
         self,

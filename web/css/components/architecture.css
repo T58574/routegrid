@@ -183,6 +183,46 @@
     box-shadow: 0 0 10px var(--accent-glow);
 }
 
+/* Improvement action buttons */
+.imp-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    background: rgba(255,255,255,0.04);
+    color: #aaa;
+    cursor: pointer;
+    font-size: 11px;
+    font-family: Inter, sans-serif;
+    transition: all 0.15s ease;
+}
+.imp-action-btn:hover {
+    background: rgba(255,255,255,0.08);
+    color: #e0e0e0;
+}
+.imp-accept:hover, .imp-done:hover {
+    border-color: rgba(0,229,200,0.3);
+    background: rgba(0,229,200,0.1);
+    color: #00e5c8;
+}
+.imp-reject:hover {
+    border-color: rgba(255,68,102,0.3);
+    background: rgba(255,68,102,0.1);
+    color: #ff4466;
+}
+.imp-start:hover {
+    border-color: rgba(74,158,255,0.3);
+    background: rgba(74,158,255,0.1);
+    color: #4a9eff;
+}
+.imp-revert:hover {
+    border-color: rgba(240,160,48,0.3);
+    background: rgba(240,160,48,0.1);
+    color: #f0a030;
+}
+
 /* Mobile override for .arch-panel */
 @media (max-width: 640px) {
     .arch-panel {

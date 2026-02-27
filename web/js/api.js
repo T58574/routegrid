@@ -25,6 +25,8 @@ window.NexusAPI = (function() {
     let _onSessionNamed = null;
     let _onBudgetAlert = null;
     let _onDashboardUpdate = null;
+    let _onActivityLog = null;
+    let _onHealthAlert = null;
     let _connectionCallbacks = [];
     let _reconnectTimer = null;
     let _reconnectAttempt = 0;
@@ -51,6 +53,8 @@ window.NexusAPI = (function() {
         _onSessionNamed = opts.onSessionNamed || null;
         _onBudgetAlert = opts.onBudgetAlert || null;
         _onDashboardUpdate = opts.onDashboardUpdate || null;
+        _onActivityLog = opts.onActivityLog || null;
+        _onHealthAlert = opts.onHealthAlert || null;
         _connect();
     }
 
@@ -83,6 +87,8 @@ window.NexusAPI = (function() {
                 else if (msg.type === 'tool_result' && _onToolResult) _onToolResult(msg.data);
                 else if (msg.type === 'budget_alert' && _onBudgetAlert) _onBudgetAlert(msg);
                 else if (msg.type === 'dashboard_update' && _onDashboardUpdate) _onDashboardUpdate(msg.section, msg.data);
+                else if (msg.type === 'activity_log' && _onActivityLog) _onActivityLog(msg.data);
+                else if (msg.type === 'health_alert' && _onHealthAlert) _onHealthAlert(msg);
             } catch(err) { console.error('WS parse error:', err); }
         };
         _ws.onclose = function() {

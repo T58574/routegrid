@@ -7,6 +7,7 @@
     align-items: stretch;
     height: calc(100vh - 100px);
     padding: 16px 24px;
+    position: relative;
 }
 
 #content:has(.chat-page) {

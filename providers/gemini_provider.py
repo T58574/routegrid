@@ -242,6 +242,17 @@ class GeminiProvider(BaseProvider):
             output_tokens=0,
         )
 
+    async def health_check(self) -> dict:
+        start = time.time()
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(lambda: list(genai.list_models())),
+                timeout=10,
+            )
+            return {"ok": True, "latency_ms": int((time.time() - start) * 1000), "error": None}
+        except Exception as e:
+            return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(e)[:200]}
+
     async def stream(
         self,
         messages: list[Message],

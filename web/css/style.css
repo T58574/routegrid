@@ -27,6 +27,7 @@
 @import url('./components/tts.css');
 @import url('./components/notifications.css');
 @import url('./components/plan.css');
+@import url('./components/activity-log.css');
 @import url('./components/copilot.css');
 
 /* Pages */
@@ -39,6 +40,7 @@
 @import url('./components/knowledge-graph.css');
 @import url('./components/timeline.css');
 @import url('./components/budget.css');
+@import url('./components/progress.css');
 
 /* Responsive (last) */
 @import url('./components/responsive.css');

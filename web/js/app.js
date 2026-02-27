@@ -1,6 +1,6 @@
 window.NexusApp = (function() {
     let currentSection = 'home';
-    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules'];
+    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress'];
     function init() {
         // Footer nav tabs
         document.querySelectorAll('.footer-tab').forEach(function(tab) {
@@ -64,6 +64,8 @@ window.NexusApp = (function() {
             onToolResult: function(data) { NexusChat.onToolResult(data); },
         onBudgetAlert: function(data) { NexusBudget.onBudgetAlert(data); },
         onDashboardUpdate: function(section, data) { NexusDashboard.handleDashboardUpdate(section, data); },
+            onActivityLog: function(data) { if (window.NexusActivityLog) NexusActivityLog.addEntry(data); },
+            onHealthAlert: function(data) { if (window.NexusActivityLog) NexusActivityLog.showHealthAlert(data); },
         });
 
         // Notification toasts
@@ -71,6 +73,14 @@ window.NexusApp = (function() {
             _showToast(text);
             if (currentSection === 'chat') NexusChat.onNotification(text);
         });
+
+        // Health check on startup
+        NexusAPI.get('/api/health-check').then(function(data) {
+            if (data && data.providers) {
+                var hasFailures = Object.values(data.providers).some(function(p) { return !p.ok; });
+                if (hasFailures && window.NexusActivityLog) NexusActivityLog.showHealthAlert(data);
+            }
+        }).catch(function() {});
 
         // Budget widget
         NexusBudget.init();
@@ -145,6 +155,7 @@ window.NexusApp = (function() {
             case 'architecture': NexusArchitecture.render(content); break;
             case 'mood':         NexusDashboard.renderMood(content); break;
             case 'habit-rules':  NexusDashboard.renderHabitRules(content); break;
+            case 'progress':     NexusProgress.render(content); break;
         }
     }
 

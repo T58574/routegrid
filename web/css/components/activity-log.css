@@ -1,0 +1,218 @@
+/* ── Activity Log Panel ───────────────────────────────────────── */
+
+@keyframes fadeSlideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scanPulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 1; }
+}
+
+/* Health alert bar — floats above chat */
+.health-alert-bar {
+    display: none;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(255, 68, 102, 0.1);
+    border: 1px solid rgba(255, 68, 102, 0.25);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-xs);
+    color: var(--red);
+    animation: fadeSlideIn 0.2s ease;
+    position: absolute;
+    top: 0;
+    left: 24px;
+    right: 24px;
+    z-index: 20;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.health-alert-bar.visible { display: flex; }
+
+.health-alert-icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.health-alert-content { flex: 1; line-height: 1.5; }
+
+.health-alert-dismiss {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.85rem;
+    padding: 0 2px;
+    transition: color var(--transition-fast);
+    flex-shrink: 0;
+}
+
+.health-alert-dismiss:hover { color: var(--red); }
+
+/* Toggle button — sits on right edge of chat-wrapper */
+.activity-log-toggle {
+    position: absolute;
+    right: -14px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 48px;
+    background: rgba(10, 10, 18, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: none;
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 0.55rem;
+    transition: color var(--transition-fast), box-shadow var(--transition-fast);
+    z-index: 10;
+}
+
+.activity-log-toggle:hover,
+.chat-page.log-open .activity-log-toggle {
+    color: var(--accent);
+    box-shadow: 2px 0 8px rgba(0, 229, 200, 0.2);
+}
+
+/* Chat-wrapper needs relative for toggle + smooth transition for resize */
+.chat-wrapper { position: relative; transition: max-width var(--transition-slow); }
+
+/* Shrink chat when log is open */
+.chat-page.log-open .chat-wrapper {
+    max-width: 800px;
+    transition: max-width var(--transition-slow);
+}
+
+/* Activity log panel */
+.activity-log-panel {
+    width: 320px;
+    flex-shrink: 0;
+    display: none;
+    flex-direction: column;
+    background: rgba(4, 4, 8, 0.85);
+    backdrop-filter: blur(var(--blur));
+    -webkit-backdrop-filter: blur(var(--blur));
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-left: 1px solid rgba(0, 229, 200, 0.12);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    margin-left: 8px;
+    box-shadow: 0 0 24px rgba(0, 229, 200, 0.04), var(--shadow-card);
+    position: relative;
+    animation: fadeSlideIn 0.25s ease;
+}
+
+.chat-page.log-open .activity-log-panel { display: flex; }
+
+/* Scan-line overlay */
+.activity-log-panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 2px,
+        rgba(0, 0, 0, 0.15) 2px,
+        rgba(0, 0, 0, 0.15) 3px
+    );
+    z-index: 0;
+}
+
+.activity-log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+}
+
+.activity-log-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--font-xs);
+    font-family: ui-monospace, 'Cascadia Code', monospace;
+    color: var(--text-secondary);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+.activity-log-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(0, 229, 200, 0.6);
+    animation: scanPulse 2s ease-in-out infinite;
+}
+
+.activity-log-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.85rem;
+    padding: 2px 4px;
+    transition: color var(--transition-fast);
+}
+
+.activity-log-close:hover { color: var(--text-primary); }
+
+.activity-log-entries {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    z-index: 1;
+}
+
+.activity-log-entries::-webkit-scrollbar { width: 3px; }
+.activity-log-entries::-webkit-scrollbar-track { background: transparent; }
+.activity-log-entries::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.08); border-radius: 2px; }
+
+/* Individual log entry */
+.log-entry {
+    padding: 5px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-left: 2px solid transparent;
+    font-family: ui-monospace, 'Cascadia Code', monospace;
+    font-size: 0.68rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+    animation: fadeSlideIn 0.2s ease;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+}
+
+.log-entry:last-child { border-bottom: none; }
+
+.log-ts {
+    color: var(--text-muted);
+    flex-shrink: 0;
+    font-size: 0.62rem;
+    letter-spacing: 0.02em;
+}
+
+.log-text { word-break: break-word; }
+
+/* Entry type color-coding */
+.log-entry.provider { border-left-color: var(--accent); }
+.log-entry.tool     { border-left-color: #4ade80; }
+.log-entry.tokens   { border-left-color: var(--yellow); }
+.log-entry.error    { border-left-color: var(--red); color: rgba(255, 68, 102, 0.8); }
+.log-entry.plan     { border-left-color: var(--purple); }

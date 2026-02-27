@@ -1,0 +1,376 @@
+/* ── Gamification Progress Page ─────────────────────────────── */
+
+.progress-root {
+    padding: var(--space-md);
+    max-width: 800px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+}
+
+.progress-error {
+    color: var(--text-muted);
+    text-align: center;
+    padding: var(--space-lg);
+}
+
+/* ── Section wrapper ──────────────────────────────────────────── */
+.progress-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.progress-section-title {
+    font-size: var(--font-sm);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+/* ── Hero card ───────────────────────────────────────────────── */
+.progress-hero {
+    background: var(--bg-card);
+    border: 1px solid rgba(255, 215, 0, 0.12);
+    border-radius: var(--radius-lg);
+    padding: var(--space-lg);
+    display: flex;
+    gap: var(--space-lg);
+    align-items: center;
+    box-shadow: var(--shadow-card), 0 0 30px rgba(255, 215, 0, 0.05);
+}
+
+/* Level badge */
+.hero-badge {
+    flex-shrink: 0;
+}
+
+.hero-badge-ring {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: conic-gradient(#FFD700, #FF8C00, #FFD700, #FF6B35, #FFD700);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px;
+    animation: badge-pulse 3s ease-in-out infinite;
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.3), 0 0 40px rgba(255, 215, 0, 0.1);
+}
+
+.hero-level-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    background: var(--bg-secondary);
+    border-radius: 50%;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: #FFD700;
+    text-shadow: 0 0 12px rgba(255, 215, 0, 0.6);
+}
+
+@keyframes badge-pulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(255, 215, 0, 0.3), 0 0 40px rgba(255, 215, 0, 0.1); }
+    50% { transform: scale(1.04); box-shadow: 0 0 28px rgba(255, 215, 0, 0.5), 0 0 55px rgba(255, 215, 0, 0.15); }
+}
+
+/* Hero info */
+.hero-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    min-width: 0;
+}
+
+.hero-level-name {
+    font-size: var(--font-xl);
+    font-weight: 700;
+    color: #FFD700;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.3);
+}
+
+/* XP bar */
+.hero-xp-bar-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.hero-xp-bar {
+    height: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    position: relative;
+}
+
+.hero-xp-fill {
+    height: 100%;
+    width: 0;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(90deg, #FF8C00, #FFD700, #FFF4A0);
+    transition: width 1.5s cubic-bezier(0.22, 1, 0.36, 1);
+    position: relative;
+    overflow: hidden;
+}
+
+.hero-xp-fill::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -60%;
+    width: 50%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+    animation: xp-shimmer 2.5s ease-in-out infinite 1.5s;
+}
+
+@keyframes xp-shimmer {
+    0% { left: -60%; }
+    100% { left: 110%; }
+}
+
+.hero-xp-text {
+    font-size: var(--font-xs);
+    color: var(--text-secondary);
+    text-align: right;
+}
+
+/* Streak */
+.hero-streak {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
+.streak-fire {
+    font-size: 1.2rem;
+    animation: fire-wiggle 1s ease-in-out infinite;
+    filter: drop-shadow(0 0 6px rgba(255, 107, 53, 0.7));
+}
+
+@keyframes fire-wiggle {
+    0%, 100% { transform: rotate(-5deg) scale(1); }
+    50% { transform: rotate(5deg) scale(1.1); }
+}
+
+.streak-count {
+    font-size: var(--font-lg);
+    font-weight: 700;
+    color: #FF6B35;
+    text-shadow: 0 0 8px rgba(255, 107, 53, 0.5);
+    animation: streak-glow 2s ease-in-out infinite;
+}
+
+@keyframes streak-glow {
+    0%, 100% { text-shadow: 0 0 8px rgba(255, 107, 53, 0.5); }
+    50% { text-shadow: 0 0 16px rgba(255, 107, 53, 0.9), 0 0 30px rgba(255, 107, 53, 0.3); }
+}
+
+.streak-label {
+    font-size: var(--font-sm);
+    color: var(--text-secondary);
+}
+
+/* ── Stats grid ──────────────────────────────────────────────── */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: var(--space-sm);
+}
+
+.stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: var(--space-md) var(--space-sm);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transition: transform var(--transition-base), box-shadow var(--transition-base), border-color var(--transition-base);
+    backdrop-filter: blur(var(--blur));
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(0, 212, 255, 0.3);
+    box-shadow: 0 4px 20px rgba(0, 212, 255, 0.08);
+}
+
+.stat-icon {
+    font-size: 1.3rem;
+}
+
+.stat-value {
+    font-size: var(--font-lg);
+    font-weight: 700;
+    color: #00D4FF;
+}
+
+.stat-label {
+    font-size: var(--font-xs);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+/* ── Achievements ─────────────────────────────────────────────── */
+.achieve-count {
+    background: rgba(76, 175, 80, 0.15);
+    color: #4CAF50;
+    font-size: var(--font-xs);
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.achievements-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--space-sm);
+}
+
+.achieve-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: var(--space-md) var(--space-sm);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    transition: transform var(--transition-base), box-shadow var(--transition-base);
+}
+
+.achieve-card.unlocked {
+    border-color: rgba(76, 175, 80, 0.3);
+    box-shadow: 0 0 16px rgba(76, 175, 80, 0.06);
+    animation: achieve-border-glow 4s ease-in-out infinite;
+}
+
+.achieve-card.unlocked:hover {
+    transform: scale(1.02);
+    box-shadow: 0 0 24px rgba(76, 175, 80, 0.15);
+}
+
+@keyframes achieve-border-glow {
+    0%, 100% { box-shadow: 0 0 10px rgba(76, 175, 80, 0.06); }
+    50% { box-shadow: 0 0 20px rgba(76, 175, 80, 0.12); }
+}
+
+.achieve-card.locked {
+    filter: grayscale(0.7);
+    opacity: 0.5;
+}
+
+.achieve-icon {
+    font-size: 1.8rem;
+}
+
+.achieve-name {
+    font-size: var(--font-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.achieve-desc {
+    font-size: var(--font-xs);
+    color: var(--text-secondary);
+}
+
+.achieve-date {
+    font-size: var(--font-xs);
+    color: #4CAF50;
+    margin-top: 2px;
+}
+
+.achieve-lock {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    font-size: 0.75rem;
+    opacity: 0.6;
+}
+
+/* ── Activity heatmap ─────────────────────────────────────────── */
+.activity-heatmap {
+    display: grid;
+    grid-template-columns: repeat(30, 1fr);
+    gap: 4px;
+}
+
+.activity-cell {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    cursor: default;
+}
+
+.activity-cell:hover {
+    transform: scale(1.3);
+    z-index: 1;
+    position: relative;
+}
+
+.activity-cell.intensity-0 {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.activity-cell.intensity-1 {
+    background: rgba(76, 175, 80, 0.25);
+    box-shadow: 0 0 4px rgba(76, 175, 80, 0.1);
+}
+
+.activity-cell.intensity-2 {
+    background: rgba(76, 175, 80, 0.55);
+    box-shadow: 0 0 6px rgba(76, 175, 80, 0.2);
+}
+
+.activity-cell.intensity-3 {
+    background: #4CAF50;
+    box-shadow: 0 0 8px rgba(76, 175, 80, 0.4);
+}
+
+/* ── Responsive ──────────────────────────────────────────────── */
+@media (max-width: 480px) {
+    .progress-hero {
+        flex-direction: column;
+        text-align: center;
+    }
+
+    .hero-streak {
+        justify-content: center;
+    }
+
+    .hero-xp-text {
+        text-align: center;
+    }
+
+    .stats-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .achievements-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .activity-heatmap {
+        gap: 3px;
+    }
+}

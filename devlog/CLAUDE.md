@@ -51,6 +51,7 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 - `session-36` — MCP Factory: кастомные MCP серверы — scaffold + hot-deploy + Web UI визард (3 шага) + код-редактор + LLM tool
 - `session-37` — Claude Code Ecosystem: hooks (syntax check, ruff format, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 3 MCP сервера, session scripts
 - `session-38` — MCP Factory Enhancement: LLM code generation (вместо заглушек), validate pipeline (syntax+import check), hot-redeploy, AI toggle в Web UI визарде, 2 новых REST endpoints, 2 новых tool actions
+- `session-39` — Gamification System: GamificationEngine (git scan, XP, 15 уровней, 14 достижений, streaks), RPG Web UI дашборд (gold XP bar, level badge, achievements, activity heatmap), 4 DB таблицы, 6 REST endpoints, scheduler auto-scan
 
 ### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)
