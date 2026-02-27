@@ -53,36 +53,34 @@
 
 .health-alert-dismiss:hover { color: var(--red); }
 
-/* Toggle button — sits on right edge of chat-wrapper */
+/* Toggle button — floats between chat-wrapper and activity panel */
 .activity-log-toggle {
-    position: absolute;
-    right: -14px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 14px;
+    width: 20px;
     height: 48px;
+    flex-shrink: 0;
+    align-self: center;
     background: rgba(10, 10, 18, 0.8);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    border-left: none;
-    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    border-radius: var(--radius-xs);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     color: var(--text-muted);
-    font-size: 0.55rem;
-    transition: color var(--transition-fast), box-shadow var(--transition-fast);
-    z-index: 10;
+    font-size: 0.6rem;
+    transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
+    margin-left: 6px;
 }
 
 .activity-log-toggle:hover,
 .chat-page.log-open .activity-log-toggle {
     color: var(--accent);
-    box-shadow: 2px 0 8px rgba(0, 229, 200, 0.2);
+    background: rgba(0, 229, 200, 0.06);
+    border-color: rgba(0, 229, 200, 0.2);
 }
 
-/* Chat-wrapper needs relative for toggle + smooth transition for resize */
-.chat-wrapper { position: relative; transition: max-width var(--transition-slow); }
+/* Chat-wrapper smooth transition for resize */
+.chat-wrapper { transition: max-width var(--transition-slow); }
 
 /* Shrink chat when log is open */
 .chat-page.log-open .chat-wrapper {

@@ -251,8 +251,9 @@ window.NexusChat = (function() {
         _actionsEl.style.display = 'none';
 
         _workingProjectEl = document.createElement('div');
-        _workingProjectEl.className = 'working-project hidden';
+        _workingProjectEl.className = 'working-project';
         _workingProjectEl.id = 'working-project';
+        _workingProjectEl.addEventListener('click', _showWorkspaceSelector);
 
         chatContainer.appendChild(_messagesEl);
         chatContainer.appendChild(_actionsEl);
@@ -296,6 +297,7 @@ window.NexusChat = (function() {
         });
 
         _loadSessions();
+        _loadWorkspace();
         _inputEl.focus();
     }
 
@@ -787,34 +789,165 @@ window.NexusChat = (function() {
         return div.innerHTML;
     }
 
+    function _loadWorkspace() {
+        NexusAPI.get('/api/workspace').then(function(data) {
+            if (data && data.path) {
+                _currentWorkingProject = data;
+            } else {
+                _currentWorkingProject = null;
+            }
+            _renderWorkspaceIndicator();
+        }).catch(function() {
+            _renderWorkspaceIndicator();
+        });
+    }
+
+    function _renderWorkspaceIndicator() {
+        if (!_workingProjectEl) return;
+        var folderSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+        var changeSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+
+        if (_currentWorkingProject) {
+            var docsLabel = _currentWorkingProject.has_docs ? '<span class="wp-docs-badge">CLAUDE.md</span>' : '';
+            _workingProjectEl.innerHTML =
+                '<span class="wp-icon">' + folderSvg + '</span>' +
+                '<span class="wp-name">' + _escapeHtml(_currentWorkingProject.name) + '</span>' +
+                docsLabel +
+                '<span class="wp-path">' + _escapeHtml(_currentWorkingProject.path) + '</span>' +
+                '<span class="wp-change">' + changeSvg + '</span>';
+            _workingProjectEl.title = 'Рабочая зона: ' + _currentWorkingProject.path + ' (нажми чтобы сменить)';
+        } else {
+            _workingProjectEl.innerHTML =
+                '<span class="wp-icon" style="opacity:0.4">' + folderSvg + '</span>' +
+                '<span class="wp-empty">Рабочая зона не выбрана</span>' +
+                '<span class="wp-change">' + changeSvg + '</span>';
+            _workingProjectEl.title = 'Выбрать рабочую зону';
+        }
+    }
+
+    function _showWorkspaceSelector() {
+        // Remove existing modal
+        var existing = document.getElementById('workspace-modal');
+        if (existing) existing.remove();
+
+        var overlay = document.createElement('div');
+        overlay.id = 'workspace-modal';
+        overlay.className = 'modal-overlay';
+
+        var card = document.createElement('div');
+        card.className = 'modal-card workspace-modal-card';
+
+        var header = document.createElement('div');
+        header.className = 'modal-header';
+        header.innerHTML =
+            '<span class="modal-label">РАБОЧАЯ ЗОНА</span>' +
+            '<button class="modal-close" id="ws-modal-close">&times;</button>';
+
+        var body = document.createElement('div');
+        body.className = 'workspace-body';
+
+        var desc = document.createElement('p');
+        desc.className = 'workspace-desc';
+        desc.textContent = 'Укажи путь к проекту. NEXUS загрузит CLAUDE.md/NEXUS.md и будет использовать его как контекст.';
+
+        var inputRow = document.createElement('div');
+        inputRow.className = 'workspace-input-row';
+
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'workspace-input';
+        input.placeholder = 'C:\\Users\\...\\project';
+        if (_currentWorkingProject) input.value = _currentWorkingProject.path;
+
+        var setBtn = document.createElement('button');
+        setBtn.className = 'workspace-set-btn';
+        setBtn.textContent = 'Задать';
+
+        var clearBtn = document.createElement('button');
+        clearBtn.className = 'workspace-clear-btn';
+        clearBtn.textContent = 'Сбросить';
+        if (!_currentWorkingProject) clearBtn.style.display = 'none';
+
+        var statusEl = document.createElement('div');
+        statusEl.className = 'workspace-status';
+
+        inputRow.appendChild(input);
+        inputRow.appendChild(setBtn);
+
+        body.appendChild(desc);
+        body.appendChild(inputRow);
+        body.appendChild(clearBtn);
+        body.appendChild(statusEl);
+
+        card.appendChild(header);
+        card.appendChild(body);
+        overlay.appendChild(card);
+        document.body.appendChild(overlay);
+
+        function close() {
+            overlay.remove();
+        }
+
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay) close();
+        });
+        header.querySelector('#ws-modal-close').addEventListener('click', close);
+
+        input.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') setBtn.click();
+            if (e.key === 'Escape') close();
+        });
+
+        setBtn.addEventListener('click', function() {
+            var path = input.value.trim();
+            if (!path) return;
+            statusEl.textContent = 'Загрузка...';
+            statusEl.className = 'workspace-status';
+            NexusAPI.post('/api/workspace', { path: path }).then(function(data) {
+                if (data && data.has_docs) {
+                    _currentWorkingProject = data;
+                    statusEl.textContent = 'CLAUDE.md загружен!';
+                    statusEl.className = 'workspace-status ws-success';
+                } else {
+                    _currentWorkingProject = data;
+                    statusEl.textContent = 'Папка задана (CLAUDE.md не найден)';
+                    statusEl.className = 'workspace-status ws-warn';
+                }
+                _renderWorkspaceIndicator();
+                setTimeout(close, 800);
+            }).catch(function(err) {
+                statusEl.textContent = err.message || 'Ошибка';
+                statusEl.className = 'workspace-status ws-error';
+            });
+        });
+
+        clearBtn.addEventListener('click', function() {
+            NexusAPI.delete('/api/workspace').then(function() {
+                _currentWorkingProject = null;
+                _renderWorkspaceIndicator();
+                close();
+            }).catch(function(err) {
+                statusEl.textContent = err.message || 'Ошибка';
+                statusEl.className = 'workspace-status ws-error';
+            });
+        });
+
+        setTimeout(function() { input.focus(); input.select(); }, 50);
+    }
+
     function _updateWorkingProject(wp) {
         if (!_workingProjectEl) return;
         if (!wp) {
             if (_currentWorkingProject) {
-                _workingProjectEl.classList.add('hidden');
                 _currentWorkingProject = null;
+                _renderWorkspaceIndicator();
             }
             return;
         }
         // Skip update if same project
         if (_currentWorkingProject && _currentWorkingProject.path === wp.path) return;
         _currentWorkingProject = wp;
-
-        var folderSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
-        var docsLabel = wp.has_docs ? '<span class="wp-docs-badge">CLAUDE.md</span>' : '';
-
-        _workingProjectEl.innerHTML =
-            '<span class="wp-icon">' + folderSvg + '</span>' +
-            '<span class="wp-name">' + _escapeHtml(wp.name) + '</span>' +
-            docsLabel +
-            '<span class="wp-path">' + _escapeHtml(wp.path) + '</span>';
-        _workingProjectEl.title = wp.path;
-        _workingProjectEl.classList.remove('hidden');
-
-        // Animate in
-        _workingProjectEl.classList.remove('wp-animate');
-        void _workingProjectEl.offsetWidth;
-        _workingProjectEl.classList.add('wp-animate');
+        _renderWorkspaceIndicator();
     }
 
     function onDone(data) {

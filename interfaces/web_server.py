@@ -2396,6 +2396,45 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             return {"status": "ok", "length": len(ctx._nexus_md)}
         return {"status": "error", "message": "CLAUDE.md/NEXUS.md not found or project root not set"}
 
+    # ── Workspace API ──────────────────────────────────────────────────────────
+
+    @app.get("/api/workspace", dependencies=[Depends(auth_dep)])
+    async def get_workspace():
+        ctx = orchestrator.context
+        wp_root = getattr(ctx, '_working_project_root', '')
+        wp_md = getattr(ctx, '_working_project_md', '')
+        if wp_root and wp_md:
+            return {
+                "path": os.path.normpath(wp_root),
+                "name": os.path.basename(os.path.normpath(wp_root)),
+                "has_docs": True,
+            }
+        return None
+
+    @app.post("/api/workspace", dependencies=[Depends(auth_dep)])
+    async def set_workspace(body: dict):
+        path = (body.get("path") or "").strip()
+        if not path:
+            raise HTTPException(status_code=400, detail="'path' required")
+        if not os.path.isdir(path):
+            raise HTTPException(status_code=400, detail="Directory not found")
+        ctx = orchestrator.context
+        ok = ctx.load_working_project(path)
+        if ok:
+            return {
+                "path": os.path.normpath(path),
+                "name": os.path.basename(os.path.normpath(path)),
+                "has_docs": True,
+            }
+        return {"path": os.path.normpath(path), "name": os.path.basename(os.path.normpath(path)), "has_docs": False}
+
+    @app.delete("/api/workspace", dependencies=[Depends(auth_dep)])
+    async def clear_workspace():
+        ctx = orchestrator.context
+        ctx._working_project_md = ""
+        ctx._working_project_root = ""
+        return {"status": "ok"}
+
     # ── Hooks API ─────────────────────────────────────────────────────────────
 
     @app.get("/api/hooks", dependencies=[Depends(auth_dep)])

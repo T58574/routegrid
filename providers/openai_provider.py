@@ -175,11 +175,15 @@ class GenericOpenAIProvider(BaseProvider):
         import httpx
         start = time.time()
         try:
+            # Lightweight HTTP ping — don't use SDK's models.list() which many providers
+            # don't support or respond to slowly (Moonshot, OpenRouter, Cloudflare)
             url = str(self.client.base_url).rstrip("/") + "/models"
             headers = {"Authorization": f"Bearer {self.client.api_key}"}
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as http:
                 resp = await http.get(url, headers=headers)
             latency = int((time.time() - start) * 1000)
+            # Any HTTP response = server is reachable
+            # 401/403 = auth issue, 404/405 = endpoint unsupported — all mean server is up
             if resp.status_code < 500:
                 return {"ok": True, "latency_ms": latency, "error": None}
             return {"ok": False, "latency_ms": latency, "error": f"HTTP {resp.status_code}"}

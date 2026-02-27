@@ -22,16 +22,13 @@ window.NexusActivityLog = (function() {
         _alertBarEl.querySelector('.health-alert-dismiss').addEventListener('click', hideHealthAlert);
         chatPageEl.insertBefore(_alertBarEl, chatPageEl.firstChild);
 
-        // Toggle button (appended to chat-wrapper)
-        var chatWrapper = chatPageEl.querySelector('.chat-wrapper');
-        if (chatWrapper) {
-            _toggleBtn = document.createElement('button');
-            _toggleBtn.className = 'activity-log-toggle';
-            _toggleBtn.innerHTML = '&#9654;';
-            _toggleBtn.title = 'System Log';
-            _toggleBtn.addEventListener('click', toggle);
-            chatWrapper.appendChild(_toggleBtn);
-        }
+        // Toggle button (flex child of chat-page, between wrapper and panel)
+        _toggleBtn = document.createElement('button');
+        _toggleBtn.className = 'activity-log-toggle';
+        _toggleBtn.innerHTML = '&#9654;';
+        _toggleBtn.title = 'System Log';
+        _toggleBtn.addEventListener('click', toggle);
+        chatPageEl.appendChild(_toggleBtn);
 
         // Panel
         _panelEl = document.createElement('div');

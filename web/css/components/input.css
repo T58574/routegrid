@@ -167,6 +167,8 @@
     white-space: nowrap;
 }
 
+.working-project { cursor: pointer; }
+.working-project:hover { background: rgba(14, 14, 26, 0.5); }
 .working-project.hidden { display: none; }
 
 .working-project.wp-animate {
@@ -207,6 +209,115 @@
     text-overflow: ellipsis;
     font-size: 0.72rem;
 }
+
+.wp-empty {
+    color: var(--text-muted);
+    opacity: 0.5;
+    font-style: italic;
+    font-size: 0.75rem;
+}
+
+.wp-change {
+    margin-left: auto;
+    color: var(--text-muted);
+    opacity: 0.4;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    transition: opacity var(--transition-fast), color var(--transition-fast);
+}
+
+.working-project:hover .wp-change {
+    opacity: 1;
+    color: var(--accent);
+}
+
+/* ── Workspace selector modal ────────────────────────────────── */
+.workspace-modal-card {
+    max-width: 480px;
+    width: 90vw;
+}
+
+.workspace-body {
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.workspace-desc {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    margin: 0;
+}
+
+.workspace-input-row {
+    display: flex;
+    gap: 8px;
+}
+
+.workspace-input {
+    flex: 1;
+    padding: 8px 12px;
+    background: rgba(6, 6, 9, 0.8);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-family: ui-monospace, 'Cascadia Code', monospace;
+    outline: none;
+    transition: border-color var(--transition-fast);
+}
+
+.workspace-input:focus {
+    border-color: rgba(0, 229, 200, 0.3);
+}
+
+.workspace-set-btn {
+    padding: 8px 16px;
+    background: rgba(0, 229, 200, 0.1);
+    border: 1px solid rgba(0, 229, 200, 0.3);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+}
+
+.workspace-set-btn:hover {
+    background: rgba(0, 229, 200, 0.2);
+    border-color: rgba(0, 229, 200, 0.5);
+}
+
+.workspace-clear-btn {
+    padding: 6px 14px;
+    background: rgba(255, 68, 102, 0.08);
+    border: 1px solid rgba(255, 68, 102, 0.2);
+    border-radius: var(--radius-sm);
+    color: var(--red);
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    align-self: flex-start;
+}
+
+.workspace-clear-btn:hover {
+    background: rgba(255, 68, 102, 0.15);
+    border-color: rgba(255, 68, 102, 0.4);
+}
+
+.workspace-status {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    min-height: 1.2em;
+}
+
+.workspace-status.ws-success { color: var(--accent); }
+.workspace-status.ws-warn { color: var(--yellow); }
+.workspace-status.ws-error { color: var(--red); }
 
 /* ── Action/stop buttons ─────────────────────────────────────── */
 .action-buttons {

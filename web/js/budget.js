@@ -16,17 +16,17 @@ window.NexusBudget = (function() {
     }
 
     function _createIndicator() {
-        var headerRight = document.querySelector('.header-right');
-        if (!headerRight) return;
+        var headerInfo = document.querySelector('.header-info');
+        if (!headerInfo) return;
         var btn = document.createElement('button');
         btn.id = 'budget-indicator';
         btn.className = 'budget-indicator-btn';
         btn.title = 'Бюджет токенов';
         btn.textContent = '$0.00 / день';
         btn.addEventListener('click', open);
-        // Insert before first child (before connection dot)
+        // Insert before connection dot
         var dot = document.getElementById('connection-dot');
-        headerRight.insertBefore(btn, dot || headerRight.firstChild);
+        headerInfo.insertBefore(btn, dot || headerInfo.firstChild);
     }
 
     function _createModal() {

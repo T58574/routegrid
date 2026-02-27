@@ -115,6 +115,9 @@ class Orchestrator:
         self._last_model = ""
         self._last_input_tokens = 0
         self._last_context_window = 0
+        # Per-message token counters (reset at start of each _agent_loop)
+        self._msg_input_tokens = 0
+        self._msg_output_tokens = 0
         self._session_id: str = "default"
         self._session_start_time: float = 0.0
 
@@ -133,9 +136,12 @@ class Orchestrator:
 
     def get_session_stats(self) -> dict:
         return {
-            "input_tokens": self._total_input_tokens,
-            "output_tokens": self._total_output_tokens,
-            "total_tokens": self._total_input_tokens + self._total_output_tokens,
+            "input_tokens": self._msg_input_tokens,
+            "output_tokens": self._msg_output_tokens,
+            "total_tokens": self._msg_input_tokens + self._msg_output_tokens,
+            "total_session_input": self._total_input_tokens,
+            "total_session_output": self._total_output_tokens,
+            "total_session_tokens": self._total_input_tokens + self._total_output_tokens,
             "requests": self._total_requests,
             "providers_used": list(self._providers_used),
             "subagent_tokens": self._total_subagent_tokens,
@@ -408,6 +414,8 @@ class Orchestrator:
             self.router.report_latency(provider.name, elapsed)
             self._total_input_tokens += result.input_tokens
             self._total_output_tokens += result.output_tokens
+            self._msg_input_tokens += result.input_tokens
+            self._msg_output_tokens += result.output_tokens
             self._total_requests += 1
             self._providers_used.add(result.provider or provider.name)
             self._last_provider = result.provider or provider.name
@@ -436,6 +444,8 @@ class Orchestrator:
             self.router.report_latency(fallback_provider.name, elapsed)
             self._total_input_tokens += result.input_tokens
             self._total_output_tokens += result.output_tokens
+            self._msg_input_tokens += result.input_tokens
+            self._msg_output_tokens += result.output_tokens
             self._total_requests += 1
             self._providers_used.add(result.provider or fallback_provider.name)
             self._last_provider = result.provider or fallback_provider.name
@@ -678,6 +688,8 @@ class Orchestrator:
         """
         self._error_tracker.clear()
         self._correction_count = 0
+        self._msg_input_tokens = 0
+        self._msg_output_tokens = 0
         self._session_start_time = time.monotonic()
         asyncio.ensure_future(log_activity("session_start", "Chat session started"))
         if self.hooks:
