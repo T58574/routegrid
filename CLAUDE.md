@@ -7,6 +7,11 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - Python 3.12+, aiogram 3.x, FastAPI, asyncio throughout
 - Package manager: pip, run with `python main.py`
 
+## Git
+- **Single branch: `main`** — no feature branches, no branching workflow
+- Commit and push directly to main
+- Never create feature/fix/dev branches
+
 ## Structure (top-level)
 - `main.py` — entry point, wires all components
 - `config.py` — Pydantic settings from `.env`
@@ -96,8 +101,8 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - `python main.py setup anthropic` for API key setup
 
 ### Claude Code Ecosystem (`.claude/`)
-- **Hooks** (`settings.json`): SessionStart (load status.md), Stop (Telegram notify + devlog reminder), PostToolUse Edit|Write (syntax check + ruff format), PreToolUse Bash (LLM gate for destructive cmds), PreToolUse Edit|Write (main branch warning)
-- **Hook scripts** (`hooks/`): `check_branch.sh`, `check_syntax.py`, `notify_telegram.py`, `ruff_format.py`
+- **Hooks** (`settings.json`): SessionStart (load status.md), Stop (Telegram notify + devlog reminder), PostToolUse Edit|Write (syntax check + ruff format), PreToolUse Bash (LLM gate for destructive cmds)
+- **Hook scripts** (`hooks/`): `check_syntax.py`, `notify_telegram.py`, `ruff_format.py`
 - **Agents** (`agents/`): `reviewer.md` (read-only, sonnet — security/quality/conventions), `explorer.md` (read-only, haiku — fast navigation), `debugger.md` (full tools, sonnet — REPRODUCE→DIAGNOSE→FIX→VERIFY)
 - **Commands** (`commands/`): `verify.md` — 5-phase quality gate (syntax → imports → lint → diff review → summary)
 - **MCP servers** (`data/mcp_servers.yaml`): 5 servers — filesystem, context7, server-github (disabled), server-memory, sequential-thinking (disabled)

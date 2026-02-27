@@ -1,0 +1,54 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat devlog/status.md 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/hooks/notify_telegram.py"
+          },
+          {
+            "type": "command",
+            "command": "echo \"DEVLOG: 1) devlog/session-NN.md 2) devlog/status.md 3) devlog/CLAUDE.md 4) CLAUDE.md if changed\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/hooks/check_syntax.py"
+          },
+          {
+            "type": "command",
+            "command": "python .claude/hooks/ruff_format.py"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "Check if this Bash command could delete or overwrite critical project files: .env, data/nexus.db, data/models.yaml, config.py, main.py, or entire directories (rm -rf, del /s). Also check for obfuscated variants (base64 encoded, shell variable substitution). Respond with JSON: {\"ok\": true} if safe, or {\"ok\": false, \"reason\": \"description of danger\"} if destructive."
+          }
+        ]
+      }
+    ]
+  }
+}
