@@ -1,5 +1,5 @@
 # NEXUS Hook Configuration
-# Built-in hooks: dangerous_command, file_protection, syntax_check, session_notify, session_start
+# Built-in hooks: dangerous_command, file_protection, syntax_check, session_notify, session_start, file_tracking, guardian
 # enabled: false to disable without removing
 
 hooks:
@@ -13,6 +13,8 @@ hooks:
   post_tool_use:
     - name: syntax_check
       enabled: true
+    - name: file_tracking
+      enabled: true
 
   session_start:
     - name: session_start
@@ -20,4 +22,6 @@ hooks:
 
   session_end:
     - name: session_notify
+      enabled: true
+    - name: guardian
       enabled: true

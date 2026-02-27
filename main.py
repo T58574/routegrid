@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from pathlib import Path
 from typing import Callable, Optional
 
 from config import settings
@@ -111,7 +112,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     )
 
     # Load NEXUS.md project knowledge into context
-    context.load_nexus_md(os.path.dirname(os.path.abspath(__file__)))
+    context.load_project_knowledge(os.path.dirname(os.path.abspath(__file__)))
 
     # Audio
     stt = STTManager()
@@ -160,9 +161,22 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Create NotificationService early (needed by hooks)
     notifier = NotificationService()
 
+    # Guardian (protective core)
+    guardian = None
+    if settings.guardian_enabled:
+        from core.guardian import Guardian
+        _project_root = Path(os.path.dirname(os.path.abspath(__file__)))
+        guardian = Guardian(
+            router=router,
+            project_root=_project_root,
+            notifier=notifier,
+            auto_push=settings.guardian_auto_push,
+        )
+        startup.step("Guardian", detail="protective core active")
+
     # Hook system — config-driven from data/hooks.yaml
     _hooks_yaml = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "hooks.yaml")
-    hook_manager = HookManager.from_yaml(_hooks_yaml, notifier=notifier)
+    hook_manager = HookManager.from_yaml(_hooks_yaml, notifier=notifier, guardian=guardian)
     startup.step("Hooks", detail=f"{len(hook_manager.get_hooks_info())} hooks")
 
     # State tracker — lightweight session state persistence (separate from chat history)

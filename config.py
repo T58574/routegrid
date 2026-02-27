@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     subagent_timeout: int = 120
     subagent_enabled: bool = True
 
+    # Guardian (protective core)
+    guardian_enabled: bool = True
+    guardian_auto_push: bool = True
+
     # Web interface
     web_port: int = 8765
     web_auth_token: str = ""

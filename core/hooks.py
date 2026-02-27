@@ -80,7 +80,7 @@ class HookManager:
         return False
 
     @classmethod
-    def from_yaml(cls, config_path: str, notifier: "NotificationService | None" = None) -> "HookManager":
+    def from_yaml(cls, config_path: str, notifier: "NotificationService | None" = None, guardian=None) -> "HookManager":
         """Load HookManager with built-in hooks configured via YAML."""
         manager = cls()
 
@@ -88,6 +88,7 @@ class HookManager:
             from core.builtin_hooks import (
                 DangerousCommandHook, FileProtectionHook,
                 SyntaxCheckHook, SessionNotifyHook, SessionStartHook,
+                FileTrackingHook, GuardianHook,
             )
             _builtin_factories = {
                 "dangerous_command": lambda: DangerousCommandHook(),
@@ -95,6 +96,8 @@ class HookManager:
                 "syntax_check": lambda: SyntaxCheckHook(),
                 "session_start": lambda: SessionStartHook(),
                 "session_notify": lambda: SessionNotifyHook(notifier) if notifier else None,
+                "file_tracking": lambda: FileTrackingHook(guardian) if guardian else None,
+                "guardian": lambda: GuardianHook(guardian) if guardian else None,
             }
         except ImportError as e:
             logger.warning("Failed to import builtin_hooks: %s — hooks disabled", e)

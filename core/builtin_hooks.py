@@ -112,3 +112,46 @@ class SessionStartHook(BaseHook):
             logger.warning(f"SessionStartHook error: {e}")
             return HookResult(ok=False)
         return HookResult()
+
+
+class FileTrackingHook(BaseHook):
+    """Tracks file modifications within the NEXUS project for Guardian validation."""
+    name = "file_tracking"
+    event = HookEvent.POST_TOOL_USE
+
+    def __init__(self, guardian):
+        self.guardian = guardian
+
+    async def execute(self, context: dict) -> HookResult:
+        try:
+            if context.get("tool_name") != "edit_file":
+                return HookResult()
+            path = context.get("tool_args", {}).get("path", "")
+            result = context.get("tool_result", "")
+            if not path or result.startswith("Error"):
+                return HookResult()
+            self.guardian.track_file(path)
+        except Exception as e:
+            logger.warning(f"FileTrackingHook error: {e}")
+        return HookResult()
+
+
+class GuardianHook(BaseHook):
+    """Runs Guardian validation + auto-commit at session end."""
+    name = "guardian"
+    event = HookEvent.SESSION_END
+
+    def __init__(self, guardian):
+        self.guardian = guardian
+
+    async def execute(self, context: dict) -> HookResult:
+        try:
+            if not self.guardian.has_changes():
+                return HookResult()
+            report = await self.guardian.run()
+            self.guardian.reset()
+            return HookResult(message=report)
+        except Exception as e:
+            logger.warning(f"GuardianHook error: {e}")
+            self.guardian.reset()
+            return HookResult(ok=False, message=str(e))
