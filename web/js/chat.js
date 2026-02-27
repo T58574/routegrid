@@ -859,6 +859,11 @@ window.NexusChat = (function() {
         input.placeholder = 'C:\\Users\\...\\project';
         if (_currentWorkingProject) input.value = _currentWorkingProject.path;
 
+        var browseBtn = document.createElement('button');
+        browseBtn.className = 'workspace-browse-btn';
+        browseBtn.title = 'Выбрать в проводнике';
+        browseBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/></svg>';
+
         var setBtn = document.createElement('button');
         setBtn.className = 'workspace-set-btn';
         setBtn.textContent = 'Задать';
@@ -872,6 +877,7 @@ window.NexusChat = (function() {
         statusEl.className = 'workspace-status';
 
         inputRow.appendChild(input);
+        inputRow.appendChild(browseBtn);
         inputRow.appendChild(setBtn);
 
         body.appendChild(desc);
@@ -896,6 +902,27 @@ window.NexusChat = (function() {
         input.addEventListener('keydown', function(e) {
             if (e.key === 'Enter') setBtn.click();
             if (e.key === 'Escape') close();
+        });
+
+        browseBtn.addEventListener('click', function() {
+            browseBtn.disabled = true;
+            statusEl.textContent = 'Открываю проводник...';
+            statusEl.className = 'workspace-status';
+            NexusAPI.post('/api/workspace/browse', {}).then(function(data) {
+                browseBtn.disabled = false;
+                if (data && data.path) {
+                    input.value = data.path;
+                    statusEl.textContent = '';
+                    setBtn.click();
+                } else {
+                    statusEl.textContent = 'Отменено';
+                    statusEl.className = 'workspace-status ws-warn';
+                }
+            }).catch(function(err) {
+                browseBtn.disabled = false;
+                statusEl.textContent = err.message || 'Ошибка';
+                statusEl.className = 'workspace-status ws-error';
+            });
         });
 
         setBtn.addEventListener('click', function() {

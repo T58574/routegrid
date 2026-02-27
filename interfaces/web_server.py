@@ -138,6 +138,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                     if sm:
                         if not session_id:
                             session_id = await sm.create_session()
+                        # Switch orchestrator context if session changed
+                        if session_id != orchestrator._session_id:
+                            history = await sm.get_messages(session_id, limit=50)
+                            await orchestrator.load_session(session_id, history)
                         await sm.add_message(session_id, "user", content)
 
                     # Map user mode to force_light param
@@ -507,6 +511,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/clear")
     async def post_clear(_=Depends(auth_dep)):
         orchestrator.context.clear()
+        orchestrator.set_session_id("")
         return {"ok": True}
 
     # ── Sessions endpoints ────────────────────────────────────────────────────
@@ -2403,11 +2408,11 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         ctx = orchestrator.context
         wp_root = getattr(ctx, '_working_project_root', '')
         wp_md = getattr(ctx, '_working_project_md', '')
-        if wp_root and wp_md:
+        if wp_root:
             return {
                 "path": os.path.normpath(wp_root),
                 "name": os.path.basename(os.path.normpath(wp_root)),
-                "has_docs": True,
+                "has_docs": bool(wp_md),
             }
         return None
 
@@ -2434,6 +2439,26 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         ctx._working_project_md = ""
         ctx._working_project_root = ""
         return {"status": "ok"}
+
+    @app.post("/api/workspace/browse", dependencies=[Depends(auth_dep)])
+    async def browse_workspace():
+        """Open native folder picker dialog and return selected path."""
+        import asyncio
+
+        def _pick_folder() -> str:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            path = filedialog.askdirectory(title="Выбери папку проекта")
+            root.destroy()
+            return path or ""
+
+        path = await asyncio.to_thread(_pick_folder)
+        if not path:
+            return {"path": ""}
+        return {"path": os.path.normpath(path)}
 
     # ── Hooks API ─────────────────────────────────────────────────────────────
 

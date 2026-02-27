@@ -126,7 +126,9 @@ class ConversationContext:
                 logger.warning(f"Failed to load {filename} from {project_root}: {e}")
                 continue
 
-        # No project docs found — don't cache (allow retry on next visit)
+        # No project docs found — still set root so workspace persists in UI
+        self._working_project_root = project_root
+        self._working_project_md = ""
         return False
 
     def _safe_trim(self, messages: list[Message], keep: int) -> list[Message]:
@@ -392,6 +394,28 @@ class ConversationContext:
         self._needs_compaction = False
 
         return compacted_info
+
+    def load_from_history(self, messages: list[dict]) -> None:
+        """Reset context and load conversation history from DB records for session switching.
+
+        Keeps system prompt context (_session_context, _habits_context, _nexus_md, _custom_prompts)
+        intact — those are global, not per-session.
+        """
+        self.messages.clear()
+        self._summaries.clear()
+        self.plan_context = ""
+        self.task_brief = ""
+        self._working_project_md = ""
+        self._working_project_root = ""
+        self._tool_call_count = 0
+        self._edit_call_count = 0
+        self._needs_compaction = False
+
+        for msg in messages:
+            role = msg.get("role", "user")
+            content = msg.get("content", "")
+            if role in ("user", "assistant") and content:
+                self.messages.append(Message(role=role, content=content))
 
     def clear(self) -> None:
         self.messages.clear()

@@ -134,6 +134,17 @@ class Orchestrator:
     def set_session_id(self, session_id: str) -> None:
         self._session_id = session_id
 
+    async def load_session(self, session_id: str, history: list[dict]) -> None:
+        """Switch to a different chat session. Clears live context and loads history from DB."""
+        self.context.load_from_history(history)
+        self._session_id = session_id
+        self._correction_count = 0
+        self._error_tracker.clear()
+        self._msg_input_tokens = 0
+        self._msg_output_tokens = 0
+        await self.context.refresh_session_context()
+        logger.info(f"Switched to session {session_id} ({len(history)} messages loaded)")
+
     def get_session_stats(self) -> dict:
         return {
             "input_tokens": self._msg_input_tokens,

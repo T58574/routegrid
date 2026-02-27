@@ -130,6 +130,10 @@ class ProviderRouter:
     ) -> Optional[tuple[BaseProvider, str]]:
         """Select best provider + model for the given task type.
 
+        Uses progressive tier escalation: tries tier 1 (smartest) models first
+        across all providers, then tier 2, then tier 3. This ensures the most
+        capable model is always used when available.
+
         prefer_light=True uses ROUTING_TABLE_LIGHT (Gemini/Cerebras first).
         estimated_tokens: rough token estimate for TPM budget check.
         needs_tools=True skips providers where supports_tools is False, and
@@ -148,49 +152,54 @@ class ProviderRouter:
         if task_cap:
             required_caps.append(task_cap)
 
-        # Build eligible list for first pass, then pick lowest latency among ties
-        eligible: list[tuple[int, float, str, BaseProvider, str]] = []  # (priority, latency, name, provider, model)
-        for idx, name in enumerate(candidates):
-            provider = self.providers.get(name)
-            if not provider or not provider.is_available() or self._is_on_cooldown(name):
-                continue
-            if needs_tools and not provider.supports_tools:
-                logger.debug(f"Skipping {name} (no tool support)")
-                continue
-            if self._health_score(name) < HEALTH_MIN:
-                logger.info(f"Skipping {name} (health {self._health_score(name):.1f})")
-                continue
+        # Progressive tier escalation: try smartest models first (tier 1 → 2 → 3)
+        tier_limit = min(max_tier, 1) if not prefer_light else max_tier
+        while tier_limit <= max_tier:
+            eligible: list[tuple[int, float, str, BaseProvider, str]] = []
+            for idx, name in enumerate(candidates):
+                provider = self.providers.get(name)
+                if not provider or not provider.is_available() or self._is_on_cooldown(name):
+                    continue
+                if needs_tools and not provider.supports_tools:
+                    logger.debug(f"Skipping {name} (no tool support)")
+                    continue
+                if self._health_score(name) < HEALTH_MIN:
+                    logger.info(f"Skipping {name} (health {self._health_score(name):.1f})")
+                    continue
 
-            # Determine if we should use light model
-            quota = provider.get_quota_percent()
-            use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
+                # Determine if we should use light model
+                quota = provider.get_quota_percent()
+                use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
 
-            # Skip providers with critical quota — try next provider first
-            if quota >= QUOTA_CRITICAL_THRESHOLD:
-                logger.info(f"Skipping {name} (quota {quota:.0%}), trying next provider")
-                continue
+                # Skip providers with critical quota — try next provider first
+                if quota >= QUOTA_CRITICAL_THRESHOLD:
+                    logger.info(f"Skipping {name} (quota {quota:.0%}), trying next provider")
+                    continue
 
-            # Check TPM budget if estimate provided
-            if estimated_tokens > 0 and not provider.has_tpm_budget(estimated_tokens):
-                logger.info(f"Skipping {name} (TPM budget insufficient for ~{estimated_tokens} tokens)")
-                continue
+                # Check TPM budget if estimate provided
+                if estimated_tokens > 0 and not provider.has_tpm_budget(estimated_tokens):
+                    logger.info(f"Skipping {name} (TPM budget insufficient for ~{estimated_tokens} tokens)")
+                    continue
 
-            model = provider.get_model_for_task(
-                task_type, light=use_light, max_tier=max_tier, required_capabilities=required_caps
-            )
-            if not model:
-                continue
-            eligible.append((idx, self.get_avg_latency(name), name, provider, model))
+                model = provider.get_model_for_task(
+                    task_type, light=use_light, max_tier=tier_limit, required_capabilities=required_caps
+                )
+                if not model:
+                    continue
+                eligible.append((idx, self.get_avg_latency(name), name, provider, model))
 
-        if eligible:
-            # Sort by routing priority first, then latency as tiebreaker
-            eligible.sort(key=lambda x: (x[0], x[1]))
-            _, _, name, provider, model = eligible[0]
-            quota = provider.get_quota_percent()
-            use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
-            tier = "light" if use_light else "heavy"
-            logger.debug(f"Selected {name}/{model} ({tier}, quota {quota:.0%}, latency {self.get_avg_latency(name):.2f}s) for {task_type.value}")
-            return provider, model
+            if eligible:
+                eligible.sort(key=lambda x: (x[0], x[1]))
+                _, _, name, provider, model = eligible[0]
+                quota = provider.get_quota_percent()
+                use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
+                tier_label = f"tier{tier_limit}" if tier_limit < max_tier else ("light" if use_light else "heavy")
+                logger.debug(f"Selected {name}/{model} ({tier_label}, quota {quota:.0%}, latency {self.get_avg_latency(name):.2f}s) for {task_type.value}")
+                return provider, model
+
+            if tier_limit < max_tier:
+                logger.debug(f"No tier {tier_limit} models available for {task_type.value}, trying tier {tier_limit + 1}")
+            tier_limit += 1
 
         # Fallback: try any provider with remaining quota (even critical), ignore TPM
         for name in candidates:
