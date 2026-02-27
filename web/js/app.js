@@ -61,6 +61,7 @@ window.NexusApp = (function() {
             onParallelPlanComplete: function(data) { NexusChat.onParallelPlanComplete(data); },
             onSubagentEvent: function(data) { NexusChat.onSubagentEvent(data); },
             onToolDone: function(data) { NexusChat.onToolDone(data); },
+            onToolResult: function(data) { NexusChat.onToolResult(data); },
         onBudgetAlert: function(data) { NexusBudget.onBudgetAlert(data); },
         onDashboardUpdate: function(section, data) { NexusDashboard.handleDashboardUpdate(section, data); },
         });

@@ -413,7 +413,7 @@ class Orchestrator:
             task_type, prefer_light=prefer_light, estimated_tokens=estimated, needs_tools=bool(tools_schema), max_tier=max_tier
         )
 
-    async def _execute_tool_calls(self, tool_calls: list, tool_calls_log: list[str]) -> None:
+    async def _execute_tool_calls(self, tool_calls: list, tool_calls_log: list[str]) -> list[tuple[str, str, str]]:
         """Parse, validate, and execute tool calls in parallel with timeout."""
         valid_calls: list[tuple[str, str, dict]] = []
         for tc in tool_calls:
@@ -433,7 +433,7 @@ class Orchestrator:
             valid_calls.append((tc["id"], func_name, args))
 
         if not valid_calls:
-            return
+            return []
 
         async def _run_one(tool_id: str, func_name: str, args: dict) -> tuple[str, str, dict, str]:
             logger.info(f"Tool call: {func_name}({args})")
@@ -467,6 +467,7 @@ class Orchestrator:
         tasks = [_run_one(tid, fn, a) for tid, fn, a in valid_calls]
         results = await asyncio.gather(*tasks)
 
+        tool_results_out: list[tuple[str, str, str]] = []
         for tool_id, func_name, args, tool_result in results:
             self.context.add_tool_result(tool_id, tool_result)
             self.context.track_tool_call(func_name)
@@ -477,9 +478,12 @@ class Orchestrator:
                 "tool_call", func_name,
                 {"args": list(args.keys()), "provider": self._last_provider, "model": self._last_model},
             ))
+            tool_results_out.append((tool_id, func_name, tool_result))
 
         if self.context._needs_compaction:
             await self.context.strategic_compact()
+
+        return tool_results_out
 
     def _check_tool_errors(self, tool_calls_log: list[str]) -> str | None:
         """Check recent tool results for errors, return correction hint if needed."""
@@ -843,8 +847,17 @@ class Orchestrator:
                 for tc in result.tool_calls:
                     yield ("tool", tc["function"]["name"])
 
-            await self._execute_tool_calls(result.tool_calls, tool_calls_log)
-
+            tool_results = await self._execute_tool_calls(result.tool_calls, tool_calls_log)
+            if streaming and tool_results:
+                for _tid, _fname, _tres in tool_results:
+                    summary = _tres[:500] if len(_tres) > 500 else _tres
+                    yield ("tool_result", json.dumps({
+                        "name": _fname,
+                        "result": summary,
+                        "is_error": _tres.startswith("Error"),
+                        "is_dangerous": "DANGEROUS COMMAND DETECTED" in _tres,
+                        "full_length": len(_tres),
+                    }))
             if streaming:
                 yield ("tool_done", "")
 
@@ -1021,7 +1034,7 @@ class Orchestrator:
                     yield TOOL_MARKER.format(name=data)
                 elif event_type in ("plan", "plan_step", "plan_complete",
                                     "parallel_plan", "parallel_plan_complete", "subagent_event",
-                                    "tool_done"):
+                                    "tool_done", "tool_result"):
                     yield f"\ue000{event_type.upper()}:{data}\ue000"
                 elif event_type in ("text", "chunk", "skill", "error"):
                     yield data

@@ -21,6 +21,7 @@ window.NexusAPI = (function() {
     let _onParallelPlanComplete = null;
     let _onSubagentEvent = null;
     let _onToolDone = null;
+    let _onToolResult = null;
     let _onSessionNamed = null;
     let _onBudgetAlert = null;
     let _onDashboardUpdate = null;
@@ -46,6 +47,7 @@ window.NexusAPI = (function() {
         _onParallelPlanComplete = opts.onParallelPlanComplete || null;
         _onSubagentEvent = opts.onSubagentEvent || null;
         _onToolDone = opts.onToolDone || null;
+        _onToolResult = opts.onToolResult || null;
         _onSessionNamed = opts.onSessionNamed || null;
         _onBudgetAlert = opts.onBudgetAlert || null;
         _onDashboardUpdate = opts.onDashboardUpdate || null;
@@ -78,6 +80,7 @@ window.NexusAPI = (function() {
                 else if (msg.type === 'parallel_plan_complete' && _onParallelPlanComplete) _onParallelPlanComplete(msg.data);
                 else if (msg.type === 'subagent_event' && _onSubagentEvent) _onSubagentEvent(msg.data);
                 else if (msg.type === 'tool_done' && _onToolDone) _onToolDone(msg.data);
+                else if (msg.type === 'tool_result' && _onToolResult) _onToolResult(msg.data);
                 else if (msg.type === 'budget_alert' && _onBudgetAlert) _onBudgetAlert(msg);
                 else if (msg.type === 'dashboard_update' && _onDashboardUpdate) _onDashboardUpdate(msg.section, msg.data);
             } catch(err) { console.error('WS parse error:', err); }

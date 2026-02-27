@@ -28,7 +28,7 @@ from memory import budget as budget_module
 logger = logging.getLogger(__name__)
 
 _TOOL_MARKER_RE = re.compile(r"\ue000TOOL:(.+?)\ue000")
-_PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE):(.*?)\ue000", re.DOTALL)
+_PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE|TOOL_RESULT):(.*?)\ue000", re.DOTALL)
 _SUBAGENT_EVENT_RE = re.compile(r"\ue000(PARALLEL_PLAN|PARALLEL_PLAN_COMPLETE|SUBAGENT_EVENT):(.*?)\ue000", re.DOTALL)
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")

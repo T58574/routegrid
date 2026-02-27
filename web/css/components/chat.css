@@ -353,6 +353,116 @@
     color: var(--accent);
 }
 
+/* -- Tool result preview -- */
+.tool-result {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    padding: 4px 10px;
+    margin-top: 2px;
+    border-left: 2px solid var(--border);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.4;
+    width: 100%;
+    flex-basis: 100%;
+}
+
+.tool-result-expandable { cursor: pointer; }
+.tool-result-expandable:hover {
+    color: var(--text-primary);
+    border-left-color: var(--accent);
+}
+
+.tool-result.expanded {
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.tool-result-error {
+    color: var(--red);
+    border-left-color: var(--red);
+}
+
+.tool-result-dangerous {
+    border-left-color: var(--yellow);
+    padding: 8px 10px;
+    white-space: normal;
+}
+
+/* -- Dangerous command approval -- */
+.dangerous-approval {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dangerous-label {
+    font-size: 0.75rem;
+    color: var(--yellow);
+    font-weight: 500;
+}
+
+.dangerous-cmd {
+    display: block;
+    font-size: 0.78rem;
+    padding: 6px 10px;
+    background: rgba(240, 160, 48, 0.08);
+    border: 1px solid rgba(240, 160, 48, 0.2);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.dangerous-buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.dangerous-btn {
+    padding: 5px 14px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid;
+    transition: all 0.2s ease;
+}
+
+.dangerous-btn.approve {
+    background: rgba(0, 229, 200, 0.1);
+    border-color: rgba(0, 229, 200, 0.3);
+    color: var(--accent);
+}
+.dangerous-btn.approve:hover {
+    background: rgba(0, 229, 200, 0.2);
+    border-color: rgba(0, 229, 200, 0.5);
+}
+
+.dangerous-btn.deny {
+    background: rgba(255, 68, 102, 0.1);
+    border-color: rgba(255, 68, 102, 0.3);
+    color: var(--red);
+}
+.dangerous-btn.deny:hover {
+    background: rgba(255, 68, 102, 0.2);
+    border-color: rgba(255, 68, 102, 0.5);
+}
+
+.dangerous-status {
+    font-size: 0.72rem;
+    font-weight: 500;
+    margin-top: 4px;
+}
+.dangerous-status.approved { color: var(--accent); }
+.dangerous-status.denied { color: var(--text-muted); }
+
 /* ── Code blocks ────────────────────────────────────────────── */
 .code-block-wrapper {
     position: relative;

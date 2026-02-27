@@ -1287,6 +1287,119 @@ window.NexusChat = (function() {
         _currentTtsBtn = null;
     }
 
+    // ── Tool results ──────────────────────────────────────────────
+
+    function _extractToolSummary(toolName, result) {
+        if (!result || result === '(no output)') return 'Готово';
+        if (result.startsWith('Error')) return ('Ошибка: ' + result.split('\n')[0]).slice(0, 120);
+        if (result.startsWith('DANGEROUS')) return '';
+        return result.split('\n')[0].slice(0, 120);
+    }
+
+    function _buildDangerousApproval(data) {
+        var match = /DANGEROUS COMMAND DETECTED:\s*(.+)/.exec(data.result || '');
+        var cmd = match ? match[1].trim() : data.name;
+
+        var wrap = document.createElement('div');
+        wrap.className = 'dangerous-approval';
+
+        var label = document.createElement('div');
+        label.className = 'dangerous-label';
+        label.textContent = 'Опасная команда:';
+
+        var cmdEl = document.createElement('code');
+        cmdEl.className = 'dangerous-cmd';
+        cmdEl.textContent = cmd;
+
+        var btns = document.createElement('div');
+        btns.className = 'dangerous-buttons';
+
+        var approveBtn = document.createElement('button');
+        approveBtn.className = 'dangerous-btn approve';
+        approveBtn.textContent = 'Подтвердить';
+        approveBtn.addEventListener('click', function() {
+            var status = document.createElement('span');
+            status.className = 'dangerous-status approved';
+            status.textContent = 'Подтверждено';
+            btns.replaceWith(status);
+            _isStreaming = true;
+            _updateSendButton();
+            NexusAPI.sendMessage('Да, выполни', _currentSessionId);
+        });
+
+        var denyBtn = document.createElement('button');
+        denyBtn.className = 'dangerous-btn deny';
+        denyBtn.textContent = 'Отменить';
+        denyBtn.addEventListener('click', function() {
+            var status = document.createElement('span');
+            status.className = 'dangerous-status denied';
+            status.textContent = 'Отменено';
+            btns.replaceWith(status);
+            _isStreaming = true;
+            _updateSendButton();
+            NexusAPI.sendMessage('Отмена, не выполняй', _currentSessionId);
+        });
+
+        btns.appendChild(approveBtn);
+        btns.appendChild(denyBtn);
+        wrap.appendChild(label);
+        wrap.appendChild(cmdEl);
+        wrap.appendChild(btns);
+        return wrap;
+    }
+
+    function onToolResult(dataStr) {
+        var data;
+        try { data = JSON.parse(dataStr); } catch(e) { return; }
+
+        var resp = _getOrCreateAgentResponse();
+        var container = resp.querySelector('.agent-tools-container');
+        if (!container) return;
+
+        var escapedName = CSS.escape(data.name);
+        var cards = container.querySelectorAll('.tool-card[data-tool="' + escapedName + '"]');
+        var card = cards.length ? cards[cards.length - 1] : null;
+
+        if (card) {
+            card.classList.remove('tool-card-active');
+            card.classList.add('tool-card-done');
+            var spinner = card.querySelector('.tool-card-spinner');
+            if (spinner) {
+                spinner.innerHTML = data.is_error
+                    ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+                    : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                spinner.className = data.is_error ? 'tool-card-error' : 'tool-card-check';
+            }
+        }
+
+        var resultEl = document.createElement('div');
+        resultEl.className = 'tool-result';
+
+        if (data.is_dangerous) {
+            resultEl.classList.add('tool-result-dangerous');
+            resultEl.appendChild(_buildDangerousApproval(data));
+        } else if (data.is_error) {
+            resultEl.classList.add('tool-result-error');
+            resultEl.textContent = _extractToolSummary(data.name, data.result);
+        } else {
+            var summary = _extractToolSummary(data.name, data.result);
+            resultEl.textContent = summary;
+            if (data.full_length > 200) {
+                resultEl.classList.add('tool-result-expandable');
+                resultEl.addEventListener('click', function() {
+                    resultEl.classList.toggle('tool-result-expanded');
+                });
+            }
+        }
+
+        if (card) {
+            card.after(resultEl);
+        } else {
+            container.appendChild(resultEl);
+        }
+        _scrollToBottom();
+    }
+
     // ── Quick actions & clear ─────────────────────────────────────
 
     function sendQuickAction(text) {
@@ -1319,6 +1432,7 @@ window.NexusChat = (function() {
 
     return {
         render: render, onChunk: onChunk, onTool: onTool, onToolDone: onToolDone,
+        onToolResult: onToolResult,
         onDone: onDone, onError: onError, onNotification: onNotification,
         onPlan: onPlan, onPlanStep: onPlanStep, onPlanComplete: onPlanComplete,
         onParallelPlan: onParallelPlan, onSubagentEvent: onSubagentEvent,
