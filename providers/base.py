@@ -114,11 +114,14 @@ class BaseProvider(ABC):
         for model in chain:
             if cooldowns.get(model, 0) < now and model_tiers.get(model, 2) <= max_tier and _has_capabilities(model):
                 return model
-        # Fallback: return first non-cooled model with capabilities (ignore tier)
-        for model in chain:
-            if cooldowns.get(model, 0) < now and _has_capabilities(model):
-                return model
-        return chain[0] if chain else ""
+        # Fallback: ignore tier ONLY when no tier constraint (max_tier=3)
+        # When max_tier < 3, return "" to let router escalate to next tier
+        if max_tier >= 3:
+            for model in chain:
+                if cooldowns.get(model, 0) < now and _has_capabilities(model):
+                    return model
+            return chain[0] if chain else ""
+        return ""
 
     def _set_model_cooldown(self, model: str, seconds: float) -> None:
         """Set per-model cooldown (not provider-level)."""

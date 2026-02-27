@@ -153,7 +153,8 @@ class ProviderRouter:
             required_caps.append(task_cap)
 
         # Progressive tier escalation: try smartest models first (tier 1 → 2 → 3)
-        tier_limit = min(max_tier, 1) if not prefer_light else max_tier
+        # For non-light tasks, start at tier 1 and escalate. For light tasks, use any tier.
+        tier_limit = 1 if not prefer_light else max_tier
         while tier_limit <= max_tier:
             eligible: list[tuple[int, float, str, BaseProvider, str]] = []
             for idx, name in enumerate(candidates):
@@ -167,9 +168,7 @@ class ProviderRouter:
                     logger.info(f"Skipping {name} (health {self._health_score(name):.1f})")
                     continue
 
-                # Determine if we should use light model
                 quota = provider.get_quota_percent()
-                use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
 
                 # Skip providers with critical quota — try next provider first
                 if quota >= QUOTA_CRITICAL_THRESHOLD:
@@ -181,6 +180,13 @@ class ProviderRouter:
                     logger.info(f"Skipping {name} (TPM budget insufficient for ~{estimated_tokens} tokens)")
                     continue
 
+                # During tier escalation (tier_limit < max_tier), force heavy chain
+                # to maximize intelligence. Only apply quota-based light at final tier.
+                if tier_limit < max_tier:
+                    use_light = False
+                else:
+                    use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
+
                 model = provider.get_model_for_task(
                     task_type, light=use_light, max_tier=tier_limit, required_capabilities=required_caps
                 )
@@ -191,10 +197,8 @@ class ProviderRouter:
             if eligible:
                 eligible.sort(key=lambda x: (x[0], x[1]))
                 _, _, name, provider, model = eligible[0]
-                quota = provider.get_quota_percent()
-                use_light = prefer_light or quota >= QUOTA_LIGHT_THRESHOLD
-                tier_label = f"tier{tier_limit}" if tier_limit < max_tier else ("light" if use_light else "heavy")
-                logger.debug(f"Selected {name}/{model} ({tier_label}, quota {quota:.0%}, latency {self.get_avg_latency(name):.2f}s) for {task_type.value}")
+                tier_label = f"tier{tier_limit}"
+                logger.debug(f"Selected {name}/{model} ({tier_label}, latency {self.get_avg_latency(name):.2f}s) for {task_type.value}")
                 return provider, model
 
             if tier_limit < max_tier:

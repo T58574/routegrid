@@ -168,3 +168,58 @@ def get_routing_table(config: ModelConfig) -> tuple[dict, dict]:
 def reload_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
     logger.info(f"Reloading model config from {path}")
     return load_config(path)
+
+
+def validate_config(raw_yaml: str) -> list[str]:
+    """Validate YAML string. Returns list of error messages (empty = valid)."""
+    errors: list[str] = []
+    try:
+        data = yaml.safe_load(raw_yaml)
+    except yaml.YAMLError as e:
+        return [f"YAML syntax error: {e}"]
+
+    if not isinstance(data, dict):
+        return ["Root must be a YAML mapping"]
+    if "providers" not in data:
+        errors.append("Missing required key: 'providers'")
+    if "routing" not in data:
+        errors.append("Missing required key: 'routing'")
+
+    valid_types = {"openai_compatible", "gemini", "anthropic"}
+    for name, pconf in (data.get("providers") or {}).items():
+        if not isinstance(pconf, dict):
+            errors.append(f"Provider '{name}' must be a mapping")
+            continue
+        ptype = pconf.get("type")
+        if ptype not in valid_types:
+            errors.append(f"Provider '{name}': unknown type '{ptype}' (valid: {valid_types})")
+
+    provider_names = set((data.get("providers") or {}).keys())
+    valid_tasks = {"chat", "coding", "reasoning", "vision", "stt"}
+    for task, variants in (data.get("routing") or {}).items():
+        if task not in valid_tasks:
+            errors.append(f"Routing: unknown task type '{task}'")
+        if isinstance(variants, dict):
+            for variant_name, plist in variants.items():
+                if variant_name not in ("heavy", "light"):
+                    errors.append(f"Routing '{task}': unknown variant '{variant_name}'")
+                for pname in (plist or []):
+                    if pname not in provider_names:
+                        errors.append(f"Routing '{task}/{variant_name}': unknown provider '{pname}'")
+
+    for model, meta in (data.get("model_metadata") or {}).items():
+        if not isinstance(meta, dict):
+            errors.append(f"model_metadata '{model}': must be a mapping")
+            continue
+        tier = meta.get("tier")
+        if tier is not None and tier not in (1, 2, 3):
+            errors.append(f"model_metadata '{model}': tier must be 1, 2, or 3")
+
+    return errors
+
+
+def save_config(path: str, raw_yaml: str) -> None:
+    """Write YAML string to config file."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(raw_yaml)
+    logger.info(f"Config saved to {path}")

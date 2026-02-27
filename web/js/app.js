@@ -150,7 +150,7 @@ window.NexusApp = (function() {
             case 'tools':        NexusDashboard.renderTools(content); break;
             case 'macros':       NexusMacros.render(content); break;
             case 'marketplace':  NexusMarketplace.render(content); break;
-            case 'models':       NexusDashboard.renderModels(content); break;
+            case 'models':       NexusModels.render(content); break;
             case 'prompts':      NexusPrompts.render(content); break;
             case 'architecture': NexusArchitecture.render(content); break;
             case 'mood':         NexusDashboard.renderMood(content); break;

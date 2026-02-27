@@ -1361,122 +1361,6 @@ window.NexusDashboard = (function() {
         }
     }
 
-    async function renderModels(container) {
-        container.innerHTML = '<h2 class="section-title">🔧 Модели</h2><div class="cards-grid" id="models-grid"></div>';
-        const grid = container.querySelector('#models-grid');
-
-        const providersCard = createCard('🤖 Провайдеры');
-        showLoading(providersCard.body);
-
-        const reloadBtn = document.createElement('button');
-        reloadBtn.className = 'crud-btn-submit';
-        reloadBtn.textContent = 'Перезагрузить конфиг';
-        reloadBtn.style.cssText = 'font-size:0.75rem;padding:4px 10px';
-        providersCard.header.appendChild(reloadBtn);
-        grid.appendChild(providersCard.card);
-
-        const routingCard = createCard('🗺 Маршрутизация');
-        showLoading(routingCard.body);
-        grid.appendChild(routingCard.card);
-
-        async function reloadModels() {
-            showLoading(providersCard.body);
-            showLoading(routingCard.body);
-            try {
-                const data = await NexusAPI.get('/api/models');
-                const providers = data.providers || {};
-                const routing = data.routing || {};
-
-                // Providers
-                providersCard.body.innerHTML = '';
-                const provNames = Object.keys(providers);
-                if (provNames.length) {
-                    provNames.forEach(function(name) {
-                        const p = providers[name];
-                        const item = document.createElement('div');
-                        item.style.marginBottom = '14px';
-
-                        const row = document.createElement('div');
-                        row.className = 'provider-item';
-                        row.innerHTML = '<span class="status-dot ' + (p.available ? 'active' : 'inactive') + '"></span>' +
-                            '<span>' + _escHtml(name) + '</span>';
-                        if (p.on_cooldown) {
-                            row.innerHTML += '<span class="badge" style="margin-left:6px;background:rgba(255,68,102,0.1);color:#ff6680">cooldown</span>';
-                        }
-                        item.appendChild(row);
-
-                        if (typeof p.quota === 'number') {
-                            const quotaRow = document.createElement('div');
-                            quotaRow.style.marginTop = '6px';
-                            quotaRow.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:0.8em;color:#666;margin-bottom:3px"><span>Квота</span><span>' + Math.round(p.quota) + '%</span></div>';
-                            quotaRow.appendChild(createProgressBar(p.quota, true));
-                            item.appendChild(quotaRow);
-                        }
-
-                        // Model chains
-                        const chains = p.chains || {};
-                        const chainKeys = Object.keys(chains);
-                        if (chainKeys.length) {
-                            const chainDiv = document.createElement('div');
-                            chainDiv.style.cssText = 'margin-top:6px;font-size:0.78rem;color:#555';
-                            chainKeys.forEach(function(tt) {
-                                const models = chains[tt];
-                                if (models && models.length) {
-                                    chainDiv.innerHTML += '<span class="badge" style="margin-right:4px;margin-bottom:4px">' + _escHtml(tt) + '</span>';
-                                }
-                            });
-                            item.appendChild(chainDiv);
-                        }
-
-                        providersCard.body.appendChild(item);
-                    });
-                } else {
-                    showEmpty(providersCard.body, 'Нет провайдеров');
-                }
-
-                // Routing
-                routingCard.body.innerHTML = '';
-                const routeKeys = Object.keys(routing);
-                if (routeKeys.length) {
-                    const list = document.createElement('ul');
-                    list.className = 'item-list';
-                    routeKeys.forEach(function(tt) {
-                        const li = document.createElement('li');
-                        li.style.flexWrap = 'wrap';
-                        li.innerHTML = '<span style="min-width:80px;color:#888">' + _escHtml(tt) + '</span>';
-                        const pnames = routing[tt] || [];
-                        pnames.forEach(function(pn) {
-                            li.innerHTML += '<span class="badge" style="margin-left:4px">' + _escHtml(pn) + '</span>';
-                        });
-                        list.appendChild(li);
-                    });
-                    routingCard.body.appendChild(list);
-                } else {
-                    showEmpty(routingCard.body, 'Нет маршрутов');
-                }
-            } catch(e) {
-                showError(providersCard.body, e.message);
-                showError(routingCard.body, e.message);
-            }
-        }
-
-        reloadBtn.addEventListener('click', async function() {
-            reloadBtn.disabled = true;
-            reloadBtn.textContent = '...';
-            try {
-                await NexusAPI.post('/api/models/reload');
-                reloadBtn.textContent = '✓ Перезагружено';
-                setTimeout(function() { reloadBtn.textContent = 'Перезагрузить конфиг'; reloadBtn.disabled = false; }, 2000);
-                reloadModels();
-            } catch(e) {
-                reloadBtn.textContent = '! Ошибка';
-                setTimeout(function() { reloadBtn.textContent = 'Перезагрузить конфиг'; reloadBtn.disabled = false; }, 2000);
-            }
-        });
-
-        reloadModels();
-    }
-
     // ── Mood chart ──────────────────────────────────────────────────
     async function renderMood(container) {
         container.innerHTML = '<h2 class="section-title">😊 Настроение</h2><div class="cards-grid" id="mood-grid"></div>';
@@ -2070,5 +1954,5 @@ window.NexusDashboard = (function() {
         } catch(e) { c.body.textContent = 'Ошибка загрузки пайплайнов'; }
     }
 
-    return { renderHome, renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels, renderMood, renderHabitRules, handleDashboardUpdate, renderHooks, renderPipelines };
+    return { renderHome, renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderMood, renderHabitRules, handleDashboardUpdate, renderHooks, renderPipelines };
 })();
