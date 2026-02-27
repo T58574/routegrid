@@ -1,38 +1,23 @@
 window.NexusApp = (function() {
-    let currentSection = 'chat';
-    const sections = ['chat', 'status', 'notes', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'marketplace', 'models', 'architecture'];
-
+    let currentSection = 'home';
+    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture'];
     function init() {
-        // Nav items
-        document.querySelectorAll('.nav-item').forEach(function(item) {
-            item.addEventListener('click', function(e) {
+        // Footer nav tabs
+        document.querySelectorAll('.footer-tab').forEach(function(tab) {
+            tab.addEventListener('click', function(e) {
                 e.preventDefault();
                 navigate(this.dataset.section);
-                closeSidebar();
             });
         });
 
-        // Mode buttons
-        document.querySelectorAll('.mode-btn').forEach(function(btn) {
-            btn.addEventListener('click', function() {
-                document.querySelectorAll('.mode-btn').forEach(function(b) { b.classList.remove('active'); });
-                this.classList.add('active');
-                NexusAPI.post('/api/mode', { mode: this.dataset.mode }).catch(console.error);
-            });
+        // Logo click → home
+        document.getElementById('logo-home').addEventListener('click', function() {
+            navigate('home');
         });
+        document.getElementById('logo-home').style.cursor = 'pointer';
 
-        // Toolbar tool chips — send message to chat
-        document.querySelectorAll('.tool-chip').forEach(function(chip) {
-            chip.addEventListener('click', function() {
-                var action = this.dataset.action;
-                if (action && currentSection === 'chat') {
-                    NexusChat.sendQuickAction(action);
-                } else if (action) {
-                    navigate('chat');
-                    setTimeout(function() { NexusChat.sendQuickAction(action); }, 100);
-                }
-            });
-        });
+        // More panel
+        _initMorePanel();
 
         // Transcription tool
         _initTranscriber();
@@ -40,16 +25,20 @@ window.NexusApp = (function() {
         // Volume/Media controls
         _initMediaControls();
 
+        // Timeline button
+        document.getElementById('timeline-btn').addEventListener('click', function() {
+            NexusTimeline.toggle();
+        });
+
         // Clear context button
         document.getElementById('clear-context-btn').addEventListener('click', function() {
             NexusAPI.post('/api/clear').then(function() {
                 NexusChat.clearChat();
-            }).catch(console.error);
+            }).catch(function(err) {
+                console.error(err);
+                _showToast('Не удалось очистить контекст');
+            });
         });
-
-        // Mobile menu
-        document.getElementById('menu-toggle').addEventListener('click', toggleSidebar);
-        document.getElementById('sidebar-overlay').addEventListener('click', closeSidebar);
 
         // Connection indicator
         var dot = document.getElementById('connection-dot');
@@ -62,7 +51,8 @@ window.NexusApp = (function() {
         NexusAPI.connectChat({
             onChunk: function(chunk) { NexusChat.onChunk(chunk); },
             onTool: function(tool) { NexusChat.onTool(tool); },
-            onDone: function() { NexusChat.onDone(); },
+            onDone: function(data) { NexusChat.onDone(data); },
+            onSessionNamed: function(data) { NexusChat.onSessionNamed(data); },
             onError: function(err) { NexusChat.onError(err); },
             onPlan: function(data) { NexusChat.onPlan(data); },
             onPlanStep: function(data) { NexusChat.onPlanStep(data); },
@@ -70,6 +60,8 @@ window.NexusApp = (function() {
             onParallelPlan: function(data) { NexusChat.onParallelPlan(data); },
             onParallelPlanComplete: function(data) { NexusChat.onParallelPlanComplete(data); },
             onSubagentEvent: function(data) { NexusChat.onSubagentEvent(data); },
+            onToolDone: function(data) { NexusChat.onToolDone(data); },
+        onBudgetAlert: function(data) { NexusBudget.onBudgetAlert(data); },
         });
 
         // Notification toasts
@@ -78,24 +70,32 @@ window.NexusApp = (function() {
             if (currentSection === 'chat') NexusChat.onNotification(text);
         });
 
-        // Restore active mode from server
-        NexusAPI.get('/api/mode').then(function(data) {
-            if (data && data.mode) {
-                document.querySelectorAll('.mode-btn').forEach(function(b) { b.classList.remove('active'); });
-                var activeBtn = document.querySelector('.mode-btn[data-mode="' + data.mode + '"]');
-                if (activeBtn) activeBtn.classList.add('active');
-            }
-        }).catch(console.error);
+        // Budget widget
+        NexusBudget.init();
 
         // Hash routing
         window.addEventListener('hashchange', function() {
-            var hash = location.hash.slice(1) || 'chat';
+            var hash = location.hash.slice(1) || 'home';
             if (sections.includes(hash) && hash !== currentSection) navigate(hash);
         });
 
+        // Header time
+        _updateHeaderTime();
+        setInterval(_updateHeaderTime, 60000);
+
+        // Header weather
+        setTimeout(_updateHeaderWeather, 3000);
+        setInterval(_updateHeaderWeather, 30 * 60 * 1000);
+
+        // Header mode badge
+        _updateHeaderMode();
+
         // Initial navigation
-        var hash = location.hash.slice(1) || 'chat';
-        navigate(sections.includes(hash) ? hash : 'chat');
+        var hash = location.hash.slice(1) || 'home';
+        navigate(sections.includes(hash) ? hash : 'home');
+
+        // Daily briefing (async, non-blocking)
+        _fetchBriefing();
     }
 
     function navigate(section) {
@@ -103,38 +103,130 @@ window.NexusApp = (function() {
         currentSection = section;
         location.hash = '#' + section;
 
-        // Update nav
-        document.querySelectorAll('.nav-item').forEach(function(item) {
-            item.classList.toggle('active', item.dataset.section === section);
+        // Update footer tabs
+        document.querySelectorAll('.footer-tab').forEach(function(tab) {
+            tab.classList.toggle('active', tab.dataset.section === section);
         });
+
+        // Close more panel
+        _closeMorePanel();
 
         // Render section
         var content = document.getElementById('content');
         content.innerHTML = '';
 
         switch (section) {
-            case 'chat': NexusChat.render(content); break;
-            case 'status': NexusDashboard.renderStatus(content); break;
-            case 'notes': NexusDashboard.renderNotes(content); break;
-            case 'feeds': NexusDashboard.renderFeeds(content); break;
-            case 'symbiont': NexusDashboard.renderSymbiont(content); break;
-            case 'memory': NexusDashboard.renderMemory(content); break;
-            case 'apps': NexusDashboard.renderApps(content); break;
-            case 'tools': NexusDashboard.renderTools(content); break;
-            case 'marketplace': NexusMarketplace.render(content); break;
-            case 'models': NexusDashboard.renderModels(content); break;
+            case 'home':         NexusDashboard.renderHome(content); break;
+            case 'chat':         NexusChat.render(content); break;
+            case 'sessions':     NexusSessions.render(content); break;
+            case 'graph':        NexusGraph.render(content); break;
+            case 'status':       NexusDashboard.renderStatus(content); break;
+            case 'notes':        NexusDashboard.renderNotes(content); break;
+            case 'reminders':    NexusReminders.render(content); break;
+            case 'feeds':        NexusDashboard.renderFeeds(content); break;
+            case 'symbiont':     NexusDashboard.renderSymbiont(content); break;
+            case 'memory':       NexusDashboard.renderMemory(content); break;
+            case 'apps':         NexusDashboard.renderApps(content); break;
+            case 'tools':        NexusDashboard.renderTools(content); break;
+            case 'macros':       NexusMacros.render(content); break;
+            case 'marketplace':  NexusMarketplace.render(content); break;
+            case 'models':       NexusDashboard.renderModels(content); break;
+            case 'prompts':      NexusPrompts.render(content); break;
             case 'architecture': NexusArchitecture.render(content); break;
         }
     }
 
-    function toggleSidebar() {
-        document.getElementById('sidebar').classList.toggle('open');
-        document.getElementById('sidebar-overlay').classList.toggle('visible');
+    // ── Header info ───────────────────────────────────────────────
+    function _updateHeaderTime() {
+        var el = document.getElementById('header-time');
+        if (el) el.textContent = new Date().toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
     }
 
-    function closeSidebar() {
-        document.getElementById('sidebar').classList.remove('open');
-        document.getElementById('sidebar-overlay').classList.remove('visible');
+    function _updateHeaderWeather() {
+        NexusAPI.get('/api/weather').then(function(data) {
+            var el = document.getElementById('header-weather');
+            if (!el) return;
+            var emoji = window.NexusWeather ? NexusWeather.emoji(data.weather_code) : '🌡️';
+            el.innerHTML = '<span class="weather-emoji">' + emoji + '</span><span class="weather-temp">' + data.temp_c + '°</span>';
+        }).catch(function() { /* expected: weather API unavailable or no key configured */ });
+    }
+
+    function _updateHeaderMode() {
+        NexusAPI.get('/api/mode').then(function(data) {
+            if (data && data.mode) {
+                var badge = document.getElementById('header-mode');
+                if (badge) badge.textContent = data.mode.charAt(0).toUpperCase() + data.mode.slice(1);
+            }
+        }).catch(function() { /* expected: mode endpoint unavailable on startup */ });
+    }
+
+    // ── More panel ────────────────────────────────────────────────
+    function _initMorePanel() {
+        var toggle = document.getElementById('more-panel-toggle');
+        var overlay = document.getElementById('more-panel-overlay');
+
+        toggle.addEventListener('click', function(e) {
+            e.preventDefault();
+            if (overlay.classList.contains('hidden')) {
+                overlay.classList.remove('hidden');
+                requestAnimationFrame(function() {
+                    overlay.classList.add('visible');
+                });
+                toggle.classList.add('panel-open');
+            } else {
+                _closeMorePanel();
+            }
+        });
+
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay) _closeMorePanel();
+        });
+
+        // Mode buttons
+        document.querySelectorAll('.mode-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.mode-btn').forEach(function(b) { b.classList.remove('active'); });
+                this.classList.add('active');
+                var mode = this.dataset.mode;
+                NexusAPI.post('/api/mode', { mode: mode }).catch(function(err) {
+                    console.error(err);
+                    _showToast('Не удалось сменить режим');
+                });
+                var badge = document.getElementById('header-mode');
+                if (badge) badge.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+            });
+        });
+
+        // Restore active mode
+        NexusAPI.get('/api/mode').then(function(data) {
+            if (data && data.mode) {
+                document.querySelectorAll('.mode-btn').forEach(function(b) { b.classList.remove('active'); });
+                var activeBtn = document.querySelector('.mode-btn[data-mode="' + data.mode + '"]');
+                if (activeBtn) activeBtn.classList.add('active');
+                var badge = document.getElementById('header-mode');
+                if (badge) badge.textContent = data.mode.charAt(0).toUpperCase() + data.mode.slice(1);
+            }
+        }).catch(console.error);
+
+        // Navigation items
+        document.querySelectorAll('.more-item').forEach(function(link) {
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                var section = this.dataset.section;
+                _closeMorePanel();
+                navigate(section);
+            });
+        });
+    }
+
+    function _closeMorePanel() {
+        var overlay = document.getElementById('more-panel-overlay');
+        var toggle = document.getElementById('more-panel-toggle');
+        if (overlay) {
+            overlay.classList.remove('visible');
+            if (toggle) toggle.classList.remove('panel-open');
+            setTimeout(function() { overlay.classList.add('hidden'); }, 300);
+        }
     }
 
     // ── Transcription tool ─────────────────────────────────────────
@@ -158,7 +250,6 @@ window.NexusApp = (function() {
         var providerRow = document.getElementById('stt-provider-row');
         var providerBtns = document.getElementById('stt-provider-buttons');
 
-        // Load STT providers
         function _loadProviders() {
             NexusAPI.get('/api/stt/provider').then(function(data) {
                 providerBtns.innerHTML = '';
@@ -269,15 +360,16 @@ window.NexusApp = (function() {
                 _tRecorder.start();
                 _tRecording = true;
 
-                // UI: recording
                 statusEl.className = 'transcribe-status is-recording';
-                statusEl.querySelector('.text-muted').textContent = 'Идёт запись...';
+                var _el1 = statusEl.querySelector('.text-muted');
+                if (_el1) _el1.textContent = 'Идёт запись...';
                 recordBtn.classList.add('is-recording');
                 recordLabel.textContent = 'Остановить запись';
                 openBtn.classList.add('recording');
             }).catch(function(err) {
                 console.error('Mic access denied:', err);
-                statusEl.querySelector('.text-muted').textContent = 'Нет доступа к микрофону';
+                var _el2 = statusEl.querySelector('.text-muted');
+                if (_el2) _el2.textContent = 'Нет доступа к микрофону';
             });
         }
 
@@ -295,9 +387,9 @@ window.NexusApp = (function() {
         }
 
         function _tTranscribe(blob) {
-            // UI: transcribing
             statusEl.className = 'transcribe-status is-transcribing';
-            statusEl.querySelector('.text-muted').textContent = 'Распознаю речь...';
+            var _el3 = statusEl.querySelector('.text-muted');
+            if (_el3) _el3.textContent = 'Распознаю речь...';
             recordBtn.disabled = true;
             recordLabel.textContent = 'Распознаю...';
 
@@ -316,7 +408,8 @@ window.NexusApp = (function() {
                         recordLabel.textContent = 'Записать ещё';
                     } else {
                         statusEl.className = 'transcribe-status';
-                        statusEl.querySelector('.text-muted').textContent = 'Не удалось распознать речь';
+                        var _el4 = statusEl.querySelector('.text-muted');
+                        if (_el4) _el4.textContent = 'Не удалось распознать речь';
                         recordBtn.disabled = false;
                         recordBtn.className = 'transcribe-record-btn';
                         recordLabel.textContent = 'Попробовать снова';
@@ -325,7 +418,8 @@ window.NexusApp = (function() {
                 .catch(function(err) {
                     console.error('Transcription error:', err);
                     statusEl.className = 'transcribe-status';
-                    statusEl.querySelector('.text-muted').textContent = 'Ошибка распознавания';
+                    var _el5 = statusEl.querySelector('.text-muted');
+                    if (_el5) _el5.textContent = 'Ошибка распознавания';
                     recordBtn.disabled = false;
                     recordBtn.className = 'transcribe-record-btn';
                     recordLabel.textContent = 'Попробовать снова';
@@ -341,14 +435,12 @@ window.NexusApp = (function() {
         var _muted = false;
         var _debounce = null;
 
-        // Load initial volume
         NexusAPI.get('/api/volume').then(function(data) {
             slider.value = data.level;
             _muted = data.muted;
             _updateMuteIcon();
-        }).catch(function() {});
+        }).catch(function() { /* expected: volume API unavailable, slider stays at default */ });
 
-        // Volume slider
         slider.addEventListener('input', function() {
             if (_debounce) clearTimeout(_debounce);
             _debounce = setTimeout(function() {
@@ -356,19 +448,24 @@ window.NexusApp = (function() {
             }, 150);
         });
 
-        // Mute toggle
         muteBtn.addEventListener('click', function() {
             _muted = !_muted;
             NexusAPI.post('/api/volume', { muted: _muted }).then(function() {
                 _updateMuteIcon();
-            }).catch(console.error);
+            }).catch(function(err) {
+                console.error(err);
+                _muted = !_muted; // revert optimistic update
+                _showToast('Не удалось изменить звук');
+            });
         });
 
-        // Media buttons
         mediaBtns.forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var action = this.dataset.media;
-                NexusAPI.post('/api/media', { action: action }).catch(console.error);
+                NexusAPI.post('/api/media', { action: action }).catch(function(err) {
+                    console.error(err);
+                    _showToast('Не удалось выполнить медиа-действие');
+                });
             });
         });
 
@@ -406,7 +503,98 @@ window.NexusApp = (function() {
         setTimeout(function() { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 300);
     }
 
+    // ── Daily briefing ──────────────────────────────────────────
+    function _fetchBriefing() {
+        NexusAPI.get('/api/briefing').then(function(data) {
+            if (data && data.show && data.text) {
+                _showBriefingModal(data.text);
+            }
+        }).catch(function(err) {
+            console.error('Briefing fetch failed:', err);
+        });
+    }
+
+    function _showBriefingModal(text) {
+        var hour = new Date().getHours();
+        var icon = (hour >= 6 && hour < 18) ? '\u2600\uFE0F' : '\uD83C\uDF19';
+        var greeting = (hour >= 6 && hour < 12) ? 'Доброе утро' : (hour >= 12 && hour < 18) ? 'Добрый день' : 'Добрый вечер';
+
+        var overlay = document.createElement('div');
+        overlay.className = 'briefing-overlay';
+        overlay.innerHTML =
+            '<div class="briefing-card">' +
+                '<div class="briefing-header">' +
+                    '<span class="briefing-icon">' + icon + '</span>' +
+                    '<span class="briefing-greeting">' + greeting + '</span>' +
+                    '<button class="briefing-close">&times;</button>' +
+                '</div>' +
+                '<div class="briefing-body"></div>' +
+                '<div class="briefing-actions">' +
+                    '<button class="briefing-btn briefing-btn-discuss">Обсудить с Нексусом</button>' +
+                    '<button class="briefing-btn briefing-btn-close">Закрыть</button>' +
+                '</div>' +
+            '</div>';
+
+        // Render markdown safely
+        var bodyEl = overlay.querySelector('.briefing-body');
+        if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
+            bodyEl.innerHTML = DOMPurify.sanitize(marked.parse(text));
+        } else {
+            bodyEl.textContent = text;
+        }
+
+        document.body.appendChild(overlay);
+
+        // Animate in
+        requestAnimationFrame(function() { overlay.classList.add('visible'); });
+
+        function dismiss() {
+            overlay.classList.remove('visible');
+            overlay.classList.add('hiding');
+            NexusAPI.post('/api/briefing/dismiss').catch(function() { /* expected: fire-and-forget dismiss */ });
+            setTimeout(function() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 300);
+        }
+
+        overlay.querySelector('.briefing-close').addEventListener('click', dismiss);
+        overlay.querySelector('.briefing-btn-close').addEventListener('click', dismiss);
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay) dismiss();
+        });
+
+        overlay.querySelector('.briefing-btn-discuss').addEventListener('click', function() {
+            var context = text;
+            overlay.classList.remove('visible');
+            overlay.classList.add('hiding');
+            NexusAPI.post('/api/briefing/dismiss').catch(function() { /* expected: fire-and-forget dismiss */ });
+            setTimeout(function() {
+                if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                if (currentSection !== 'chat') navigate('chat');
+                setTimeout(function() {
+                    NexusChat.sendQuickAction('Вот мой утренний брифинг, давай обсудим:\n\n' + context);
+                }, 150);
+            }, 300);
+        });
+
+        // Escape key
+        function onKey(e) {
+            if (e.key === 'Escape') {
+                dismiss();
+                document.removeEventListener('keydown', onKey);
+            }
+        }
+        document.addEventListener('keydown', onKey);
+    }
+
+    // ── Global Escape handler for overlays ───────────────────────
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        // Timeline overlay
+        if (window.NexusTimeline) NexusTimeline.close();
+        // More panel
+        _closeMorePanel();
+    });
+
     document.addEventListener('DOMContentLoaded', init);
 
-    return { navigate, currentSection: function() { return currentSection; } };
+    return { navigate: navigate, currentSection: function() { return currentSection; }, showToast: _showToast };
 })();

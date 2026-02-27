@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 
 from memory.db import get_connection
 
@@ -80,6 +81,56 @@ async def toggle_note(note_id: int) -> str:
 
         status_text = "done" if new_status else "not done"
         return f"Note #{note_id} ({title}) marked as {status_text}"
+    finally:
+        await db.close()
+
+
+async def update_note(note_id: int, title: str = "", content: str = "") -> str:
+    """Update a note's title and/or content."""
+    db = await get_connection()
+    try:
+        cursor = await db.execute("SELECT id FROM notes WHERE id = ?", (note_id,))
+        if not await cursor.fetchone():
+            return f"Note #{note_id} not found"
+
+        updates = []
+        params = []
+        if title:
+            updates.append("title = ?")
+            params.append(title)
+        updates.append("content = ?")
+        params.append(content)
+        updates.append("updated_at = ?")
+        params.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        params.append(note_id)
+
+        await db.execute(
+            f"UPDATE notes SET {', '.join(updates)} WHERE id = ?",
+            params,
+        )
+        await db.commit()
+        return f"Note #{note_id} updated"
+    finally:
+        await db.close()
+
+
+async def archive_note(note_id: int) -> str:
+    """Archive a note (set is_done=1)."""
+    db = await get_connection()
+    try:
+        cursor = await db.execute("SELECT title, is_done FROM notes WHERE id = ?", (note_id,))
+        row = await cursor.fetchone()
+        if not row:
+            return f"Note #{note_id} not found"
+
+        new_status = 0 if row[1] else 1
+        await db.execute(
+            "UPDATE notes SET is_done = ?, updated_at = datetime('now', 'localtime') WHERE id = ?",
+            (new_status, note_id),
+        )
+        await db.commit()
+        action = "archived" if new_status else "unarchived"
+        return f"Note #{note_id} ({row[0]}) {action}"
     finally:
         await db.close()
 

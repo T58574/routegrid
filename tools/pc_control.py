@@ -12,6 +12,9 @@ logger = logging.getLogger(__name__)
 async def type_text(text: str) -> str:
     """Type text using pyautogui."""
     import pyautogui
+    # Brief delay to let focus settle away from the NEXUS web UI chat input.
+    # Without this, pyautogui types into #chat-input if triggered from the browser.
+    await asyncio.sleep(0.5)
     await asyncio.to_thread(pyautogui.write, text, interval=0.02)
     return f"Typed {len(text)} characters"
 
@@ -19,6 +22,8 @@ async def type_text(text: str) -> str:
 async def press_key(key: str) -> str:
     """Press a keyboard key or hotkey (e.g. 'enter', 'ctrl+c')."""
     import pyautogui
+    # Brief delay to let focus settle away from the NEXUS web UI (same reason as type_text).
+    await asyncio.sleep(0.3)
     if "+" in key:
         keys = key.split("+")
         await asyncio.to_thread(pyautogui.hotkey, *keys)
@@ -69,10 +74,10 @@ async def get_clipboard() -> str:
 async def set_clipboard(text: str) -> str:
     """Set clipboard text content."""
     try:
-        escaped = text.replace("'", "''")
         result = await asyncio.to_thread(
             subprocess.run,
-            ["powershell", "-command", f"Set-Clipboard -Value '{escaped}'"],
+            ["powershell", "-command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"],
+            input=text,
             capture_output=True,
             text=True,
             timeout=5,

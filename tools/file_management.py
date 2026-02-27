@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 # Safe directories — only allow operations within these
 _SAFE_DIRS = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
 _USER_HOME = Path.home()
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _validate_path(path_str: str) -> Path:
@@ -236,6 +237,160 @@ async def read_file(path: str, offset: int = 0, limit: int = 200) -> str:
     return await asyncio.to_thread(_work)
 
 
+def _validate_edit_path(path_str: str) -> Path:
+    """Validate path for edit_file: allows project dir + safe dirs. Blocks sensitive files."""
+    p = Path(path_str).expanduser()
+    if not p.is_absolute():
+        # Relative paths treated as relative to project root
+        p = _PROJECT_ROOT / p
+    try:
+        p = p.resolve()
+    except (OSError, ValueError) as e:
+        raise ValueError(f"Cannot resolve path '{path_str}': {e}")
+
+    # Allow project root
+    try:
+        p.relative_to(_PROJECT_ROOT)
+        if _is_sensitive_path(p):
+            raise ValueError(f"Cannot edit sensitive file: {p.name}")
+        return p
+    except ValueError as e:
+        if "sensitive" in str(e).lower():
+            raise
+
+    # Allow safe dirs
+    for safe_dir in _SAFE_DIRS:
+        try:
+            safe_path = (_USER_HOME / safe_dir).resolve()
+            p.relative_to(safe_path)
+            if _is_sensitive_path(p):
+                raise ValueError(f"Cannot edit sensitive file: {p.name}")
+            return p
+        except ValueError as e:
+            if "sensitive" in str(e).lower():
+                raise
+            continue
+
+    allowed = f"project root ({_PROJECT_ROOT}), " + ", ".join(_SAFE_DIRS)
+    raise ValueError(f"Path '{path_str}' outside allowed directories ({allowed})")
+
+
+async def edit_file(path: str, old_text: str, new_text: str) -> str:
+    """Find-and-replace in a file. If old_text is empty and file doesn't exist, create it."""
+
+    def _work() -> str:
+        target = _validate_edit_path(path)
+
+        # Create mode: empty old_text + file doesn't exist
+        if not old_text and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(new_text, encoding="utf-8")
+            return f"File created: {target} ({len(new_text)} chars)"
+
+        if not target.exists():
+            return f"File not found: {target}"
+        if not target.is_file():
+            return f"Not a file: {target}"
+
+        content = target.read_text(encoding="utf-8")
+
+        if not old_text:
+            return "Error: old_text is empty but file already exists. Provide text to replace."
+
+        count = content.count(old_text)
+        if count == 0:
+            # Show a snippet to help debug
+            snippet = content[:300].replace('\n', '\\n')
+            return f"Error: old_text not found in {target.name}. File starts with: {snippet}"
+        if count > 1:
+            return f"Error: old_text found {count} times in {target.name}. Must match exactly once — provide more context."
+
+        new_content = content.replace(old_text, new_text, 1)
+        target.write_text(new_content, encoding="utf-8")
+
+        lines_before = content.count('\n')
+        lines_after = new_content.count('\n')
+        diff = lines_after - lines_before
+        diff_str = f" ({'+' if diff > 0 else ''}{diff} lines)" if diff != 0 else ""
+        return f"Edited {target.name}: replaced {len(old_text)} chars → {len(new_text)} chars{diff_str}"
+
+    return await asyncio.to_thread(_work)
+
+
+_TREE_EXCLUDE = {
+    "__pycache__", ".git", "node_modules", ".venv", "venv",
+    ".env", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    "dist", "build", "*.egg-info",
+}
+
+
+async def list_project(path: str = "", depth: int = 2) -> str:
+    """List project directory tree."""
+
+    def _work() -> str:
+        root = _PROJECT_ROOT / path if path else _PROJECT_ROOT
+        try:
+            root = root.resolve()
+        except (OSError, ValueError) as e:
+            return f"Cannot resolve path: {e}"
+
+        # Ensure within project
+        try:
+            root.relative_to(_PROJECT_ROOT)
+        except ValueError:
+            return f"Path outside project root: {root}"
+
+        if not root.exists():
+            return f"Path not found: {root}"
+        if not root.is_dir():
+            return f"Not a directory: {root}"
+
+        depth_clamped = max(1, min(4, depth))
+        lines = [f"Project: {_PROJECT_ROOT.name}/{'  (' + path + ')' if path else ''}"]
+        _tree_walk(root, "", depth_clamped, 0, lines)
+        return "\n".join(lines)
+
+    return await asyncio.to_thread(_work)
+
+
+def _tree_walk(directory: Path, prefix: str, max_depth: int, current_depth: int, lines: list[str]):
+    """Recursive tree builder with exclusions."""
+    if current_depth >= max_depth:
+        return
+
+    try:
+        entries = sorted(directory.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
+    except PermissionError:
+        lines.append(f"{prefix}[permission denied]")
+        return
+
+    # Filter excluded
+    filtered = []
+    for entry in entries:
+        name = entry.name
+        if name in _TREE_EXCLUDE:
+            continue
+        if name.startswith('.') and name != '.env.example':
+            continue
+        filtered.append(entry)
+
+    for i, entry in enumerate(filtered):
+        is_last = (i == len(filtered) - 1)
+        connector = "└── " if is_last else "├── "
+        if entry.is_dir():
+            try:
+                child_count = sum(1 for c in entry.iterdir()
+                                  if c.name not in _TREE_EXCLUDE and not c.name.startswith('.'))
+            except PermissionError:
+                child_count = "?"
+            lines.append(f"{prefix}{connector}{entry.name}/ ({child_count})")
+            extension = "    " if is_last else "│   "
+            _tree_walk(entry, prefix + extension, max_depth, current_depth + 1, lines)
+        else:
+            size = _format_size(entry.stat().st_size)
+            lines.append(f"{prefix}{connector}{entry.name} ({size})")
+
+
 def get_tool_definitions() -> list[dict]:
     """Return tool definitions for registration."""
     return [
@@ -386,5 +541,54 @@ def get_tool_definitions() -> list[dict]:
                 "required": ["path"],
             },
             "func": read_file,
+        },
+        {
+            "name": "edit_file",
+            "description": (
+                "Edit a file using find-and-replace. old_text must match exactly once in the file. "
+                "Works in project directory and safe user directories. Blocks sensitive files. "
+                "To create a new file: set old_text to empty string and path to a non-existing file."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "File path (absolute, or relative to project root)",
+                    },
+                    "old_text": {
+                        "type": "string",
+                        "description": "Exact text to find (must match once). Empty string = create new file",
+                    },
+                    "new_text": {
+                        "type": "string",
+                        "description": "Replacement text",
+                    },
+                },
+                "required": ["path", "old_text", "new_text"],
+            },
+            "func": edit_file,
+        },
+        {
+            "name": "list_project",
+            "description": (
+                "Show the project directory tree. Use path to focus on a subdirectory. "
+                "Excludes __pycache__, .git, node_modules, .venv, hidden files."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Subdirectory to list (relative to project root, empty = root)",
+                    },
+                    "depth": {
+                        "type": "integer",
+                        "description": "Tree depth 1-4 (default 2)",
+                    },
+                },
+                "required": [],
+            },
+            "func": list_project,
         },
     ]

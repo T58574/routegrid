@@ -1,0 +1,177 @@
+/* ── Copilot container ────────────────────────────────────────── */
+.copilot-container {
+    position: relative;
+}
+
+/* ── Ghost overlay ────────────────────────────────────────────── */
+.copilot-ghost-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 1;
+    display: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+    box-sizing: border-box;
+}
+
+.copilot-ghost-overlay.active {
+    display: block;
+}
+
+.copilot-ghost-hidden {
+    visibility: hidden;
+}
+
+.copilot-ghost-text {
+    color: rgba(0, 229, 200, 0.5);
+    font-style: italic;
+}
+
+/* ── Blinking cursor ──────────────────────────────────────────── */
+.copilot-ghost-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    background: var(--accent);
+    vertical-align: text-bottom;
+    border-radius: 1px;
+    animation: copilot-blink 1s step-end infinite;
+}
+
+@keyframes copilot-blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0; }
+}
+
+/* ── Floating copilot button ──────────────────────────────────── */
+.copilot-btn {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: rgba(12, 12, 22, 0.85);
+    border: 1px solid rgba(0, 229, 200, 0.2);
+    border-radius: 20px;
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-family: inherit;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base);
+    z-index: 2;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+}
+
+.copilot-btn.visible {
+    opacity: 1;
+    pointer-events: all;
+}
+
+.copilot-btn:hover {
+    border-color: rgba(0, 229, 200, 0.4);
+    box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* ── Copilot popup ────────────────────────────────────────────── */
+.copilot-popup {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    right: 0;
+    background: rgba(12, 12, 22, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    padding: 4px;
+    z-index: 10;
+    min-width: 180px;
+    backdrop-filter: blur(var(--blur));
+    animation: modalSlideUp 0.15s ease;
+}
+
+.copilot-popup-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    font-family: inherit;
+    text-align: left;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.copilot-popup-item:hover {
+    background: var(--bg-glass-hover);
+    color: var(--text-primary);
+}
+
+.copilot-popup-icon {
+    flex-shrink: 0;
+    width: 18px;
+    text-align: center;
+}
+
+/* ── Custom instruction row ───────────────────────────────────── */
+.copilot-popup-custom {
+    padding: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    margin-top: 2px;
+}
+
+.copilot-popup-input {
+    width: 100%;
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color var(--transition-base), box-shadow var(--transition-base);
+    box-sizing: border-box;
+}
+
+.copilot-popup-input:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.copilot-popup-input::placeholder { color: var(--text-muted); }
+
+/* ── Accept/dismiss hint ──────────────────────────────────────── */
+.copilot-hint {
+    position: absolute;
+    bottom: -24px;
+    right: 0;
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    align-items: center;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.copilot-hint-key {
+    display: inline-block;
+    padding: 1px 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-xs);
+    font-size: 0.7rem;
+    font-family: inherit;
+    color: var(--text-secondary);
+}

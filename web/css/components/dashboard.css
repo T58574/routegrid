@@ -1,0 +1,264 @@
+/* ── Dashboard / Cards ───────────────────────────────────────── */
+.section-title {
+    font-size: 1.2rem;
+    font-weight: 600;
+    margin-bottom: 20px;
+    padding: 20px 20px 0;
+    letter-spacing: 0.5px;
+}
+
+.cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+    padding: 0 20px 20px;
+}
+
+.card {
+    background: var(--bg-card);
+    border-radius: var(--radius-md);
+    padding: 20px;
+    border: 1px solid var(--border);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+    backdrop-filter: blur(var(--blur));
+    box-shadow: var(--shadow-card);
+    position: relative;
+    overflow: hidden;
+}
+
+.card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(0, 229, 200, 0.1), transparent);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+}
+
+.card:hover {
+    border-color: var(--border-hover);
+    box-shadow: var(--shadow-card), var(--shadow-glow-accent);
+    background: var(--bg-card-hover);
+}
+
+.card:hover::before { opacity: 1; }
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.card-header h3 {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--accent);
+    text-shadow: 0 0 12px rgba(0, 229, 200, 0.3);
+}
+
+.card-body {
+    color: #bbb;
+    font-size: 0.9rem;
+}
+
+/* ── Progress bars ───────────────────────────────────────────── */
+.progress-bar {
+    height: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 3px;
+    overflow: hidden;
+    margin: 4px 0;
+}
+
+.progress-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.5s ease;
+}
+
+.progress-fill.green {
+    background: linear-gradient(90deg, #00c4ab, var(--accent));
+    box-shadow: 0 0 10px rgba(0, 229, 200, 0.35);
+}
+.progress-fill.yellow {
+    background: linear-gradient(90deg, #d08020, var(--yellow));
+    box-shadow: 0 0 10px rgba(240, 160, 48, 0.35);
+}
+.progress-fill.red {
+    background: linear-gradient(90deg, #dd2244, var(--red));
+    box-shadow: 0 0 10px rgba(255, 68, 102, 0.35);
+}
+.progress-fill.cyan {
+    background: linear-gradient(90deg, #00c4ab, var(--accent));
+    box-shadow: 0 0 10px rgba(0, 229, 200, 0.35);
+}
+
+/* ── Lists and items ─────────────────────────────────────────── */
+.item-list { list-style: none; }
+
+.item-list li {
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.item-list li:last-child { border-bottom: none; }
+
+.item-done {
+    opacity: 0.4;
+    text-decoration: line-through;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.72em;
+    background: rgba(0, 229, 200, 0.08);
+    border: 1px solid var(--border-accent);
+    color: var(--accent);
+    font-weight: 500;
+    letter-spacing: 0.3px;
+}
+
+/* ── Toggle switch ───────────────────────────────────────────── */
+.toggle {
+    position: relative;
+    width: 42px;
+    height: 22px;
+    cursor: pointer;
+}
+
+.toggle input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    transition: all var(--transition-slow);
+}
+
+.toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    left: 3px;
+    bottom: 2px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    transition: all var(--transition-slow);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.toggle input:checked + .toggle-slider {
+    background: rgba(0, 229, 200, 0.15);
+    border-color: var(--border-accent);
+}
+
+.toggle input:checked + .toggle-slider::before {
+    transform: translateX(20px);
+    background: var(--accent);
+    box-shadow: 0 0 8px rgba(0, 229, 200, 0.5), 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* ── Provider status ─────────────────────────────────────────── */
+.provider-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+}
+
+.status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+}
+
+.status-dot.active {
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(0, 229, 200, 0.5);
+}
+.status-dot.inactive {
+    background: var(--red);
+    box-shadow: 0 0 6px rgba(255, 68, 102, 0.4);
+}
+
+/* ── Mood buttons ────────────────────────────────────────────── */
+.mood-buttons {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.mood-btn {
+    font-size: 1.4rem;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+}
+
+.mood-btn:hover {
+    border-color: rgba(124, 93, 250, 0.35);
+    background: rgba(124, 93, 250, 0.08);
+    transform: scale(1.1);
+    box-shadow: 0 0 16px var(--purple-glow);
+}
+
+.mood-entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+}
+
+/* ── Card helpers ────────────────────────────────────────────── */
+.card-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.card-desc {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+    margin: 4px 0 0;
+}
+
+/* ── Feed check button ──────────────────────────────────────── */
+.feed-check-btn {
+    background: rgba(0, 229, 200, 0.07);
+    border: 1px solid var(--border-accent);
+    color: var(--accent);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all var(--transition-base);
+}
+
+.feed-check-btn:hover {
+    background: rgba(0, 229, 200, 0.14);
+    box-shadow: 0 0 8px var(--accent-glow);
+}

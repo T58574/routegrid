@@ -1,76 +1,190 @@
 window.NexusChat = (function() {
-    const TOOL_STATUS = {
-        "web_search": "🔍 Ищу в интернете...",
-        "fetch_webpage": "🌐 Читаю страницу...",
-        "execute_python": "🐍 Выполняю код...",
-        "execute_shell": "💻 Выполняю команду...",
-        "take_screenshot": "📸 Делаю скриншот...",
-        "get_weather": "🌤 Проверяю погоду...",
-        "get_exchange_rate": "💱 Проверяю курс...",
-        "get_news": "📰 Ищу новости...",
-        "open_application": "🚀 Запускаю приложение...",
-        "close_application": "❌ Закрываю приложение...",
-        "get_system_info": "📊 Проверяю систему...",
-        "list_running_apps": "📋 Список процессов...",
-        "git_command": "📦 Git...",
-        "create_file": "📄 Создаю файл...",
-        "create_folder": "📁 Создаю папку...",
-        "delete_file": "🗑 Удаляю файл...",
-        "delete_folder": "🗑 Удаляю папку...",
-        "rename": "✏ Переименовываю...",
-        "copy_file": "📋 Копирую файл...",
-        "list_directory": "📂 Список файлов...",
-        "list_windows": "🖥 Список окон...",
-        "focus_window": "🖥 Активирую окно...",
-        "minimize_window": "⬇ Сворачиваю окно...",
-        "maximize_window": "⬆ Разворачиваю окно...",
-        "close_window": "❌ Закрываю окно...",
-        "move_window": "↩ Перемещаю окно...",
-        "set_volume": "🔊 Устанавливаю громкость...",
-        "get_volume": "🔊 Проверяю громкость...",
-        "set_mute": "🔇 Переключаю звук...",
-        "create_note": "📝 Создаю заметку...",
-        "list_notes": "📝 Список заметок...",
-        "toggle_note": "✅ Отмечаю заметку...",
-        "delete_note": "🗑 Удаляю заметку...",
-        "create_reminder": "⏰ Создаю напоминание...",
-        "list_reminders": "⏰ Список напоминаний...",
-        "delete_reminder": "🗑 Удаляю напоминание...",
-        "auto_continue": "🧠 Думаю...",
-        "manage_feed": "📡 Управление фидами...",
-        "check_feed_now": "📡 Проверка фида...",
+    var TOOL_ICONS = {
+        "web_search": "search", "fetch_webpage": "globe", "execute_python": "code",
+        "execute_shell": "terminal", "take_screenshot": "camera", "get_weather": "cloud-sun",
+        "get_exchange_rate": "currency", "get_news": "newspaper", "open_application": "rocket",
+        "close_application": "x-circle", "get_system_info": "cpu", "list_running_apps": "list",
+        "git_command": "git-branch", "create_file": "file-plus", "create_folder": "folder-plus",
+        "delete_file": "trash", "delete_folder": "trash", "rename": "edit",
+        "copy_file": "copy", "list_directory": "folder", "read_file": "file-text",
+        "list_windows": "monitor", "focus_window": "monitor", "minimize_window": "minimize",
+        "maximize_window": "maximize", "close_window": "x-circle", "move_window": "move",
+        "set_volume": "volume", "get_volume": "volume", "set_mute": "volume-x",
+        "create_note": "edit-3", "list_notes": "list", "toggle_note": "check-square",
+        "delete_note": "trash", "create_reminder": "bell", "list_reminders": "bell",
+        "delete_reminder": "trash", "auto_continue": "brain",
+        "manage_feed": "rss", "check_feed_now": "rss",
     };
 
-    let _messagesEl = null;
-    let _inputEl = null;
-    let _sendBtn = null;
-    let _micBtn = null;
-    let _imgBtn = null;
-    let _imgInput = null;
-    let _imgPreviewEl = null;
-    let _pendingImage = null;
-    let _isStreaming = false;
-    let _isRecording = false;
-    let _mediaRecorder = null;
-    let _audioChunks = [];
-    let _currentBotBubble = null;
-    let _currentBotText = '';
-    let _currentToolStatus = null;
-    let _planEl = null;
-    let _parallelPlanEl = null;
-    let _lastUserMessage = '';
-    let _actionsEl = null;
-    let _currentAudio = null;
-    let _currentTtsBtn = null;
-    let _audioContext = null;
-    let _analyser = null;
-    let _waveformEl = null;
-    let _waveformBars = [];
-    let _animFrameId = null;
-    let _micStarting = false;
+    var TOOL_LABELS = {
+        "web_search": "Поиск в интернете", "fetch_webpage": "Чтение страницы",
+        "execute_python": "Выполнение кода", "execute_shell": "Выполнение команды",
+        "take_screenshot": "Скриншот", "get_weather": "Погода",
+        "get_exchange_rate": "Курс валют", "get_news": "Новости",
+        "open_application": "Запуск приложения", "close_application": "Закрытие приложения",
+        "get_system_info": "Системная информация", "list_running_apps": "Список процессов",
+        "git_command": "Git", "create_file": "Создание файла",
+        "create_folder": "Создание папки", "delete_file": "Удаление файла",
+        "delete_folder": "Удаление папки", "rename": "Переименование",
+        "copy_file": "Копирование файла", "list_directory": "Список файлов",
+        "read_file": "Чтение файла",
+        "list_windows": "Список окон", "focus_window": "Фокус окна",
+        "minimize_window": "Сворачивание окна", "maximize_window": "Разворачивание окна",
+        "close_window": "Закрытие окна", "move_window": "Перемещение окна",
+        "set_volume": "Громкость", "get_volume": "Громкость", "set_mute": "Без звука",
+        "create_note": "Создание заметки", "list_notes": "Список заметок",
+        "toggle_note": "Отметка заметки", "delete_note": "Удаление заметки",
+        "create_reminder": "Создание напоминания", "list_reminders": "Список напоминаний",
+        "delete_reminder": "Удаление напоминания", "auto_continue": "Думаю...",
+        "manage_feed": "Управление фидами", "check_feed_now": "Проверка фида",
+    };
+
+    var SVG_PATHS = {
+        search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+        globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+        code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+        terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+        camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+        'cloud-sun': '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>',
+        currency: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+        newspaper: '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>',
+        rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>',
+        'x-circle': '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+        cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>',
+        list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+        'git-branch': '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+        'file-plus': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>',
+        'folder-plus': '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>',
+        trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+        edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+        'file-text': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+        monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+        minimize: '<polyline points="4 14 10 14 10 20"/><line x1="3" y1="21" x2="10" y2="14"/>',
+        maximize: '<polyline points="15 3 21 3 21 9"/><line x1="21" y1="3" x2="14" y2="10"/>',
+        move: '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/>',
+        volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
+        'volume-x': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+        'edit-3': '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+        'check-square': '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+        bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        brain: '<path d="M12 2a7 7 0 0 1 7 7c0 3-2 5-4 6.5V18H9v-2.5C7 14 5 12 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="22" x2="15" y2="22"/>',
+        rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09"/>',
+    };
+
+    function _svgIcon(name, size) {
+        size = size || 16;
+        var paths = SVG_PATHS[name] || SVG_PATHS['gear'];
+        return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
+    }
+
+    // ── Text processing helpers ─────────────────────────────────
+
+    function _processThinkingBlocks(text) {
+        // Complete <think>/<thinking> blocks → collapsed details
+        text = text.replace(/<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/g, function(m, content) {
+            return '<details class="thinking-block"><summary>\ud83d\udcad Thinking</summary>\n\n' + content.trim() + '\n\n</details>';
+        });
+        // Incomplete block still streaming → open details
+        text = text.replace(/<think(?:ing)?>([\s\S]*)$/, function(m, content) {
+            return '<details class="thinking-block" open><summary>\ud83d\udcad Thinking...</summary>\n\n' + content.trim() + '\n\n</details>';
+        });
+        return text;
+    }
+
+    function _enhanceCodeBlocks(el) {
+        if (typeof hljs === 'undefined') return;
+        el.querySelectorAll('pre code').forEach(function(code) {
+            if (code.dataset.highlighted) return;
+            try { hljs.highlightElement(code); } catch(e) {}
+            code.dataset.highlighted = 'true';
+        });
+        el.querySelectorAll('pre').forEach(function(pre) {
+            if (pre.parentElement && pre.parentElement.classList.contains('code-block-wrapper')) return;
+            var wrapper = document.createElement('div');
+            wrapper.className = 'code-block-wrapper';
+            pre.parentNode.insertBefore(wrapper, pre);
+            wrapper.appendChild(pre);
+            var btn = document.createElement('button');
+            btn.className = 'code-copy-btn';
+            btn.textContent = 'Copy';
+            btn.addEventListener('click', function() {
+                navigator.clipboard.writeText(pre.textContent).then(function() {
+                    btn.textContent = 'Copied!';
+                    btn.classList.add('copied');
+                    setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+                });
+            });
+            wrapper.appendChild(btn);
+        });
+    }
+
+    var _currentSessionId = null;
+    var _sessionsListEl = null;
+    var _messagesEl = null;
+    var _inputEl = null;
+    var _sendBtn = null;
+    var _micBtn = null;
+    var _imgBtn = null;
+    var _imgInput = null;
+    var _imgPreviewEl = null;
+    var _pendingImage = null;
+    var _isStreaming = false;
+    var _isRecording = false;
+    var _mediaRecorder = null;
+    var _audioChunks = [];
+    var _currentBotText = '';
+    var _lastUserMessage = '';
+    var _actionsEl = null;
+    var _currentAudio = null;
+    var _currentTtsBtn = null;
+    var _audioContext = null;
+    var _analyser = null;
+    var _waveformEl = null;
+    var _waveformBars = [];
+    var _animFrameId = null;
+    var _micStarting = false;
+
+    // Agent response state
+    var _agentResponseEl = null;
+    var _activeToolCards = [];
+    var _planEl = null;
+    var _parallelPlanEl = null;
+    var _chunkRafId = null;
+    var _lastChunkRender = 0;
+    var _streamingStarted = false;
 
     function render(container) {
-        // Build chat HTML
+        var sessionsPanel = document.createElement('div');
+        sessionsPanel.className = 'sessions-panel';
+
+        var sessionsHeader = document.createElement('div');
+        sessionsHeader.className = 'sessions-header';
+
+        var sessionsTitle = document.createElement('span');
+        sessionsTitle.textContent = 'Чаты';
+
+        var newChatBtn = document.createElement('button');
+        newChatBtn.className = 'new-chat-btn';
+        newChatBtn.title = 'Новый чат';
+        newChatBtn.textContent = '+';
+        newChatBtn.addEventListener('click', _startNewSession);
+
+        sessionsHeader.appendChild(sessionsTitle);
+        sessionsHeader.appendChild(newChatBtn);
+
+        _sessionsListEl = document.createElement('div');
+        _sessionsListEl.className = 'sessions-list';
+        _sessionsListEl.id = 'sessions-list';
+
+        sessionsPanel.appendChild(sessionsHeader);
+        sessionsPanel.appendChild(_sessionsListEl);
+
+        var chatWrapper = document.createElement('div');
+        chatWrapper.className = 'chat-wrapper';
+
         var chatContainer = document.createElement('div');
         chatContainer.className = 'chat-container';
 
@@ -133,9 +247,11 @@ window.NexusChat = (function() {
         chatContainer.appendChild(_actionsEl);
         chatContainer.appendChild(_imgPreviewEl);
         chatContainer.appendChild(inputArea);
-        container.appendChild(chatContainer);
 
-        // Event listeners
+        chatWrapper.appendChild(sessionsPanel);
+        chatWrapper.appendChild(chatContainer);
+        container.appendChild(chatWrapper);
+
         _sendBtn.addEventListener('click', sendMessage);
         _micBtn.addEventListener('click', _toggleRecording);
         _imgBtn.addEventListener('click', function() { _imgInput.click(); });
@@ -148,7 +264,7 @@ window.NexusChat = (function() {
         });
         _inputEl.addEventListener('input', _autoResize);
 
-        // Focus input
+        _loadSessions();
         _inputEl.focus();
     }
 
@@ -157,9 +273,102 @@ window.NexusChat = (function() {
         _inputEl.style.height = Math.min(_inputEl.scrollHeight, 120) + 'px';
     }
 
+    // ── Session management ─────────────────────────────────────────
+
+    async function _loadSessions() {
+        try {
+            var data = await NexusAPI.get('/api/sessions');
+            _renderSessionsList(data.sessions);
+        } catch(e) {
+            console.error('Failed to load sessions:', e);
+        }
+    }
+
+    function _renderSessionsList(sessions) {
+        if (!_sessionsListEl) return;
+        _sessionsListEl.innerHTML = '';
+        sessions.forEach(function(s) {
+            var item = document.createElement('div');
+            item.className = 'session-item' + (s.id === _currentSessionId ? ' active' : '');
+            item.dataset.id = s.id;
+
+            var nameEl = document.createElement('span');
+            nameEl.className = 'session-item-name';
+            nameEl.textContent = s.name || 'Новый чат';
+
+            var delBtn = document.createElement('button');
+            delBtn.className = 'session-delete-btn';
+            delBtn.title = 'Удалить';
+            delBtn.textContent = '×';
+            delBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                _deleteSession(s.id);
+            });
+
+            item.appendChild(nameEl);
+            item.appendChild(delBtn);
+            item.addEventListener('click', function() { _switchSession(s.id); });
+            _sessionsListEl.appendChild(item);
+        });
+    }
+
+    async function _switchSession(sessionId) {
+        if (sessionId === _currentSessionId) return;
+        _currentSessionId = sessionId;
+        _messagesEl.innerHTML = '';
+        try {
+            var data = await NexusAPI.get('/api/sessions/' + sessionId + '/messages');
+            for (var i = 0; i < data.messages.length; i++) {
+                var msg = data.messages[i];
+                if (msg.role === 'user') {
+                    _addUserBubble(msg.content);
+                } else if (msg.role === 'assistant') {
+                    var bubble = _addBotBubble();
+                    try {
+                        var processed = _processThinkingBlocks(msg.content);
+                        bubble.innerHTML = DOMPurify.sanitize(marked.parse(processed, { breaks: true, gfm: true }));
+                        _enhanceCodeBlocks(bubble);
+                    } catch(e) {
+                        bubble.textContent = msg.content;
+                    }
+                }
+            }
+        } catch(e) {
+            console.error('Failed to load session messages:', e);
+        }
+        _highlightActiveSession();
+        _scrollToBottom();
+    }
+
+    function _startNewSession() {
+        _currentSessionId = null;
+        if (_messagesEl) _messagesEl.innerHTML = '';
+        _hideActions();
+        _highlightActiveSession();
+    }
+
+    async function _deleteSession(sessionId) {
+        try {
+            await NexusAPI.httpDelete('/api/sessions/' + sessionId);
+        } catch(e) {
+            console.error('Failed to delete session:', e);
+        }
+        if (_currentSessionId === sessionId) _startNewSession();
+        _loadSessions();
+    }
+
+    function _highlightActiveSession() {
+        if (!_sessionsListEl) return;
+        _sessionsListEl.querySelectorAll('.session-item').forEach(function(el) {
+            el.classList.toggle('active', el.dataset.id === _currentSessionId);
+        });
+    }
+
+    // ── Message sending ───────────────────────────────────────────
+
     function sendMessage() {
         if (_isStreaming) return;
-        const text = _inputEl.value.trim();
+        var text = _inputEl.value.trim();
 
         if (_pendingImage) {
             if (!text && !_pendingImage) return;
@@ -177,10 +386,13 @@ window.NexusChat = (function() {
         _showTyping();
         _isStreaming = true;
         _currentBotText = '';
-        _currentBotBubble = null;
+        _agentResponseEl = null;
+        _activeToolCards = [];
+        _planEl = null;
+        _parallelPlanEl = null;
         _updateSendButton();
 
-        NexusAPI.sendMessage(text);
+        NexusAPI.sendMessage(text, _currentSessionId);
     }
 
     function _sendImageMessage(caption) {
@@ -196,7 +408,8 @@ window.NexusChat = (function() {
         _showTyping();
         _isStreaming = true;
         _currentBotText = '';
-        _currentBotBubble = null;
+        _agentResponseEl = null;
+        _activeToolCards = [];
         _updateSendButton();
 
         var formData = new FormData();
@@ -206,13 +419,14 @@ window.NexusChat = (function() {
         NexusAPI.postForm('/api/chat/image', formData)
             .then(function(data) {
                 _removeTyping();
-                _removeToolStatus();
                 _isStreaming = false;
-                _currentBotBubble = null;
+                _agentResponseEl = null;
                 if (data.response) {
                     var bubble = _addBotBubble();
                     try {
-                        bubble.innerHTML = DOMPurify.sanitize(marked.parse(data.response, { breaks: true, gfm: true }));
+                        var processed = _processThinkingBlocks(data.response);
+                        bubble.innerHTML = DOMPurify.sanitize(marked.parse(processed, { breaks: true, gfm: true }));
+                        _enhanceCodeBlocks(bubble);
                     } catch(e) {
                         bubble.textContent = data.response;
                     }
@@ -228,8 +442,10 @@ window.NexusChat = (function() {
             });
     }
 
+    // ── DOM helpers ───────────────────────────────────────────────
+
     function _addUserBubble(text) {
-        const msg = document.createElement('div');
+        var msg = document.createElement('div');
         msg.className = 'message user';
         msg.textContent = text;
         _messagesEl.appendChild(msg);
@@ -237,14 +453,14 @@ window.NexusChat = (function() {
     }
 
     function _addUserImageBubble(file, caption) {
-        const msg = document.createElement('div');
+        var msg = document.createElement('div');
         msg.className = 'message user';
-        const img = document.createElement('img');
+        var img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.className = 'chat-image';
         msg.appendChild(img);
         if (caption) {
-            const cap = document.createElement('div');
+            var cap = document.createElement('div');
             cap.style.marginTop = '6px';
             cap.textContent = caption;
             msg.appendChild(cap);
@@ -255,17 +471,47 @@ window.NexusChat = (function() {
 
     function _addBotBubble() {
         _removeTyping();
-        const msg = document.createElement('div');
+        var msg = document.createElement('div');
         msg.className = 'message bot';
         _messagesEl.appendChild(msg);
-        _currentBotBubble = msg;
         _scrollToBottom();
         return msg;
     }
 
+    function _getOrCreateAgentResponse() {
+        if (_agentResponseEl) return _agentResponseEl;
+        _removeTyping();
+        _streamingStarted = false;
+
+        var el = document.createElement('div');
+        el.className = 'agent-response';
+
+        var planContainer = document.createElement('div');
+        planContainer.className = 'agent-plan-container';
+
+        var toolsContainer = document.createElement('div');
+        toolsContainer.className = 'agent-tools-container';
+
+        var textEl = document.createElement('div');
+        textEl.className = 'agent-text';
+
+        var footerEl = document.createElement('div');
+        footerEl.className = 'agent-footer';
+
+        el.appendChild(planContainer);
+        el.appendChild(toolsContainer);
+        el.appendChild(textEl);
+        el.appendChild(footerEl);
+
+        _messagesEl.appendChild(el);
+        _agentResponseEl = el;
+        _scrollToBottom();
+        return el;
+    }
+
     function _showTyping() {
         _removeTyping();
-        const el = document.createElement('div');
+        var el = document.createElement('div');
         el.className = 'message bot typing-msg';
         el.innerHTML = '<span class="typing-cursor"></span>';
         _messagesEl.appendChild(el);
@@ -273,44 +519,369 @@ window.NexusChat = (function() {
     }
 
     function _removeTyping() {
-        const el = _messagesEl.querySelector('.typing-msg');
+        var el = _messagesEl ? _messagesEl.querySelector('.typing-msg') : null;
         if (el) el.remove();
     }
 
-    function _showToolStatus(toolName) {
-        _removeToolStatus();
-        const label = TOOL_STATUS[toolName] || '⚙ ' + toolName + '...';
-        const el = document.createElement('div');
-        el.className = 'tool-status';
-        el.textContent = label;
-        _messagesEl.appendChild(el);
-        _currentToolStatus = el;
+    // ── Tool cards ────────────────────────────────────────────────
+
+    function _addToolCard(toolName) {
+        var resp = _getOrCreateAgentResponse();
+        var container = resp.querySelector('.agent-tools-container');
+
+        var card = document.createElement('div');
+        card.className = 'tool-card tool-card-active';
+        card.dataset.tool = toolName;
+
+        var iconKey = TOOL_ICONS[toolName] || 'gear';
+        var iconEl = document.createElement('span');
+        iconEl.className = 'tool-card-icon';
+        iconEl.innerHTML = _svgIcon(iconKey, 14);
+
+        var nameEl = document.createElement('span');
+        nameEl.className = 'tool-card-name';
+        nameEl.textContent = TOOL_LABELS[toolName] || toolName;
+
+        var spinnerEl = document.createElement('span');
+        spinnerEl.className = 'tool-card-spinner';
+
+        card.appendChild(iconEl);
+        card.appendChild(nameEl);
+        card.appendChild(spinnerEl);
+        container.appendChild(card);
+
+        _activeToolCards.push(card);
         _scrollToBottom();
     }
 
-    function _removeToolStatus() {
-        if (_currentToolStatus) {
-            _currentToolStatus.remove();
-            _currentToolStatus = null;
+    function _markAllToolsDone() {
+        for (var i = 0; i < _activeToolCards.length; i++) {
+            var card = _activeToolCards[i];
+            card.classList.remove('tool-card-active');
+            card.classList.add('tool-card-done');
+            var spinner = card.querySelector('.tool-card-spinner');
+            if (spinner) {
+                spinner.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                spinner.className = 'tool-card-check';
+            }
+        }
+        _activeToolCards = [];
+    }
+
+    // ── Plan rendering ────────────────────────────────────────────
+
+    function _escapeHTML(str) {
+        var el = document.createElement('span');
+        el.textContent = str;
+        return el.innerHTML;
+    }
+
+    function _planStepIconSvg(status) {
+        if (status === 'completed') return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>';
+        if (status === 'in_progress') return '<div class="plan-spinner"></div>';
+        if (status === 'failed') return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/></svg>';
+    }
+
+    function _renderPlanHTML(plan) {
+        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
+        var html = '<div class="plan-header">План</div>';
+        html += '<div class="plan-steps">';
+        for (var i = 0; i < plan.steps.length; i++) {
+            var s = plan.steps[i];
+            var status = validStatuses.indexOf(s.status) !== -1 ? s.status : 'pending';
+            var cls = 'plan-step plan-step-' + status;
+            html += '<div class="' + cls + '">';
+            html += '<span class="plan-step-icon">' + _planStepIconSvg(status) + '</span>';
+            html += '<span class="plan-step-text">' + _escapeHTML(s.description) + '</span>';
+            html += '</div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function onPlan(dataStr) {
+        _removeTyping();
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        var resp = _getOrCreateAgentResponse();
+        var container = resp.querySelector('.agent-plan-container');
+        _planEl = document.createElement('div');
+        _planEl.className = 'plan-panel';
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        container.appendChild(_planEl);
+        _scrollToBottom();
+    }
+
+    function onPlanStep(dataStr) {
+        if (!_planEl) return;
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        _scrollToBottom();
+    }
+
+    function onPlanComplete(dataStr) {
+        if (!_planEl) return;
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        _planEl.innerHTML = _renderPlanHTML(plan);
+        _planEl.classList.add('plan-complete');
+        _planEl = null;
+        _scrollToBottom();
+    }
+
+    // ── Parallel plan ─────────────────────────────────────────────
+
+    function _renderParallelPlanHTML(plan) {
+        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
+        var html = '<div class="plan-header">Параллельное выполнение</div>';
+        html += '<div class="parallel-lanes">';
+        for (var gi = 0; gi < plan.groups.length; gi++) {
+            var group = plan.groups[gi];
+            if (plan.groups.length > 1) {
+                html += '<div class="parallel-group-label">Группа ' + group.id + '</div>';
+            }
+            for (var si = 0; si < group.steps.length; si++) {
+                var step = group.steps[si];
+                var status = validStatuses.indexOf(step.status) !== -1 ? step.status : 'pending';
+                var cls = 'parallel-lane parallel-lane-' + status;
+                html += '<div class="' + cls + '" data-step-id="' + step.id + '">';
+                html += '<span class="plan-step-icon">' + _planStepIconSvg(status) + '</span>';
+                html += '<span class="plan-step-text">' + _escapeHTML(step.description) + '</span>';
+                html += '<span class="parallel-lane-tool"></span>';
+                html += '</div>';
+            }
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function onParallelPlan(dataStr) {
+        _removeTyping();
+        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
+        var resp = _getOrCreateAgentResponse();
+        var container = resp.querySelector('.agent-plan-container');
+        _parallelPlanEl = document.createElement('div');
+        _parallelPlanEl.className = 'plan-panel';
+        _parallelPlanEl.innerHTML = _renderParallelPlanHTML(plan);
+        container.appendChild(_parallelPlanEl);
+        _scrollToBottom();
+    }
+
+    function onSubagentEvent(dataStr) {
+        if (!_parallelPlanEl) return;
+        try { var event = JSON.parse(dataStr); } catch(e) { return; }
+        var stepId = event.step_id;
+        if (!stepId) return;
+        var lane = _parallelPlanEl.querySelector('[data-step-id="' + stepId + '"]');
+        if (!lane) return;
+        var iconEl = lane.querySelector('.plan-step-icon');
+
+        if (event.type === 'subagent_start') {
+            lane.className = 'parallel-lane parallel-lane-running';
+            if (iconEl) iconEl.innerHTML = _planStepIconSvg('in_progress');
+        } else if (event.type === 'subagent_tool') {
+            var toolEl = lane.querySelector('.parallel-lane-tool');
+            if (toolEl && event.tool) toolEl.textContent = TOOL_LABELS[event.tool] || event.tool;
+        } else if (event.type === 'subagent_complete') {
+            lane.className = 'parallel-lane parallel-lane-completed';
+            if (iconEl) iconEl.innerHTML = _planStepIconSvg('completed');
+            var toolEl2 = lane.querySelector('.parallel-lane-tool');
+            if (toolEl2) toolEl2.textContent = '';
+        } else if (event.type === 'subagent_error') {
+            lane.className = 'parallel-lane parallel-lane-failed';
+            if (iconEl) iconEl.innerHTML = _planStepIconSvg('failed');
+            var toolEl3 = lane.querySelector('.parallel-lane-tool');
+            if (toolEl3) toolEl3.textContent = event.error || 'ошибка';
+        }
+        _scrollToBottom();
+    }
+
+    function onParallelPlanComplete(dataStr) {
+        if (!_parallelPlanEl) return;
+        _parallelPlanEl.classList.add('plan-complete');
+        _parallelPlanEl = null;
+        _scrollToBottom();
+    }
+
+    // ── Streaming chunk rendering (throttled 50ms) ────────────────
+
+    function _renderMarkdown() {
+        var resp = _agentResponseEl;
+        if (!resp) return;
+        var textEl = resp.querySelector('.agent-text');
+        if (!textEl) return;
+        try {
+            var processed = _processThinkingBlocks(_currentBotText);
+            textEl.innerHTML = DOMPurify.sanitize(marked.parse(processed, { breaks: true, gfm: true }));
+        } catch(e) {
+            textEl.textContent = _currentBotText;
+        }
+        _scrollToBottom();
+    }
+
+    function onChunk(text) {
+        var resp = _getOrCreateAgentResponse();
+        if (!_streamingStarted) {
+            _streamingStarted = true;
+            resp.classList.add('streaming');
+        }
+        _currentBotText += text;
+
+        var now = performance.now();
+        if (now - _lastChunkRender >= 50) {
+            _renderMarkdown();
+            _lastChunkRender = now;
+        } else if (!_chunkRafId) {
+            _chunkRafId = requestAnimationFrame(function() {
+                _renderMarkdown();
+                _lastChunkRender = performance.now();
+                _chunkRafId = null;
+            });
         }
     }
+
+    // ── WebSocket event handlers ──────────────────────────────────
+
+    function onTool(toolName) {
+        _removeTyping();
+        _addToolCard(toolName);
+    }
+
+    function onToolDone() {
+        _markAllToolsDone();
+    }
+
+    function onDone(data) {
+        _removeTyping();
+        if (_chunkRafId) {
+            cancelAnimationFrame(_chunkRafId);
+            _chunkRafId = null;
+        }
+        if (_currentBotText && _agentResponseEl) {
+            _renderMarkdown();
+        }
+
+        if (_agentResponseEl) {
+            _agentResponseEl.classList.remove('streaming');
+            _agentResponseEl.classList.add('message-complete');
+        }
+        _streamingStarted = false;
+        _isStreaming = false;
+        _markAllToolsDone();
+
+        // Enhance code blocks (hljs + copy buttons)
+        if (_agentResponseEl) {
+            var textEl = _agentResponseEl.querySelector('.agent-text');
+            if (textEl) _enhanceCodeBlocks(textEl);
+        }
+
+        // Footer with stats + context bar
+        if (_agentResponseEl && data) {
+            var footerEl = _agentResponseEl.querySelector('.agent-footer');
+            if (footerEl) {
+                footerEl.innerHTML = '';
+                var parts = [];
+                if (data.model) parts.push(data.model);
+                if (data.provider) parts.push(data.provider);
+                if (data.total_tokens) parts.push(data.total_tokens.toLocaleString() + ' tok');
+                if (parts.length > 0) {
+                    var label = document.createElement('span');
+                    label.textContent = parts.join(' \u00b7 ');
+                    footerEl.appendChild(label);
+                }
+                if (typeof data.context_pct === 'number' && data.context_pct > 0) {
+                    var pct = data.context_pct;
+                    var ctxWrap = document.createElement('span');
+                    ctxWrap.className = 'ctx-indicator';
+                    ctxWrap.title = 'Context: ' + pct + '%';
+                    var barOuter = document.createElement('span');
+                    barOuter.className = 'ctx-bar';
+                    var barFill = document.createElement('span');
+                    barFill.className = 'ctx-bar-fill ' + (pct < 50 ? 'green' : pct < 80 ? 'yellow' : 'red');
+                    barFill.style.width = pct + '%';
+                    barOuter.appendChild(barFill);
+                    var pctLabel = document.createElement('span');
+                    pctLabel.className = 'ctx-pct';
+                    pctLabel.textContent = 'ctx ' + pct + '%';
+                    ctxWrap.appendChild(barOuter);
+                    ctxWrap.appendChild(pctLabel);
+                    footerEl.appendChild(ctxWrap);
+                }
+                if (footerEl.childNodes.length > 0) {
+                    footerEl.classList.add('agent-footer-visible');
+                }
+            }
+            // TTS button
+            if (_currentBotText) {
+                var textEl2 = _agentResponseEl.querySelector('.agent-text');
+                if (textEl2) _addTtsButton(textEl2, _currentBotText);
+            }
+        }
+
+        _agentResponseEl = null;
+        _updateSendButton();
+        _showActions();
+        if (data && data.session_id) {
+            _currentSessionId = data.session_id;
+            _loadSessions();
+        }
+        if (_inputEl) _inputEl.focus();
+    }
+
+    function onSessionNamed(data) {
+        if (!_sessionsListEl || !data || !data.session_id) return;
+        var item = _sessionsListEl.querySelector('[data-id="' + data.session_id + '"]');
+        if (item) {
+            var nameEl = item.querySelector('.session-item-name');
+            if (nameEl) nameEl.textContent = data.name || 'Новый чат';
+        }
+    }
+
+    function onError(msg) {
+        _removeTyping();
+        _isStreaming = false;
+        _agentResponseEl = null;
+        _activeToolCards = [];
+
+        var errEl = document.createElement('div');
+        errEl.className = 'message bot';
+        var errSpan = document.createElement('span');
+        errSpan.className = 'text-red';
+        errSpan.textContent = 'Error: ' + (msg || 'Connection lost');
+        errEl.appendChild(errSpan);
+        _messagesEl.appendChild(errEl);
+        _updateSendButton();
+        _showActions();
+        _scrollToBottom();
+    }
+
+    function onNotification(text) {
+        var el = document.createElement('div');
+        el.className = 'message bot notification-in-chat';
+        el.textContent = text;
+        if (_messagesEl) {
+            _messagesEl.appendChild(el);
+            _scrollToBottom();
+        }
+    }
+
+    // ── Actions ───────────────────────────────────────────────────
 
     function _showActions() {
         _actionsEl.innerHTML = '';
         _actionsEl.style.display = 'flex';
 
-        const continueBtn = document.createElement('button');
+        var continueBtn = document.createElement('button');
         continueBtn.className = 'action-btn';
-        continueBtn.textContent = '▶️ Продолжить';
+        continueBtn.textContent = '\u25b6 Продолжить';
         continueBtn.addEventListener('click', function() {
             _hideActions();
             _inputEl.value = 'Продолжи';
             sendMessage();
         });
 
-        const retryBtn = document.createElement('button');
+        var retryBtn = document.createElement('button');
         retryBtn.className = 'action-btn';
-        retryBtn.textContent = '🔄 Повторить';
+        retryBtn.textContent = '\u21bb Повторить';
         retryBtn.addEventListener('click', function() {
             if (_lastUserMessage) {
                 _hideActions();
@@ -331,9 +902,9 @@ window.NexusChat = (function() {
     function _showStopButton() {
         _actionsEl.innerHTML = '';
         _actionsEl.style.display = 'flex';
-        const stopBtn = document.createElement('button');
+        var stopBtn = document.createElement('button');
         stopBtn.className = 'action-btn stop-btn';
-        stopBtn.textContent = '⏹ Стоп';
+        stopBtn.textContent = '\u23f9 Стоп';
         stopBtn.addEventListener('click', function() {
             NexusAPI.cancelMessage();
         });
@@ -351,8 +922,8 @@ window.NexusChat = (function() {
 
     function _scrollToBottom() {
         if (!_messagesEl) return;
-        const threshold = 100;
-        const isNearBottom = _messagesEl.scrollHeight - _messagesEl.scrollTop - _messagesEl.clientHeight < threshold;
+        var threshold = 100;
+        var isNearBottom = _messagesEl.scrollHeight - _messagesEl.scrollTop - _messagesEl.clientHeight < threshold;
         if (isNearBottom || _isStreaming) {
             requestAnimationFrame(function() {
                 _messagesEl.scrollTop = _messagesEl.scrollHeight;
@@ -360,62 +931,12 @@ window.NexusChat = (function() {
         }
     }
 
-    // WebSocket callbacks (called from app.js)
-    function onChunk(text) {
-        if (!_currentBotBubble) _addBotBubble();
-        _currentBotText += text;
-        try {
-            _currentBotBubble.innerHTML = DOMPurify.sanitize(marked.parse(_currentBotText, { breaks: true, gfm: true }));
-        } catch(e) {
-            _currentBotBubble.textContent = _currentBotText;
-        }
-        _scrollToBottom();
-    }
-
-    function onTool(toolName) {
-        _removeTyping();
-        _showToolStatus(toolName);
-    }
-
-    function onDone() {
-        _removeTyping();
-        _removeToolStatus();
-        _isStreaming = false;
-        if (_currentBotBubble && _currentBotText) {
-            _addTtsButton(_currentBotBubble, _currentBotText);
-        }
-        _currentBotBubble = null;
-        _updateSendButton();
-        _showActions();
-        if (_inputEl) _inputEl.focus();
-    }
-
-    function onError(msg) {
-        _removeTyping();
-        _removeToolStatus();
-        _isStreaming = false;
-        _currentBotBubble = null;
-
-        const errEl = document.createElement('div');
-        errEl.className = 'message bot';
-        const errSpan = document.createElement('span');
-        errSpan.className = 'text-red';
-        errSpan.textContent = 'Error: ' + (msg || 'Connection lost');
-        errEl.appendChild(errSpan);
-        _messagesEl.appendChild(errEl);
-        _updateSendButton();
-        _showActions();
-        _scrollToBottom();
-    }
-
     // ── Voice recording ───────────────────────────────────────────
+
     function _toggleRecording() {
         if (_isStreaming) return;
-        if (_isRecording) {
-            _stopRecording();
-        } else {
-            _startRecording();
-        }
+        if (_isRecording) _stopRecording();
+        else _startRecording();
     }
 
     function _startWaveformAnimation() {
@@ -427,18 +948,14 @@ window.NexusChat = (function() {
             var step = Math.floor(data.length / _waveformBars.length);
             for (var i = 0; i < _waveformBars.length; i++) {
                 var val = data[i * step] / 255;
-                var height = Math.max(0.15, val);
-                _waveformBars[i].style.transform = 'scaleY(' + height + ')';
+                _waveformBars[i].style.transform = 'scaleY(' + Math.max(0.15, val) + ')';
             }
         }
         tick();
     }
 
     function _stopWaveformAnimation() {
-        if (_animFrameId) {
-            cancelAnimationFrame(_animFrameId);
-            _animFrameId = null;
-        }
+        if (_animFrameId) { cancelAnimationFrame(_animFrameId); _animFrameId = null; }
         _waveformBars.forEach(function(bar) { bar.style.transform = 'scaleY(0.15)'; });
         _waveformEl.classList.add('hidden');
     }
@@ -475,33 +992,26 @@ window.NexusChat = (function() {
             _mediaRecorder.addEventListener('dataavailable', function(e) {
                 if (e.data.size > 0) _audioChunks.push(e.data);
             });
-
             _mediaRecorder.addEventListener('error', function() {
                 _stopRecording();
                 _micError('Ошибка записи');
             });
-
             _mediaRecorder.addEventListener('stop', function() {
                 stream.getTracks().forEach(function(t) { t.stop(); });
                 _stopWaveformAnimation();
                 if (_audioContext) { _audioContext.close(); _audioContext = null; _analyser = null; }
                 if (_audioChunks.length === 0) return;
-                var blob = new Blob(_audioChunks, { type: mimeType });
-                _sendVoice(blob);
+                _sendVoice(new Blob(_audioChunks, { type: mimeType }));
             });
 
-            // Web Audio API waveform
             try {
                 _audioContext = new (window.AudioContext || window.webkitAudioContext)();
                 _analyser = _audioContext.createAnalyser();
                 _analyser.fftSize = 128;
-                var source = _audioContext.createMediaStreamSource(stream);
-                source.connect(_analyser);
+                _audioContext.createMediaStreamSource(stream).connect(_analyser);
                 _waveformEl.classList.remove('hidden');
                 _startWaveformAnimation();
-            } catch (e) {
-                // Waveform not critical — continue without it
-            }
+            } catch (e) { /* not critical */ }
 
             _mediaRecorder.start();
             _isRecording = true;
@@ -509,15 +1019,12 @@ window.NexusChat = (function() {
             _micBtn.classList.add('recording');
         }).catch(function(err) {
             _micStarting = false;
-            console.error('Mic access denied:', err);
             _micError('Нет доступа к микрофону');
         });
     }
 
     function _stopRecording() {
-        if (_mediaRecorder && _mediaRecorder.state !== 'inactive') {
-            _mediaRecorder.stop();
-        }
+        if (_mediaRecorder && _mediaRecorder.state !== 'inactive') _mediaRecorder.stop();
         _isRecording = false;
         _micBtn.classList.remove('recording');
         _micBtn.classList.add('transcribing');
@@ -526,7 +1033,6 @@ window.NexusChat = (function() {
     function _sendVoice(blob) {
         var formData = new FormData();
         formData.append('file', blob, 'voice.webm');
-
         NexusAPI.postForm('/api/voice', formData)
             .then(function(data) {
                 _micBtn.classList.remove('transcribing');
@@ -538,30 +1044,25 @@ window.NexusChat = (function() {
                     _showMicHint('Не распознано');
                 }
             })
-            .catch(function(err) {
-                console.error('Voice transcription error:', err);
-                _micError('Ошибка распознавания');
-            });
+            .catch(function() { _micError('Ошибка распознавания'); });
     }
 
-    // ── Image upload ───────────────────────────────────────────────
+    // ── Image upload ──────────────────────────────────────────────
+
     function _onImageSelected() {
         var file = _imgInput.files[0];
         if (!file) return;
         _pendingImage = file;
         _imgPreviewEl.innerHTML = '';
         _imgPreviewEl.classList.remove('hidden');
-
         var img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.className = 'img-preview-thumb';
-
         var removeBtn = document.createElement('button');
         removeBtn.className = 'img-preview-remove';
         removeBtn.textContent = '×';
         removeBtn.title = 'Убрать изображение';
         removeBtn.addEventListener('click', _clearImagePreview);
-
         _imgPreviewEl.appendChild(img);
         _imgPreviewEl.appendChild(removeBtn);
         _imgInput.value = '';
@@ -573,7 +1074,8 @@ window.NexusChat = (function() {
         _imgPreviewEl.innerHTML = '';
     }
 
-    // ── TTS ────────────────────────────────────────────────────────
+    // ── TTS ───────────────────────────────────────────────────────
+
     var _SPEAKER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
     var _WAVE_HTML = '<span class="tts-wave"><span></span><span></span><span></span></span>';
 
@@ -589,10 +1091,7 @@ window.NexusChat = (function() {
     function _stopCurrentAudio() {
         if (_currentAudio) {
             _currentAudio.pause();
-            if (_currentTtsBtn) {
-                _setTtsBtnState(_currentTtsBtn, 'idle');
-                _currentTtsBtn = null;
-            }
+            if (_currentTtsBtn) { _setTtsBtnState(_currentTtsBtn, 'idle'); _currentTtsBtn = null; }
             _currentAudio = null;
         }
     }
@@ -617,31 +1116,16 @@ window.NexusChat = (function() {
     }
 
     function _playTts(text, btn) {
-        if (btn.classList.contains('playing')) {
-            _stopCurrentAudio();
-            _setTtsBtnState(btn, 'idle');
-            return;
-        }
-
-        // Stop any other playing audio
+        if (btn.classList.contains('playing')) { _stopCurrentAudio(); _setTtsBtnState(btn, 'idle'); return; }
         _stopCurrentAudio();
-
         _setTtsBtnState(btn, 'loading');
-
         var headers = {};
         var token = NexusAPI.getToken();
         if (token) headers['Authorization'] = 'Bearer ' + token;
         headers['Content-Type'] = 'application/json';
 
-        fetch('/api/voice/tts', {
-            method: 'POST',
-            headers: headers,
-            body: JSON.stringify({ text: text }),
-        })
-            .then(function(resp) {
-                if (!resp.ok) throw new Error('TTS failed');
-                return resp.blob();
-            })
+        fetch('/api/voice/tts', { method: 'POST', headers: headers, body: JSON.stringify({ text: text }) })
+            .then(function(resp) { if (!resp.ok) throw new Error('TTS failed'); return resp.blob(); })
             .then(function(blob) {
                 var url = URL.createObjectURL(blob);
                 var audio = new Audio(url);
@@ -651,7 +1135,6 @@ window.NexusChat = (function() {
                     URL.revokeObjectURL(url);
                     if (_currentAudio === audio) { _currentAudio = null; _currentTtsBtn = null; }
                     _setTtsBtnState(btn, 'idle');
-                    console.error('TTS audio decode error');
                 });
                 audio.addEventListener('ended', function() {
                     URL.revokeObjectURL(url);
@@ -659,157 +1142,16 @@ window.NexusChat = (function() {
                     _setTtsBtnState(btn, 'idle');
                 });
                 _setTtsBtnState(btn, 'playing');
-                audio.play().catch(function(e) {
+                audio.play().catch(function() {
                     URL.revokeObjectURL(url);
                     if (_currentAudio === audio) { _currentAudio = null; _currentTtsBtn = null; }
                     _setTtsBtnState(btn, 'idle');
-                    console.error('TTS play error:', e);
                 });
             })
-            .catch(function(err) {
-                _currentAudio = null;
-                _setTtsBtnState(btn, 'idle');
-                console.error('TTS error:', err);
-            });
+            .catch(function() { _currentAudio = null; _setTtsBtnState(btn, 'idle'); });
     }
 
-    // ── Plan rendering ─────────────────────────────────────────────
-    function _escapeHTML(str) {
-        var el = document.createElement('span');
-        el.textContent = str;
-        return el.innerHTML;
-    }
-
-    function _renderPlanHTML(plan) {
-        var icons = {pending: '○', in_progress: '◉', completed: '✓', failed: '✗'};
-        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
-        var html = '<div class="plan-header">Plan</div>';
-        html += '<div class="plan-steps">';
-        for (var i = 0; i < plan.steps.length; i++) {
-            var s = plan.steps[i];
-            var status = validStatuses.indexOf(s.status) !== -1 ? s.status : 'pending';
-            var icon = icons[status] || '○';
-            var cls = 'plan-step plan-step-' + status;
-            html += '<div class="' + cls + '">';
-            html += '<span class="plan-step-icon">' + icon + '</span>';
-            html += '<span class="plan-step-text">' + _escapeHTML(s.description) + '</span>';
-            html += '</div>';
-        }
-        html += '</div>';
-        return html;
-    }
-
-    function onPlan(dataStr) {
-        _removeTyping();
-        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
-        _planEl = document.createElement('div');
-        _planEl.className = 'plan-panel';
-        _planEl.innerHTML = _renderPlanHTML(plan);
-        _messagesEl.appendChild(_planEl);
-        _scrollToBottom();
-    }
-
-    function onPlanStep(dataStr) {
-        if (!_planEl) return;
-        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
-        _planEl.innerHTML = _renderPlanHTML(plan);
-        _scrollToBottom();
-    }
-
-    function onPlanComplete(dataStr) {
-        if (!_planEl) return;
-        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
-        _planEl.innerHTML = _renderPlanHTML(plan);
-        _planEl.classList.add('plan-complete');
-        _planEl = null;
-        _scrollToBottom();
-    }
-
-    // ── Parallel plan rendering ──────────────────────────────────────
-    function _renderParallelPlanHTML(plan) {
-        var icons = {pending: '○', in_progress: '◉', completed: '✓', failed: '✗'};
-        var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
-        var html = '<div class="plan-header">Parallel Execution</div>';
-        html += '<div class="parallel-lanes">';
-        for (var gi = 0; gi < plan.groups.length; gi++) {
-            var group = plan.groups[gi];
-            if (plan.groups.length > 1) {
-                html += '<div class="parallel-group-label">Group ' + group.id + '</div>';
-            }
-            for (var si = 0; si < group.steps.length; si++) {
-                var step = group.steps[si];
-                var status = validStatuses.indexOf(step.status) !== -1 ? step.status : 'pending';
-                var icon = icons[status] || '○';
-                var cls = 'parallel-lane parallel-lane-' + status;
-                html += '<div class="' + cls + '" data-step-id="' + step.id + '">';
-                html += '<span class="plan-step-icon">' + icon + '</span>';
-                html += '<span class="plan-step-text">' + _escapeHTML(step.description) + '</span>';
-                html += '<span class="parallel-lane-tool"></span>';
-                html += '</div>';
-            }
-        }
-        html += '</div>';
-        return html;
-    }
-
-    function onParallelPlan(dataStr) {
-        _removeTyping();
-        try { var plan = JSON.parse(dataStr); } catch(e) { return; }
-        _parallelPlanEl = document.createElement('div');
-        _parallelPlanEl.className = 'plan-panel';
-        _parallelPlanEl.innerHTML = _renderParallelPlanHTML(plan);
-        _messagesEl.appendChild(_parallelPlanEl);
-        _scrollToBottom();
-    }
-
-    function onSubagentEvent(dataStr) {
-        if (!_parallelPlanEl) return;
-        try { var event = JSON.parse(dataStr); } catch(e) { return; }
-        var stepId = event.step_id;
-        if (!stepId) return;
-
-        var lane = _parallelPlanEl.querySelector('[data-step-id="' + stepId + '"]');
-        if (!lane) return;
-
-        if (event.type === 'subagent_start') {
-            lane.className = 'parallel-lane parallel-lane-running';
-            lane.querySelector('.plan-step-icon').textContent = '◉';
-        } else if (event.type === 'subagent_tool') {
-            var toolEl = lane.querySelector('.parallel-lane-tool');
-            if (toolEl && event.tool) {
-                toolEl.textContent = '⚙ ' + event.tool;
-            }
-        } else if (event.type === 'subagent_complete') {
-            lane.className = 'parallel-lane parallel-lane-completed';
-            lane.querySelector('.plan-step-icon').textContent = '✓';
-            var toolEl2 = lane.querySelector('.parallel-lane-tool');
-            if (toolEl2) toolEl2.textContent = '';
-        } else if (event.type === 'subagent_error') {
-            lane.className = 'parallel-lane parallel-lane-failed';
-            lane.querySelector('.plan-step-icon').textContent = '✗';
-            var toolEl3 = lane.querySelector('.parallel-lane-tool');
-            if (toolEl3) toolEl3.textContent = event.error || 'error';
-        }
-        _scrollToBottom();
-    }
-
-    function onParallelPlanComplete(dataStr) {
-        if (!_parallelPlanEl) return;
-        _parallelPlanEl.classList.add('plan-complete');
-        _parallelPlanEl = null;
-        _scrollToBottom();
-    }
-
-    // ── Notification in chat ───────────────────────────────────────
-    function onNotification(text) {
-        var el = document.createElement('div');
-        el.className = 'message bot notification-in-chat';
-        el.textContent = '🔔 ' + text;
-        if (_messagesEl) {
-            _messagesEl.appendChild(el);
-            _scrollToBottom();
-        }
-    }
+    // ── Quick actions & clear ─────────────────────────────────────
 
     function sendQuickAction(text) {
         if (_isStreaming || !_messagesEl) return;
@@ -819,25 +1161,32 @@ window.NexusChat = (function() {
         _showTyping();
         _isStreaming = true;
         _currentBotText = '';
-        _currentBotBubble = null;
+        _agentResponseEl = null;
+        _activeToolCards = [];
         _updateSendButton();
-        NexusAPI.sendMessage(text);
+        NexusAPI.sendMessage(text, _currentSessionId);
     }
 
     function clearChat() {
-        if (_messagesEl) {
-            _messagesEl.innerHTML = '';
-        }
-        _currentBotBubble = null;
+        if (_messagesEl) _messagesEl.innerHTML = '';
         _currentBotText = '';
-        _currentToolStatus = null;
+        _agentResponseEl = null;
+        _activeToolCards = [];
         _planEl = null;
         _parallelPlanEl = null;
         _isStreaming = false;
+        _currentSessionId = null;
         _hideActions();
         _clearImagePreview();
         if (_sendBtn) _sendBtn.disabled = false;
     }
 
-    return { render, onChunk, onTool, onDone, onError, onNotification, onPlan, onPlanStep, onPlanComplete, onParallelPlan, onSubagentEvent, onParallelPlanComplete, sendMessage, sendQuickAction, clearChat };
+    return {
+        render: render, onChunk: onChunk, onTool: onTool, onToolDone: onToolDone,
+        onDone: onDone, onError: onError, onNotification: onNotification,
+        onPlan: onPlan, onPlanStep: onPlanStep, onPlanComplete: onPlanComplete,
+        onParallelPlan: onParallelPlan, onSubagentEvent: onSubagentEvent,
+        onParallelPlanComplete: onParallelPlanComplete, onSessionNamed: onSessionNamed,
+        sendMessage: sendMessage, sendQuickAction: sendQuickAction, clearChat: clearChat,
+    };
 })();

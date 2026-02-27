@@ -1,0 +1,347 @@
+/* ── Budget Indicator Button ──────────────────────────────────── */
+.budget-indicator-btn {
+    padding: 4px 10px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border-accent);
+    border-radius: 6px;
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+    letter-spacing: 0.2px;
+}
+
+.budget-indicator-btn:hover {
+    background: rgba(0, 229, 200, 0.1);
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 10px rgba(0, 229, 200, 0.12);
+}
+
+/* ── Budget Modal Card ────────────────────────────────────────── */
+.budget-modal-card {
+    max-width: 560px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.budget-modal-card .modal-header {
+    flex-shrink: 0;
+}
+
+/* ── Period Switcher ──────────────────────────────────────────── */
+.budget-period-switcher {
+    display: flex;
+    gap: 6px;
+    padding: 12px 20px 8px;
+    flex-shrink: 0;
+}
+
+.budget-period-btn {
+    padding: 5px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--bg-glass);
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+}
+
+.budget-period-btn:hover {
+    border-color: var(--border-hover);
+    color: var(--text-primary);
+}
+
+.budget-period-btn.active {
+    background: rgba(0, 229, 200, 0.1);
+    border-color: var(--border-accent);
+    color: var(--accent);
+    box-shadow: 0 0 10px rgba(0, 229, 200, 0.08);
+}
+
+/* ── Budget scrollable body ───────────────────────────────────── */
+.budget-modal-card > *:not(.modal-header):not(.budget-period-switcher) {
+    overflow-y: auto;
+}
+
+/* Wrap scrollable content */
+.budget-summary,
+.budget-providers,
+.budget-top-models,
+.budget-limits-form {
+    padding: 0 20px;
+}
+
+/* ── Budget Summary ───────────────────────────────────────────── */
+.budget-summary {
+    text-align: center;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.budget-sum-tokens {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+}
+
+.budget-sum-cost {
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--accent);
+    text-shadow: 0 0 14px rgba(0, 229, 200, 0.3);
+    line-height: 1;
+}
+
+/* ── Provider Rows ────────────────────────────────────────────── */
+.budget-providers {
+    padding-top: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+}
+
+.budget-provider-row {
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.budget-provider-row:last-child { border-bottom: none; }
+
+.budget-provider-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.budget-provider-name {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    flex: 1;
+}
+
+.budget-provider-tokens {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.budget-blocked-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    background: rgba(255, 68, 102, 0.15);
+    border: 1px solid rgba(255, 68, 102, 0.3);
+    border-radius: 10px;
+    font-size: var(--font-xs);
+    font-weight: 600;
+    color: var(--red);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.budget-bar-track {
+    height: 4px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 3px;
+}
+
+.budget-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.5s ease;
+}
+
+.budget-bar-fill.bar-ok {
+    background: linear-gradient(90deg, rgba(0, 196, 171, 0.8), var(--accent));
+    box-shadow: 0 0 6px rgba(0, 229, 200, 0.3);
+}
+
+.budget-bar-fill.bar-warn {
+    background: linear-gradient(90deg, #c07020, var(--yellow));
+    box-shadow: 0 0 6px rgba(240, 160, 48, 0.3);
+}
+
+.budget-bar-fill.bar-full {
+    background: linear-gradient(90deg, #cc2244, var(--red));
+    box-shadow: 0 0 6px rgba(255, 68, 102, 0.3);
+}
+
+.budget-limit-label {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+}
+
+.budget-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 0;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+/* ── Top Models ───────────────────────────────────────────────── */
+.budget-top-models {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.budget-section-title {
+    font-size: var(--font-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+
+.budget-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.budget-table th {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    padding: 4px 0 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+
+.budget-table td {
+    padding: 7px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+
+.budget-table tr:last-child td { border-bottom: none; }
+
+.budget-model-name {
+    font-size: 0.78rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── Limits Form ──────────────────────────────────────────────── */
+.budget-limits-form {
+    padding-top: 14px;
+    padding-bottom: 20px;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.budget-limits-title {
+    font-size: var(--font-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+
+.budget-limits-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+    max-height: 200px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+.budget-limits-list::-webkit-scrollbar { width: 4px; }
+.budget-limits-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.budget-limit-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+}
+
+.budget-limit-name {
+    color: var(--text-primary);
+    min-width: 90px;
+    font-weight: 500;
+    flex-shrink: 0;
+}
+
+.budget-limit-row label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.budget-limit-input {
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 5px 8px;
+    font-size: 0.8rem;
+    font-family: inherit;
+    outline: none;
+    width: 70px;
+    transition: border-color var(--transition-base), box-shadow var(--transition-base);
+    backdrop-filter: blur(8px);
+    -moz-appearance: textfield;
+}
+
+.budget-limit-input::-webkit-inner-spin-button,
+.budget-limit-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+.budget-limit-input:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.budget-save-btn {
+    display: block;
+    width: 100%;
+    padding: 10px 16px;
+    background: rgba(0, 229, 200, 0.1);
+    border: 1px solid var(--border-accent);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    letter-spacing: 0.3px;
+}
+
+.budget-save-btn:hover {
+    background: rgba(0, 229, 200, 0.18);
+    border-color: rgba(0, 229, 200, 0.4);
+    box-shadow: 0 0 14px rgba(0, 229, 200, 0.1);
+}
+
+.budget-save-btn:active { transform: scale(0.98); }

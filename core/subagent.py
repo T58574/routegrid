@@ -11,6 +11,41 @@ from tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
+# Sub-agent personas: different system prompts + tool whitelists
+_PERSONAS: dict[str, dict] = {
+    "default": {
+        "prompt": (
+            "You are a focused sub-agent. Complete ONLY this specific task.\n"
+            "Use tools as needed. Be concise. Return the final answer as plain text."
+        ),
+        "tools": None,  # None = all tools
+    },
+    "researcher": {
+        "prompt": (
+            "You are a research sub-agent. Your job is to READ and GATHER information.\n"
+            "You CANNOT modify files or run dangerous commands. Only read, search, and analyze.\n"
+            "Return findings as structured text."
+        ),
+        "tools": {"read_file", "list_project", "web_search", "fetch_webpage", "list_directory"},
+    },
+    "executor": {
+        "prompt": (
+            "You are an executor sub-agent. Your job is to TAKE ACTION and MAKE CHANGES.\n"
+            "Use edit_file to modify code, execute_shell for commands. Be precise and careful.\n"
+            "Return a summary of what you changed."
+        ),
+        "tools": None,  # All tools including edit_file
+    },
+    "verifier": {
+        "prompt": (
+            "You are a verification sub-agent. Your job is to CHECK and VALIDATE.\n"
+            "Read files, run tests, check outputs. Report pass/fail with details.\n"
+            "Do NOT modify any files."
+        ),
+        "tools": {"read_file", "list_project", "execute_shell", "list_directory"},
+    },
+}
+
 
 @dataclass
 class SubAgentResult:
@@ -37,6 +72,7 @@ class SubAgent:
         max_rounds: int = 5,
         timeout: int = 120,
         on_event: Optional[Callable] = None,
+        persona: str = "default",
     ):
         self.step_id = step_id
         self.description = description
@@ -46,6 +82,7 @@ class SubAgent:
         self.max_rounds = max_rounds
         self.timeout = timeout
         self.on_event = on_event
+        self.persona = persona if persona in _PERSONAS else "default"
         self.messages: list[Message] = []
         self._tools_used: list[str] = []
         self._tokens = 0
@@ -62,17 +99,18 @@ class SubAgent:
         t0 = time.monotonic()
         self._emit("subagent_start", description=self.description)
 
-        system = (
-            "You are a focused sub-agent. Complete ONLY this specific task.\n"
-            "Use tools as needed. Be concise. Return the final answer as plain text.\n"
-            f"Task: {self.description}"
-        )
+        persona_cfg = _PERSONAS[self.persona]
+        system = f"{persona_cfg['prompt']}\nTask: {self.description}"
         self.messages = [
             Message(role="system", content=system),
             Message(role="user", content=self.description),
         ]
 
         tools_schema = self.tools.get_openai_schema(user_message=self.description)
+        # Filter tools by persona whitelist
+        if persona_cfg["tools"] is not None:
+            allowed = persona_cfg["tools"]
+            tools_schema = [t for t in tools_schema if t["function"]["name"] in allowed]
 
         try:
             result = await asyncio.wait_for(
@@ -253,6 +291,7 @@ class SubAgentCoordinator:
                     max_rounds=self.max_rounds,
                     timeout=self.timeout,
                     on_event=self.on_event,
+                    persona=getattr(step, "persona", "default"),
                 )
                 for step in group.steps
             ]

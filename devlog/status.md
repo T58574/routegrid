@@ -3,18 +3,19 @@
 **Обновлено:** 2026-02-27
 
 ## Состояние
-Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents, 5 LLM провайдеров (11 моделей), 50+ тулов, Web UI (10 разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only.
+Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~35 моделей), 50+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy без рестарта.
 
 ## Статистика
-- Python-файлов: ~46 | Тулов: 50+ | LLM моделей: 11 (5 провайдеров)
-- SQLite таблиц: 12 | REST endpoints: 20+ | ENV: 27 | Фидов: 9
+- Python-файлов: ~49 | Тулов: 50+ (31 native) | LLM моделей: ~35 (9 провайдеров)
+- SQLite таблиц: 15 | REST endpoints: 28+ | ENV: 27 | Фидов: 9
 
-## Последние изменения (session 31)
-- Architecture Graph: интерактивный D3.js граф архитектуры в Web UI
-- `GET /api/architecture` — 13 нод, 20+ рёбер, динамический LOC, 34 improvement items
-- `web/js/architecture.js` — force-directed граф, glassmorphism, hover/click, side panel
-- Новый раздел `🔬 Архитектура` (10-я секция Web UI)
-- D3.js v7 из CDN, SVG glow-фильтры, анимации, mobile breakpoint
+## Последние изменения (session 36)
+- MCP Factory: mcp_factory/ модуль — scaffold + deploy + remove кастомных MCP серверов
+- LLM tool `mcp_factory` (create, list, deploy, remove) + tool group "factory"
+- Web UI визард: 3 шага (имя/описание → инструменты с шаблонами → ревью)
+- Код-редактор в модалке, "Мои серверы" с DRAFT/LIVE бейджами
+- 6 REST endpoints: /api/mcp/factory/*
+- Hot-deploy через MCPManager.install_server() без рестарта
 
 ## Активные TODO
 

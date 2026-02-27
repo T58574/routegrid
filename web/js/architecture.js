@@ -110,6 +110,28 @@ window.NexusArchitecture = (function () {
         return panel;
     }
 
+    function _buildDiscussPrompt(node, imps, action) {
+        var label = node.label || node.id;
+        var desc = node.description || '';
+        var loc = (node.metrics && node.metrics.loc) || '?';
+        var files = (node.metrics && node.metrics.files) || '?';
+        var classes = (node.metrics && node.metrics.classes) || '?';
+        var status = node.status || 'unknown';
+        var impList = (imps && imps.items && imps.items.length)
+            ? imps.items.map(function(i) { return i.title; }).join(', ')
+            : '';
+        if (action === 'discuss') {
+            return 'Давай обсудим модуль ' + label + ' в NEXUS. ' + desc + '. Метрики: ' + loc + ' LOC, ' + files + ' файлов. Статус: ' + status + '. Какие есть мысли по развитию?';
+        }
+        if (action === 'problems') {
+            return 'Проанализируй проблемы модуля ' + label + ': ' + desc + '. Метрики: ' + loc + '/' + files + '/' + classes + '. Статус: ' + status + (impList ? '. ' + impList : '') + '. Какие проблемы видишь и как их решить?';
+        }
+        if (action === 'improve') {
+            return 'Предложи улучшения для модуля ' + label + ': ' + desc + '. Текущие идеи: ' + (impList || 'нет') + '. Предложи конкретные варианты с приоритетами.';
+        }
+        return '';
+    }
+
     function _showPanel(panel, node, improvements) {
         const color = _color(node);
         const imps = (improvements || []).find(m => m.module === node.id);
@@ -175,10 +197,24 @@ window.NexusArchitecture = (function () {
                         `).join('')}
                     </div>
                 ` : ''}
+
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid rgba(255,255,255,0.06);padding-top:16px;">
+                    <button class="arch-discuss-btn" data-action="discuss">💬 Обсудить с Нексусом</button>
+                    <button class="arch-discuss-btn" data-action="problems">🔍 Анализ проблем</button>
+                    <button class="arch-discuss-btn" data-action="improve">✨ Варианты улучшений</button>
+                </div>
             </div>
         `;
         panel.style.right = '0';
         panel.querySelector('#arch-panel-close').addEventListener('click', () => _hidePanel(panel));
+        panel.querySelectorAll('.arch-discuss-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var action = this.dataset.action;
+                var prompt = _buildDiscussPrompt(node, imps, action);
+                NexusApp.navigate('chat');
+                setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+            });
+        });
     }
 
     function _hidePanel(panel) {
@@ -192,15 +228,32 @@ window.NexusArchitecture = (function () {
 
     function render(container) {
         container.innerHTML = '';
-        container.style.position = 'relative';
+        container.style.cssText = 'display:flex;flex-direction:column;height:100%;';
 
-        const W = container.clientWidth || 900;
-        const H = container.clientHeight || 600;
+        // Header row
+        var headerRow = document.createElement('div');
+        headerRow.className = 'section-header-row';
+        headerRow.innerHTML = '<h2 class="section-title">🔬 Архитектура</h2><button class="what-is-btn" id="arch-explain-btn">❓ Что это?</button>';
+        container.appendChild(headerRow);
 
-        const panel = _buildPanel(container);
+        headerRow.querySelector('#arch-explain-btn').addEventListener('click', function() {
+            var prompt = 'Объясни архитектуру NEXUS: из каких модулей состоит система, как они взаимодействуют, и какова роль каждого компонента?';
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+        });
+
+        // Graph wrapper
+        var graphWrap = document.createElement('div');
+        graphWrap.style.cssText = 'position:relative;flex:1;';
+        container.appendChild(graphWrap);
+
+        const W = graphWrap.clientWidth || container.clientWidth || 900;
+        const H = graphWrap.clientHeight || container.clientHeight || 600;
+
+        const panel = _buildPanel(graphWrap);
 
         // Click outside panel closes it
-        container.addEventListener('click', function(e) {
+        graphWrap.addEventListener('click', function(e) {
             if (!e.target.closest('#arch-panel') && !e.target.closest('.node-group')) {
                 _hidePanel(panel);
             }
@@ -210,12 +263,12 @@ window.NexusArchitecture = (function () {
         const loading = document.createElement('div');
         loading.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;';
         loading.innerHTML = `<div style="width:40px;height:40px;border:2px solid rgba(0,229,200,0.15);border-top-color:#00e5c8;border-radius:50%;animation:arch-spin 0.8s linear infinite;margin:0 auto 12px;"></div><div style="color:#666;font-size:13px;font-family:Inter,sans-serif;">Loading architecture...</div>`;
-        container.appendChild(loading);
+        graphWrap.appendChild(loading);
 
         NexusAPI.get('/api/architecture').then(function(data) {
-            container.removeChild(loading);
+            graphWrap.removeChild(loading);
             _graphData = data;
-            _drawGraph(container, panel, data, W, H);
+            _drawGraph(graphWrap, panel, data, W, H);
         }).catch(function(err) {
             loading.innerHTML = `<div style="color:#ff4466;font-family:Inter,sans-serif;">Failed to load architecture data</div>`;
             console.error('Architecture load error:', err);

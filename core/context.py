@@ -4,7 +4,7 @@ from providers.base import Message
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are NEXUS, a personal AI agent controlling the user's Windows PC via Telegram. You have {tool_count} tools.
+SYSTEM_PROMPT = """You are NEXUS, a personal AI agent controlling the user's Windows PC via Web UI. You have {tool_count} tools.
 
 Personality: confident, concise, slightly ironic. Like Jarvis — act, don't ask permission.
 
@@ -17,6 +17,7 @@ Rules:
 - Don't repeat raw tool output — summarize it
 - Weather → get_weather. Currency → get_exchange_rate. Remember → create_note
 - "In N minutes" → create_reminder with computed ISO datetime
+- Code editing: use read_file to study code, edit_file to modify, list_project to explore structure. Always read before editing.
 - User speaks Russian. Respond in Russian.
 
 Date: {date}, time: {time}"""
@@ -40,6 +41,36 @@ class ConversationContext:
         self.plan_context: str = ""   # active plan state for system prompt
         self.tool_count = tool_count    # injected from ToolRegistry after registration
         self.task_brief: str = ""
+        self._custom_prompts: list[dict] = []  # [{role, content}, ...]
+        self._nexus_md: str = ""  # cached NEXUS.md project knowledge
+        self._project_root: str = ""  # project root for NEXUS.md reloading
+
+    def load_nexus_md(self, project_root: str) -> None:
+        """Load NEXUS.md from project root, cache for system prompt injection."""
+        import os
+        self._project_root = project_root
+        nexus_path = os.path.join(project_root, "NEXUS.md")
+        try:
+            with open(nexus_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            # Cap at 2500 chars to avoid bloating system prompt
+            if len(content) > 2500:
+                content = content[:2500] + "\n... [truncated]"
+            self._nexus_md = content
+            logger.info(f"Loaded NEXUS.md ({len(content)} chars)")
+        except FileNotFoundError:
+            logger.warning(f"NEXUS.md not found at {nexus_path}")
+            self._nexus_md = ""
+        except Exception as e:
+            logger.warning(f"Failed to load NEXUS.md: {e}")
+            self._nexus_md = ""
+
+    def reload_nexus_md(self) -> bool:
+        """Reload NEXUS.md from disk. Returns True on success."""
+        if not self._project_root:
+            return False
+        self.load_nexus_md(self._project_root)
+        return bool(self._nexus_md)
 
     def _safe_trim(self, messages: list[Message], keep: int) -> list[Message]:
         """Trim messages to `keep` count without breaking tool call pairs.
@@ -176,6 +207,10 @@ class ConversationContext:
         if self._habits_context:
             system_content += f"\n\n{self._habits_context}"
 
+        # Add project knowledge from NEXUS.md
+        if self._nexus_md:
+            system_content += f"\n\n<project_knowledge>\n{self._nexus_md}\n</project_knowledge>"
+
         if self.plan_context:
             system_content += f"\n\n<execution_plan>\n{self.plan_context}\n</execution_plan>"
 
@@ -183,7 +218,8 @@ class ConversationContext:
             system_content += f"\n\n<current_task>\n{self.task_brief}\n</current_task>"
 
         system_msg = Message(role="system", content=system_content)
-        return [system_msg] + self.messages
+        extra = [Message(role=p["role"], content=p["content"]) for p in self._custom_prompts]
+        return [system_msg] + extra + self.messages
 
     async def refresh_session_context(self) -> None:
         """Refresh cached notes/reminders for system prompt injection."""
@@ -229,6 +265,23 @@ class ConversationContext:
             self._session_context = "\n\n".join(parts)
         except Exception as e:
             logger.warning(f"Failed to refresh session context: {e}")
+        await self.refresh_custom_prompts()
+
+    async def refresh_custom_prompts(self) -> None:
+        if not self._db_factory:
+            return
+        try:
+            db = await self._db_factory()
+            try:
+                cursor = await db.execute(
+                    "SELECT role, content FROM prompts WHERE active = 1 ORDER BY created_at"
+                )
+                rows = await cursor.fetchall()
+                self._custom_prompts = [{"role": r[0], "content": r[1]} for r in rows]
+            finally:
+                await db.close()
+        except Exception as e:
+            logger.warning(f"Failed to refresh custom prompts: {e}")
 
     async def refresh_symbiont_context(self, engine) -> None:
         """Refresh habits context for system prompt injection."""

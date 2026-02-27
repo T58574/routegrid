@@ -1,0 +1,69 @@
+/* ── CSS Variables ────────────────────────────────────────────── */
+:root {
+    --bg-primary: #060609;
+    --bg-secondary: #0a0a12;
+    --bg-card: rgba(12, 12, 22, 0.7);
+    --bg-card-hover: rgba(16, 16, 28, 0.8);
+    --bg-glass: rgba(255, 255, 255, 0.03);
+    --bg-glass-hover: rgba(255, 255, 255, 0.06);
+
+    --border: rgba(255, 255, 255, 0.06);
+    --border-hover: rgba(255, 255, 255, 0.12);
+    --border-accent: rgba(0, 229, 200, 0.15);
+
+    --accent: #00e5c8;
+    --accent-glow: rgba(0, 229, 200, 0.15);
+    --accent-dim: rgba(0, 229, 200, 0.4);
+    --purple: #7c5dfa;
+    --purple-glow: rgba(124, 93, 250, 0.2);
+    --red: #ff4466;
+    --red-glow: rgba(255, 68, 102, 0.15);
+    --yellow: #f0a030;
+
+    --text-primary: #e0e0e0;
+    --text-secondary: #999;
+    --text-muted: #555;
+
+    --radius-sm: 8px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+
+    --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-glow-accent: 0 0 20px rgba(0, 229, 200, 0.08);
+    --shadow-glow-purple: 0 0 20px rgba(124, 93, 250, 0.08);
+
+    --blur: 16px;
+
+    /* Spacing */
+    --space-xs: 4px;
+    --space-sm: 8px;
+    --space-md: 16px;
+    --space-lg: 24px;
+
+    /* Font sizes */
+    --font-xs: 0.65rem;
+    --font-sm: 0.78rem;
+    --font-base: 0.875rem;
+    --font-lg: 1rem;
+    --font-xl: 1.2rem;
+
+    /* Radius extras */
+    --radius-xs: 4px;
+    --radius-pill: 20px;
+
+    /* Transitions */
+    --transition-fast: 0.15s ease;
+    --transition-base: 0.2s ease;
+    --transition-slow: 0.3s ease;
+
+    /* Z-index scale */
+    --z-header: 100;
+    --z-footer: 110;
+    --z-modal: 150;
+    --z-toast: 200;
+
+    /* Background patterns */
+    --bg-header: rgba(10, 10, 18, 0.8);
+    --bg-footer: rgba(10, 10, 18, 0.9);
+    --bg-overlay: rgba(0, 0, 0, 0.6);
+}

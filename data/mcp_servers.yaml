@@ -7,12 +7,21 @@
 # tools_filter: optional whitelist of tool names (omit = all tools)
 
 servers:
-  server-memory:
+  server-filesystem:
     transport: stdio
     command: cmd
     args:
     - /c
     - npx
     - -y
-    - '@modelcontextprotocol/server-memory'
+    - '@modelcontextprotocol/server-filesystem'
+    enabled: true
+  context7:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@upstash/context7-mcp'
     enabled: true

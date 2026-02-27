@@ -3,6 +3,7 @@ import atexit
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +16,62 @@ from mcp.client.streamable_http import streamable_http_client
 logger = logging.getLogger(__name__)
 
 
+class _MCPStderrWriter:
+    """Captures MCP server stderr via OS pipe for diagnostics.
+
+    MCP SDK passes errlog as stderr= to subprocess, which requires fileno().
+    We create a real OS pipe: write-end goes to the subprocess,
+    read-end is consumed by a background thread that logs output.
+    """
+
+    MAX_LINES = 200
+
+    def __init__(self, server_name: str, lines: list):
+        self._name = server_name
+        self._lines = lines
+        self._read_fd, self._write_fd = os.pipe()
+        self._thread: threading.Thread | None = None
+
+    def fileno(self) -> int:
+        return self._write_fd
+
+    def write(self, s: str) -> int:
+        # Fallback if called directly (not via subprocess fd)
+        self._append(s)
+        return len(s)
+
+    def flush(self) -> None:
+        pass
+
+    def start_reader(self):
+        """Start background thread reading from the pipe's read end."""
+        self._thread = threading.Thread(target=self._read_loop, daemon=True)
+        self._thread.start()
+
+    def _read_loop(self):
+        try:
+            with os.fdopen(self._read_fd, "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    self._append(line)
+        except OSError:
+            pass
+
+    def _append(self, s: str):
+        stripped = s.rstrip("\n\r")
+        if stripped:
+            logger.debug(f"MCP '{self._name}' stderr: {stripped}")
+            self._lines.append(stripped)
+            if len(self._lines) > self.MAX_LINES:
+                del self._lines[: len(self._lines) - self.MAX_LINES]
+
+    def close(self):
+        """Close write end so the reader thread exits."""
+        try:
+            os.close(self._write_fd)
+        except OSError:
+            pass
+
+
 @dataclass
 class MCPServerConnection:
     name: str
@@ -24,7 +81,9 @@ class MCPServerConnection:
     _cm_transport: Any = None
     _cm_session: Any = None
     _http_client: Any = None
+    _errlog: Any = None
     _connected: bool = False
+    _stderr_lines: list = field(default_factory=list)
 
 
 class MCPManager:
@@ -103,7 +162,7 @@ class MCPManager:
             logger.error(f"MCP '{name}': install failed — {e}")
             self._servers.pop(name, None)
             self._reload_locks.pop(name, None)
-            return False, str(e)
+            return False, self._humanize_error(e)
 
     async def uninstall_server(self, name: str) -> bool:
         """Disconnect and remove a server at runtime."""
@@ -137,6 +196,19 @@ class MCPManager:
             })
         return result
 
+    @staticmethod
+    def _humanize_error(e: Exception) -> str:
+        msg = str(e)
+        if "Errno 9" in msg or "Bad file descriptor" in msg:
+            return "Процесс сервера завершился неожиданно. Проверьте команду запуска и наличие нужного runtime (node/npx/uvx)."
+        if isinstance(e, FileNotFoundError) or "No such file" in msg or "cannot find the file" in msg.lower():
+            return "Команда запуска не найдена. Убедитесь что node/npx/uvx установлены и доступны в PATH."
+        if isinstance(e, TimeoutError) or "timed out" in msg.lower():
+            return "Сервер не ответил за 30 секунд. Возможно, зависание при инициализации."
+        if "Connection refused" in msg:
+            return "Сервер отклонил подключение. Проверьте URL и порт."
+        return msg
+
     async def _connect_server(self, server: MCPServerConnection):
         transport = server.config.get("transport", "stdio")
         try:
@@ -148,9 +220,12 @@ class MCPManager:
                     args=server.config.get("args", []),
                     env=full_env,
                 )
-                transport_cm = stdio_client(params)
+                errlog = _MCPStderrWriter(server.name, server._stderr_lines)
+                errlog.start_reader()
+                transport_cm = stdio_client(params, errlog=errlog)
                 read_stream, write_stream = await transport_cm.__aenter__()
                 server._cm_transport = transport_cm
+                server._errlog = errlog
             elif transport == "http":
                 url = server.config["url"]
                 self._validate_transport(server)
@@ -168,7 +243,10 @@ class MCPManager:
             session_cm = ClientSession(read_stream, write_stream)
             server.session = await session_cm.__aenter__()
             server._cm_session = session_cm
-            await server.session.initialize()
+            try:
+                await asyncio.wait_for(server.session.initialize(), timeout=30.0)
+            except asyncio.TimeoutError:
+                raise TimeoutError(f"initialize() timed out after 30s")
             server._connected = True
         except Exception:
             if server._cm_session:
@@ -190,18 +268,21 @@ class MCPManager:
             server._cm_transport = None
             server._cm_session = None
             server._http_client = None
+            if server._errlog:
+                server._errlog.close()
+                server._errlog = None
             server._connected = False
             raise
 
     async def _disconnect_server(self, server: MCPServerConnection):
         if server._cm_session:
             try:
-                await server._cm_session.__aexit__(None, None, None)
+                await asyncio.wait_for(server._cm_session.__aexit__(None, None, None), timeout=5.0)
             except Exception as e:
                 logger.error(f"MCP '{server.name}': session exit error — {e}")
         if server._cm_transport:
             try:
-                await server._cm_transport.__aexit__(None, None, None)
+                await asyncio.wait_for(server._cm_transport.__aexit__(None, None, None), timeout=5.0)
             except Exception as e:
                 logger.error(f"MCP '{server.name}': transport exit error — {e}")
         if server._http_client:
@@ -213,10 +294,32 @@ class MCPManager:
         server._cm_transport = None
         server._cm_session = None
         server._http_client = None
+        if server._errlog:
+            server._errlog.close()
+            server._errlog = None
         server._connected = False
 
+    def get_server_logs(self, name: str) -> list[str]:
+        """Return captured stderr lines for a server."""
+        server = self._servers.get(name)
+        return list(server._stderr_lines) if server else []
+
     async def _register_tools(self, server: MCPServerConnection):
-        result = await server.session.list_tools()
+        cmd_str = f"{server.config.get('command')} {' '.join(str(a) for a in server.config.get('args', []))}"
+        try:
+            result = await asyncio.wait_for(server.session.list_tools(), timeout=30.0)
+        except asyncio.TimeoutError:
+            logger.error(f"MCP '{server.name}': list_tools() timed out — command: {cmd_str}")
+            raise TimeoutError("list_tools() timed out after 30s")
+        except Exception as e:
+            stderr_tail = server._stderr_lines[-15:] if server._stderr_lines else []
+            logger.error(
+                f"MCP '{server.name}': list_tools() failed — {e}\n"
+                f"  command: {cmd_str}\n"
+                f"  stderr ({len(stderr_tail)} lines):\n"
+                + ("\n".join(f"    {line}" for line in stderr_tail) or "    (no output)")
+            )
+            raise
         mcp_tools = result.tools
 
         tools_filter = set(server.config.get("tools_filter", []))

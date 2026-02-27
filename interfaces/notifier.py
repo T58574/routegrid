@@ -48,6 +48,17 @@ class NotificationService:
                     dead.add(ws)
             self._ws_connections -= dead
 
+    async def send_event(self, event_type: str, data: dict) -> None:
+        payload = json.dumps({"type": event_type, **data})
+        async with self._lock:
+            dead = set()
+            for ws in self._ws_connections:
+                try:
+                    await ws.send_text(payload)
+                except Exception:
+                    dead.add(ws)
+            self._ws_connections -= dead
+
     async def _send_telegram(self, text: str, parse_mode: Optional[str]) -> None:
         if not self._bot or not self._chat_id:
             return

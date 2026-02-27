@@ -14,13 +14,14 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - `providers/` — BaseProvider ABC, GenericOpenAIProvider (all OpenAI-compatible), AnthropicProvider, GeminiProvider, quirks, loader
 - `tools/` — 29 LLM-callable tools (6 core + 23 optional), group-based filtering, registry
 - `audio/` — STT (Groq Whisper), TTS (edge-tts + ElevenLabs)
-- `memory/` — SQLite + FTS5, summarizer, storage backends (sqlite/supabase)
+- `memory/` — SQLite + FTS5, summarizer, storage backends (sqlite/supabase), `graph_builder.py` (knowledge graph link analysis)
 - `interfaces/` — notifier (WebSocket + Telegram), telegram_bot (alert-only), web_server (FastAPI + WS + REST)
 - `symbiont/` — engine, monitors (system/crypto/news), habits, briefing, feeds (9 content sources in `sources/`)
 - `scheduler/` — APScheduler jobs
 - `web/` — static frontend (Vanilla JS SPA, dark theme)
 - `data/` — `models.yaml` (LLM config), `apps.json`, `nexus.db`
 - `mcp_client/` — MCP client — connects to external MCP servers, auto-discovers tools
+- `mcp_factory/` — MCP server factory — scaffold, deploy, remove custom MCP servers; `mcp_servers/` stores generated code
 - `cli/` — Rich-based CLI output, startup display, setup commands
 - `devlog/` — session logs, status snapshot
 

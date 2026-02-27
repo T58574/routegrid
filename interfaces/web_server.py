@@ -5,24 +5,30 @@ import logging
 import re
 import os
 import subprocess
+import uuid
+import webbrowser
 import psutil
+import httpx
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query, UploadFile, File
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.requests import Request
 import uvicorn
-from memory.db import get_connection
+from memory.db import get_connection, get_graph_data, get_node_links
+from memory.graph_builder import build_session_links
 from core.orchestrator import TOOL_MARKER
 from providers.loader import reload_config, create_providers, get_routing_table
-from providers.base import TaskType
-from tools.notes import create_note, toggle_note, delete_note
+from providers.base import TaskType, Message
+from tools.notes import create_note, toggle_note, delete_note, update_note, archive_note
 from tools.reminders import create_reminder, delete_reminder
+from memory.timeline import get_timeline, get_timeline_stats
+from memory import budget as budget_module
 
 logger = logging.getLogger(__name__)
 
 _TOOL_MARKER_RE = re.compile(r"\ue000TOOL:(.+?)\ue000")
-_PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE):(.+?)\ue000", re.DOTALL)
+_PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE):(.+?)\ue000", re.DOTALL)
 _SUBAGENT_EVENT_RE = re.compile(r"\ue000(PARALLEL_PLAN|PARALLEL_PLAN_COMPLETE|SUBAGENT_EVENT):(.+?)\ue000", re.DOTALL)
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
@@ -38,7 +44,7 @@ def _make_auth_dependency(auth_token: str):
     return _check_auth
 
 
-def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None) -> FastAPI:
+def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None) -> FastAPI:
     app = FastAPI(title="NEXUS Web UI")
     app.state.orchestrator = orchestrator
     app.state.memory = memory
@@ -51,6 +57,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     app.state.user_mode = "auto"
     app.state.notifier = notifier
     app.state.mcp_manager = mcp_manager
+    app.state.session_manager = session_manager
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -60,7 +67,8 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
             "connect-src 'self' ws: wss:; "
             "img-src 'self' data: https:; "
             "media-src 'self' blob:"
@@ -68,6 +76,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         return response
 
     # ── WebSocket /ws/chat ────────────────────────────────────────────────────
+
+    async def _generate_session_name(ws, sm, session_id, text, router):
+        try:
+            name = await sm.generate_session_name(text, router)
+            if name:
+                await sm.rename_session(session_id, name)
+                asyncio.ensure_future(build_session_links(session_id, sm, router))
+                try:
+                    await ws.send_text(json.dumps({"type": "session_named", "session_id": session_id, "name": name}))
+                except Exception:
+                    pass  # WS may have closed
+        except Exception as e:
+            logger.warning(f"Session name generation failed: {e}")
 
     @app.websocket("/ws/chat")
     async def ws_chat(websocket: WebSocket):
@@ -84,7 +105,11 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         try:
             while True:
                 raw = await websocket.receive_text()
-                msg = json.loads(raw)
+                try:
+                    msg = json.loads(raw)
+                except json.JSONDecodeError:
+                    await websocket.send_text(json.dumps({"type": "error", "message": "Invalid JSON"}))
+                    continue
 
                 if msg.get("type") == "cancel":
                     cancel_event.set()
@@ -93,9 +118,18 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 if msg.get("type") == "message":
                     cancel_event.clear()
                     content = msg.get("content", "")
+                    session_id = msg.get("session_id") or ""
+                    sm = app.state.session_manager
+
+                    if sm:
+                        if not session_id:
+                            session_id = await sm.create_session()
+                        await sm.add_message(session_id, "user", content)
+
                     # Map user mode to force_light param
                     mode = app.state.user_mode
                     force_light = True if mode == "light" else (False if mode == "heavy" else None)
+                    full_response_parts = []
                     try:
                         async for chunk in orchestrator.process_message_stream(
                             content,
@@ -124,6 +158,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                                         for name in tool_names:
                                             await websocket.send_text(json.dumps({"type": "tool", "name": name}))
                                     else:
+                                        full_response_parts.append(clean)
                                         await websocket.send_text(json.dumps({"type": "chunk", "data": clean}))
                                 continue
                             tool_names = _TOOL_MARKER_RE.findall(chunk)
@@ -131,8 +166,33 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                                 for name in tool_names:
                                     await websocket.send_text(json.dumps({"type": "tool", "name": name}))
                             else:
+                                full_response_parts.append(chunk)
                                 await websocket.send_text(json.dumps({"type": "chunk", "data": chunk}))
-                        await websocket.send_text(json.dumps({"type": "done"}))
+
+                        if sm and session_id:
+                            full_response = "".join(full_response_parts)
+                            await sm.add_message(session_id, "assistant", full_response)
+                            session_info = await sm.get_session(session_id)
+                            is_first = session_info and session_info["message_count"] <= 2
+                            if is_first:
+                                asyncio.ensure_future(
+                                    _generate_session_name(websocket, sm, session_id, content, orchestrator.router)
+                                )
+
+                        stats = orchestrator.get_session_stats()
+                        ctx_win = getattr(orchestrator, '_last_context_window', 0)
+                        last_in = getattr(orchestrator, '_last_input_tokens', 0)
+                        ctx_pct = min(round(last_in / ctx_win * 100), 100) if ctx_win else 0
+                        await websocket.send_text(json.dumps({
+                            "type": "done",
+                            "session_id": session_id,
+                            "model": stats.get("last_model", ""),
+                            "provider": stats.get("last_provider", ""),
+                            "total_tokens": stats.get("total_tokens", 0),
+                            "input_tokens": stats.get("input_tokens", 0),
+                            "output_tokens": stats.get("output_tokens", 0),
+                            "context_pct": ctx_pct,
+                        }))
                     except Exception as e:
                         logger.error(f"ws_chat stream error: {e}", exc_info=True)
                         await websocket.send_text(json.dumps({"type": "error", "message": "Internal error"}))
@@ -173,12 +233,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         }
 
     @app.get("/api/notes")
-    async def get_notes(_=Depends(auth_dep)):
+    async def get_notes(request: Request, _=Depends(auth_dep)):
+        archived = request.query_params.get("archived")
         db = await get_connection()
         try:
-            cursor = await db.execute(
-                "SELECT * FROM notes ORDER BY is_done, created_at DESC"
-            )
+            if archived is not None:
+                cursor = await db.execute(
+                    "SELECT * FROM notes WHERE is_done = ? ORDER BY updated_at DESC",
+                    (int(archived),),
+                )
+            else:
+                cursor = await db.execute(
+                    "SELECT * FROM notes ORDER BY is_done, created_at DESC"
+                )
             rows = await cursor.fetchall()
             cols = [d[0] for d in cursor.description]
             return {"notes": [dict(zip(cols, row)) for row in rows]}
@@ -287,11 +354,57 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             return results
         return []
 
+    # ── Timeline endpoints ─────────────────────────────────────────────────────
+
+    @app.get("/api/timeline")
+    async def api_timeline(date: str = Query(""), _=Depends(auth_dep)):
+        if not date:
+            date = datetime.now().strftime("%Y-%m-%d")
+        return await get_timeline(date)
+
+    @app.get("/api/timeline/stats")
+    async def api_timeline_stats(period: str = Query("day"), _=Depends(auth_dep)):
+        if period not in ("day", "week", "month"):
+            period = "day"
+        return await get_timeline_stats(period)
+
     # ── REST POST endpoints ───────────────────────────────────────────────────
 
     @app.post("/api/clear")
     async def post_clear(_=Depends(auth_dep)):
         orchestrator.context.clear()
+        return {"ok": True}
+
+    # ── Sessions endpoints ────────────────────────────────────────────────────
+
+    @app.get("/api/sessions")
+    async def get_sessions(q: str = "", _=Depends(auth_dep)):
+        if q:
+            sessions = await app.state.session_manager.search_sessions(q)
+        else:
+            sessions = await app.state.session_manager.get_sessions()
+        return {"sessions": sessions}
+
+    @app.get("/api/sessions/{session_id}/messages")
+    async def get_session_messages(session_id: str, _=Depends(auth_dep)):
+        messages = await app.state.session_manager.get_messages(session_id)
+        return {"messages": messages}
+
+    @app.post("/api/sessions/new")
+    async def create_session(_=Depends(auth_dep)):
+        session_id = await app.state.session_manager.create_session()
+        return {"session_id": session_id}
+
+    @app.delete("/api/sessions/{session_id}")
+    async def delete_session(session_id: str, _=Depends(auth_dep)):
+        await app.state.session_manager.delete_session(session_id)
+        return {"ok": True}
+
+    @app.patch("/api/sessions/{session_id}")
+    async def rename_session(session_id: str, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        name = body.get("name", "")
+        await app.state.session_manager.rename_session(session_id, name)
         return {"ok": True}
 
     @app.get("/api/mode")
@@ -329,6 +442,160 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             await db.close()
         return {"ok": True, "mode": mode}
 
+    # ── Weather widget ────────────────────────────────────────────────────────
+    _wttr_cache: dict = {}
+
+    @app.get("/api/weather")
+    async def get_weather_widget(city: str | None = Query(default=None), request: Request = None, _=Depends(auth_dep)):
+        target_city = city
+        if not target_city:
+            try:
+                client_ip = request.client.host if request else "127.0.0.1"
+                if client_ip in ("127.0.0.1", "::1"):
+                    target_city = getattr(orchestrator.config, "default_city", "Moscow")
+                else:
+                    async with httpx.AsyncClient(timeout=5) as hc:
+                        geo = await hc.get(f"http://ip-api.com/json/{client_ip}?fields=city")
+                        target_city = geo.json().get("city") or "Moscow"
+            except Exception:
+                target_city = "Moscow"
+
+        cache_key = target_city.lower().strip()
+        cached = _wttr_cache.get(cache_key)
+        if cached and (datetime.now() - cached["ts"]).total_seconds() < 1800:
+            return cached["data"]
+
+        try:
+            async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "NEXUS/2.0"}) as hc:
+                resp = await hc.get(f"https://wttr.in/{target_city}?format=j1")
+                resp.raise_for_status()
+                raw = resp.json()
+            cur = raw["current_condition"][0]
+            area = raw.get("nearest_area", [{}])[0]
+            area_name = area.get("areaName", [{}])[0].get("value", target_city)
+            country = area.get("country", [{}])[0].get("value", "")
+            result = {
+                "city": f"{area_name}, {country}" if country else area_name,
+                "temp_c": int(cur["temp_C"]),
+                "feels_like_c": int(cur["FeelsLikeC"]),
+                "description": cur["weatherDesc"][0]["value"],
+                "weather_code": cur["weatherCode"],
+                "humidity": int(cur["humidity"]),
+                "wind_kmph": int(cur["windspeedKmph"]),
+                "wind_dir": cur.get("winddir16Point", ""),
+            }
+            _wttr_cache[cache_key] = {"ts": datetime.now(), "data": result}
+            return result
+        except Exception as e:
+            logger.warning(f"Weather widget fetch failed: {e}")
+            raise HTTPException(status_code=503, detail="Weather service unavailable")
+
+    # ── Daily briefing ───────────────────────────────────────────────────────
+
+    @app.get("/api/briefing")
+    async def get_briefing(_=Depends(auth_dep)):
+        today = datetime.now().strftime("%Y-%m-%d")
+        # Check if already shown today
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT value FROM app_state WHERE key = 'briefing_last_shown'"
+            )
+            row = await cursor.fetchone()
+            if row and row[0] == today:
+                return {"show": False}
+        finally:
+            await db.close()
+
+        # Gather data for briefing
+        data_parts = []
+
+        # Current time & day
+        now = datetime.now()
+        weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+        data_parts.append(f"Current time: {now.strftime('%H:%M')}, {weekdays_ru[now.weekday()]}, {now.strftime('%d.%m.%Y')}")
+
+        # Recent sessions (last 5)
+        if session_manager:
+            try:
+                sessions = await session_manager.get_sessions(limit=5)
+                if sessions:
+                    sess_info = "; ".join(
+                        f"{s.get('name') or s.get('first_message', 'unnamed')[:40]} ({s.get('message_count', 0)} msgs)"
+                        for s in sessions
+                    )
+                    data_parts.append(f"Recent sessions: {sess_info}")
+            except Exception:
+                pass
+
+        # Today's reminders
+        try:
+            db2 = await get_connection()
+            try:
+                cursor = await db2.execute(
+                    "SELECT text, remind_at FROM reminders WHERE is_done = 0 AND date(remind_at) <= date('now', 'localtime') ORDER BY remind_at"
+                )
+                rows = await cursor.fetchall()
+                if rows:
+                    rem_info = "; ".join(f"{r[0]} ({r[1]})" for r in rows[:10])
+                    data_parts.append(f"Active reminders: {rem_info}")
+            finally:
+                await db2.close()
+        except Exception:
+            pass
+
+        # Weather
+        try:
+            city = getattr(orchestrator.config, "default_city", "Moscow")
+            cache_key = city.lower().strip()
+            cached = _wttr_cache.get(cache_key)
+            if cached and (datetime.now() - cached["ts"]).total_seconds() < 1800:
+                w = cached["data"]
+                data_parts.append(f"Weather: {w['temp_c']}°C, feels like {w['feels_like_c']}°C, {w['description']}, {w['city']}")
+        except Exception:
+            pass
+
+        if len(data_parts) < 2:
+            # Not enough data, skip
+            return {"show": False}
+
+        # Call lightest LLM
+        try:
+            from providers.base import TaskType, Message
+            provider, model = orchestrator.router.select_provider(TaskType.CHAT, prefer_light=True)
+            prompt = (
+                "You are a personal assistant. Compose a short morning briefing in Russian (3-5 sentences) "
+                "based on this data: " + " | ".join(data_parts) + ". "
+                "Tone: friendly, to the point. Mention pending tasks if any, weather, upcoming reminders. "
+                "Do NOT use markdown headers. Use plain text with emoji where appropriate."
+            )
+            messages = [Message(role="user", content=prompt)]
+            result = await provider.complete(messages=messages, model=model)
+            text = result.content.strip()
+            return {
+                "show": True,
+                "text": text,
+                "generated_at": datetime.now().isoformat(),
+            }
+        except Exception as e:
+            logger.warning(f"Briefing generation failed: {e}")
+            return {"show": False}
+
+    @app.post("/api/briefing/dismiss")
+    async def dismiss_briefing(_=Depends(auth_dep)):
+        today = datetime.now().strftime("%Y-%m-%d")
+        db = await get_connection()
+        try:
+            await db.execute(
+                "INSERT INTO app_state (key, value, updated_at) VALUES ('briefing_last_shown', ?, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                (today,),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+        return {"ok": True}
+
     @app.post("/api/feeds/{name}/toggle")
     async def post_feed_toggle(name: str, request: Request, _=Depends(auth_dep)):
         body = await request.json()
@@ -346,7 +613,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/mood")
     async def post_mood(request: Request, _=Depends(auth_dep)):
         body = await request.json()
-        score = int(body.get("score", 3))
+        try:
+            score = int(body.get("score", 3))
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Invalid score value")
         if not 1 <= score <= 5:
             raise HTTPException(status_code=400, detail="score must be 1-5")
         note = str(body.get("note", ""))[:500]
@@ -431,13 +701,31 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         title = str(body.get("title", "")).strip()
         if not title:
             raise HTTPException(status_code=400, detail="title is required")
+        content = str(body.get("content", ""))
         list_name = str(body.get("list_name", "default"))
-        result = await create_note(title=title, list_name=list_name)
+        result = await create_note(title=title, content=content, list_name=list_name)
         return {"ok": True, "result": result}
 
     @app.post("/api/notes/{note_id}/toggle")
     async def post_toggle_note(note_id: int, _=Depends(auth_dep)):
         result = await toggle_note(note_id)
+        if "not found" in result:
+            raise HTTPException(status_code=404, detail=result)
+        return {"ok": True, "result": result}
+
+    @app.put("/api/notes/{note_id}")
+    async def put_update_note(note_id: int, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        title = str(body.get("title", "")).strip()
+        content = str(body.get("content", ""))
+        result = await update_note(note_id, title=title, content=content)
+        if "not found" in result:
+            raise HTTPException(status_code=404, detail=result)
+        return {"ok": True, "result": result}
+
+    @app.post("/api/notes/{note_id}/archive")
+    async def post_archive_note(note_id: int, _=Depends(auth_dep)):
+        result = await archive_note(note_id)
         if "not found" in result:
             raise HTTPException(status_code=404, detail=result)
         return {"ok": True, "result": result}
@@ -448,6 +736,91 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if "not found" in result:
             raise HTTPException(status_code=404, detail=result)
         return {"ok": True, "result": result}
+
+    # ── Prompts CRUD ──────────────────────────────────────────────────────────
+
+    @app.get("/api/prompts")
+    async def get_prompts(_=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT * FROM prompts ORDER BY created_at")
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            return {"prompts": [dict(zip(cols, row)) for row in rows]}
+        finally:
+            await db.close()
+
+    @app.post("/api/prompts")
+    async def post_create_prompt(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        name = str(body.get("name", "")).strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="name is required")
+        content = str(body.get("content", "")).strip()
+        role = str(body.get("role", "system")).strip()
+        if role not in ("system", "user", "assistant"):
+            raise HTTPException(status_code=400, detail="role must be system|user|assistant")
+        prompt_id = str(uuid.uuid4())
+        db = await get_connection()
+        try:
+            await db.execute(
+                "INSERT INTO prompts (id, name, role, content, active) VALUES (?, ?, ?, ?, 1)",
+                (prompt_id, name, role, content),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+        await orchestrator.context.refresh_custom_prompts()
+        return {"ok": True, "id": prompt_id}
+
+    @app.patch("/api/prompts/{prompt_id}")
+    async def patch_prompt(prompt_id: str, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT id FROM prompts WHERE id = ?", (prompt_id,))
+            if not await cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Prompt not found")
+            updates = []
+            params = []
+            if "name" in body:
+                updates.append("name = ?")
+                params.append(str(body["name"]).strip())
+            if "content" in body:
+                updates.append("content = ?")
+                params.append(str(body["content"]))
+            if "active" in body:
+                updates.append("active = ?")
+                params.append(int(bool(body["active"])))
+            if "role" in body:
+                role = str(body["role"]).strip()
+                if role not in ("system", "user", "assistant"):
+                    raise HTTPException(status_code=400, detail="role must be system|user|assistant")
+                updates.append("role = ?")
+                params.append(role)
+            if not updates:
+                raise HTTPException(status_code=400, detail="No valid fields to update")
+            params.append(prompt_id)
+            await db.execute(f"UPDATE prompts SET {', '.join(updates)} WHERE id = ?", params)
+            await db.commit()
+        finally:
+            await db.close()
+        await orchestrator.context.refresh_custom_prompts()
+        return {"ok": True}
+
+    @app.delete("/api/prompts/{prompt_id}")
+    async def delete_prompt_endpoint(prompt_id: str, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT id FROM prompts WHERE id = ?", (prompt_id,))
+            if not await cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Prompt not found")
+            await db.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
+            await db.commit()
+        finally:
+            await db.close()
+        await orchestrator.context.refresh_custom_prompts()
+        return {"ok": True}
 
     # ── Reminders CRUD ────────────────────────────────────────────────────────
 
@@ -557,10 +930,16 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             exe_path = app_info.installed_path
             if not os.path.isfile(exe_path):
                 raise HTTPException(status_code=404, detail=f"Executable not found: {exe_path}")
-            await asyncio.to_thread(subprocess.Popen, [exe_path])
+            try:
+                await asyncio.to_thread(subprocess.Popen, [exe_path])
+            except (FileNotFoundError, OSError) as e:
+                raise HTTPException(status_code=500, detail=f"Failed to launch: {e}")
         elif app_info.launch_cmd:
             # launch_cmd is a trusted string from apps.json, use shell
-            await asyncio.to_thread(subprocess.Popen, app_info.launch_cmd, shell=True)
+            try:
+                await asyncio.to_thread(subprocess.Popen, app_info.launch_cmd, shell=True)
+            except (FileNotFoundError, OSError) as e:
+                raise HTTPException(status_code=500, detail=f"Failed to launch: {e}")
         else:
             raise HTTPException(status_code=404, detail="App not installed")
         return {"ok": True, "name": app_info.name}
@@ -604,6 +983,15 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if not registry.set_group_enabled(f"mcp_{name}", enabled):
             raise HTTPException(status_code=404, detail=f"MCP server '{name}' not found")
         return {"ok": True, "name": name, "enabled": enabled}
+
+    @app.get("/api/mcp/servers/{name}/logs")
+    async def get_mcp_server_logs(name: str, _=Depends(auth_dep)):
+        if not re.match(r"^[a-z0-9_-]+$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        if not app.state.mcp_manager:
+            raise HTTPException(status_code=503, detail="MCP not available")
+        lines = app.state.mcp_manager.get_server_logs(name)
+        return {"name": name, "lines": lines}
 
     @app.post("/api/mcp/servers/{name}/reload")
     async def post_mcp_reload(name: str, _=Depends(auth_dep)):
@@ -719,6 +1107,82 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             raise HTTPException(status_code=404, detail=f"Server '{name}' not found in config")
         return {"ok": True, "name": name}
 
+    # ── MCP Factory (custom server builder) ──────────────────────────────────
+
+    @app.get("/api/mcp/factory/servers")
+    async def get_factory_servers(_=Depends(auth_dep)):
+        from mcp_factory.builder import _load_registry
+        registry = _load_registry()
+        servers = []
+        for name, info in registry.items():
+            servers.append({
+                "name": name,
+                "description": info.get("description", ""),
+                "tools": info.get("tools", []),
+                "deployed": info.get("deployed", False),
+            })
+        return {"servers": servers}
+
+    @app.post("/api/mcp/factory/create")
+    async def factory_create(request: Request, _=Depends(auth_dep)):
+        from mcp_factory.builder import create_server
+        body = await request.json()
+        name = body.get("name", "").strip()
+        description = body.get("description", "").strip()
+        tools_csv = body.get("tools", "").strip()
+        if not name or not description or not tools_csv:
+            raise HTTPException(status_code=400, detail="name, description, and tools are required")
+        result = create_server(name, description, tools_csv)
+        if result.startswith("Error:"):
+            raise HTTPException(status_code=400, detail=result)
+        return {"ok": True, "message": result, "name": name}
+
+    @app.post("/api/mcp/factory/deploy/{name}")
+    async def factory_deploy(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import deploy_server
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        result = await deploy_server(name, app.state.mcp_manager)
+        if result.startswith("Error:"):
+            raise HTTPException(status_code=400, detail=result)
+        return {"ok": True, "message": result, "name": name}
+
+    @app.post("/api/mcp/factory/remove/{name}")
+    async def factory_remove(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import remove_server
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        result = await remove_server(name, app.state.mcp_manager)
+        return {"ok": True, "message": result, "name": name}
+
+    @app.get("/api/mcp/factory/code/{name}")
+    async def factory_get_code(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import SERVERS_DIR
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        server_py = os.path.join(SERVERS_DIR, name, "server.py")
+        if not os.path.exists(server_py):
+            raise HTTPException(status_code=404, detail="server.py not found")
+        with open(server_py, "r", encoding="utf-8") as f:
+            code = f.read()
+        return {"name": name, "code": code}
+
+    @app.put("/api/mcp/factory/code/{name}")
+    async def factory_save_code(name: str, request: Request, _=Depends(auth_dep)):
+        from mcp_factory.builder import SERVERS_DIR
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        body = await request.json()
+        code = body.get("code", "")
+        if not code.strip():
+            raise HTTPException(status_code=400, detail="Empty code")
+        server_py = os.path.join(SERVERS_DIR, name, "server.py")
+        if not os.path.exists(os.path.dirname(server_py)):
+            raise HTTPException(status_code=404, detail="Server directory not found")
+        with open(server_py, "w", encoding="utf-8") as f:
+            f.write(code)
+        return {"ok": True, "name": name}
+
     # ── Monitors ──────────────────────────────────────────────────────────────
 
     @app.post("/api/monitors/{name}/toggle")
@@ -775,6 +1239,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def set_volume_endpoint(request: Request, _=Depends(auth_dep)):
         from tools.volume_control import set_volume, set_mute
         body = await request.json()
+        level = None
         if "level" in body:
             try:
                 level = int(body["level"])
@@ -785,7 +1250,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             await set_volume(level)
         if "muted" in body:
             await set_mute(bool(body["muted"]))
-        return {"ok": True}
+        return {"success": True, "level": level}
 
     @app.post("/api/media")
     async def media_control_endpoint(request: Request, _=Depends(auth_dep)):
@@ -1174,6 +1639,349 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         _arch_cache["ts"] = now
         _arch_cache["data"] = result
         return result
+
+    # ── Macros CRUD ─────────────────────────────────────────────────────────
+
+    @app.get("/api/macros")
+    async def get_macros(_=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT * FROM macros ORDER BY created_at DESC")
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            macros = []
+            for row in rows:
+                m = dict(zip(cols, row))
+                m["actions"] = json.loads(m.get("actions") or "[]")
+                m["active"] = bool(m.get("active", 1))
+                macros.append(m)
+            return {"macros": macros}
+        finally:
+            await db.close()
+
+    @app.post("/api/macros")
+    async def post_create_macro(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        name = str(body.get("name", "")).strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="name is required")
+        macro_id = str(uuid.uuid4())[:8]
+        trigger = str(body.get("trigger_phrase", "")).strip()
+        actions = body.get("actions", [])
+        active = 1 if body.get("active", True) else 0
+        db = await get_connection()
+        try:
+            await db.execute(
+                "INSERT INTO macros (id, name, trigger_phrase, actions, active) VALUES (?, ?, ?, ?, ?)",
+                (macro_id, name, trigger, json.dumps(actions), active),
+            )
+            await db.commit()
+            return {"ok": True, "id": macro_id}
+        finally:
+            await db.close()
+
+    @app.patch("/api/macros/{macro_id}")
+    async def patch_macro(macro_id: str, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT id FROM macros WHERE id = ?", (macro_id,))
+            if not await cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Macro not found")
+            fields = []
+            values = []
+            for key in ("name", "trigger_phrase", "active"):
+                if key in body:
+                    val = body[key]
+                    if key == "active":
+                        val = 1 if val else 0
+                    fields.append(f"{key} = ?")
+                    values.append(val)
+            if "actions" in body:
+                fields.append("actions = ?")
+                values.append(json.dumps(body["actions"]))
+            if fields:
+                fields.append("updated_at = ?")
+                values.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                values.append(macro_id)
+                await db.execute(f"UPDATE macros SET {', '.join(fields)} WHERE id = ?", values)
+                await db.commit()
+            return {"ok": True}
+        finally:
+            await db.close()
+
+    @app.delete("/api/macros/{macro_id}")
+    async def delete_macro(macro_id: str, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("DELETE FROM macros WHERE id = ?", (macro_id,))
+            await db.commit()
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Macro not found")
+            return {"ok": True}
+        finally:
+            await db.close()
+
+    @app.post("/api/macros/{macro_id}/execute")
+    async def execute_macro(macro_id: str, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT * FROM macros WHERE id = ?", (macro_id,))
+            row = await cursor.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Macro not found")
+            cols = [d[0] for d in cursor.description]
+            macro = dict(zip(cols, row))
+        finally:
+            await db.close()
+
+        actions = json.loads(macro.get("actions") or "[]")
+        results = []
+        for action in actions:
+            atype = action.get("type", "")
+            param = action.get("param", "") or action.get("url", "") or action.get("content", "") or action.get("app", "") or action.get("message", "")
+            try:
+                if atype == "open_url":
+                    await asyncio.to_thread(webbrowser.open, param)
+                    results.append({"type": atype, "ok": True})
+                elif atype == "send_message":
+                    if param and orchestrator:
+                        resp = await orchestrator.process_message(param)
+                        results.append({"type": atype, "ok": True, "response": resp})
+                    else:
+                        results.append({"type": atype, "ok": False, "error": "empty content"})
+                elif atype == "launch_app":
+                    if app.state.app_db:
+                        app_info = app.state.app_db.find_app(param)
+                        if app_info and app_info.installed and app_info.installed_path:
+                            try:
+                                await asyncio.to_thread(subprocess.Popen, [app_info.installed_path])
+                                results.append({"type": atype, "ok": True, "name": app_info.name})
+                            except (FileNotFoundError, OSError) as e:
+                                results.append({"type": atype, "ok": False, "error": f"Failed to launch: {e}"})
+                        elif app_info and app_info.launch_cmd:
+                            try:
+                                await asyncio.to_thread(subprocess.Popen, app_info.launch_cmd, shell=True)
+                                results.append({"type": atype, "ok": True, "name": app_info.name})
+                            except (FileNotFoundError, OSError) as e:
+                                results.append({"type": atype, "ok": False, "error": f"Failed to launch: {e}"})
+                        else:
+                            results.append({"type": atype, "ok": False, "error": f"App '{param}' not found or not installed"})
+                    else:
+                        results.append({"type": atype, "ok": False, "error": "App database not available"})
+                elif atype == "notify":
+                    if notifier and param:
+                        await notifier.notify(param)
+                    results.append({"type": atype, "ok": True})
+                else:
+                    results.append({"type": atype, "ok": False, "error": f"Unknown action type: {atype}"})
+            except Exception as e:
+                results.append({"type": atype, "ok": False, "error": str(e)})
+        return {"ok": True, "results": results, "name": macro.get("name", "")}
+
+    # ── Budget endpoints ──────────────────────────────────────────────────────
+
+    @app.get("/api/budget/stats")
+    async def get_budget_stats(_=Depends(auth_dep)):
+        return JSONResponse(await budget_module.get_budget_stats())
+
+    @app.get("/api/budget/limits")
+    async def get_budget_limits(_=Depends(auth_dep)):
+        return JSONResponse(await budget_module.get_budget_limits())
+
+    @app.post("/api/budget/limits")
+    async def set_budget_limit(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        provider = body.get("provider")
+        if not provider:
+            raise HTTPException(status_code=400, detail="provider is required")
+        await budget_module.set_budget_limit(
+            provider,
+            float(body.get("day_limit_usd", 0.0)),
+            float(body.get("month_limit_usd", 0.0)),
+        )
+        return {"ok": True}
+
+    # ── Budget monitor background task ────────────────────────────────────────
+
+    async def _budget_monitor():
+        while True:
+            await asyncio.sleep(300)
+            try:
+                alerts = await budget_module.check_budget_alerts()
+                for alert in alerts:
+                    if app.state.notifier:
+                        await app.state.notifier.send_event("budget_alert", alert)
+            except Exception as e:
+                logger.warning(f"Budget monitor error: {e}")
+
+    @app.on_event("startup")
+    async def _start_budget_monitor():
+        asyncio.ensure_future(_budget_monitor())
+
+    # ── Copilot (inline AI assistant for notes/prompts) ─────────────────────
+
+    @app.post("/api/copilot")
+    async def copilot_complete(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        context_type = body.get("context_type", "note")
+        full_text = body.get("full_text", "")
+        cursor_position = body.get("cursor_position", len(full_text))
+        instruction = body.get("instruction", "")
+
+        text_before = full_text[:cursor_position]
+
+        # Build system + user messages based on mode
+        if context_type == "prompt" and instruction == "clearer":
+            system = "You are a prompt engineering expert. Make this prompt clearer, more specific, and more effective. Return ONLY the improved prompt text, no explanations. Keep the original language."
+            user_msg = full_text
+        elif context_type == "prompt" and instruction == "add_examples":
+            system = "You are a prompt engineering expert. Add 2-3 relevant examples to this prompt. Return ONLY the full prompt with examples, no explanations. Keep the original language."
+            user_msg = full_text
+        elif context_type == "prompt" and instruction == "json_output":
+            system = "You are a prompt engineering expert. Rewrite this prompt to explicitly request JSON output, including a schema. Return ONLY the rewritten prompt, no explanations. Keep the original language."
+            user_msg = full_text
+        elif instruction == "improve":
+            system = "You are a writing assistant. Rewrite the text to be clearer and better structured. Return ONLY the improved text, no explanations. Keep the original language."
+            user_msg = full_text
+        elif instruction == "shorter":
+            system = "You are a writing assistant. Make the text significantly shorter, preserving key meaning. Return ONLY the shortened text, no explanations. Keep the original language."
+            user_msg = full_text
+        elif instruction == "expand":
+            system = "You are a writing assistant. Expand the text with more detail and depth. Return ONLY the expanded text, no explanations. Keep the original language."
+            user_msg = full_text
+        elif instruction:
+            system = "You are a writing assistant. Follow the instruction about the given text. Return ONLY the result, no explanations. Keep the original language."
+            user_msg = f"Text:\n{full_text}\n\nInstruction: {instruction}"
+        else:
+            stripped = text_before.rstrip()
+            if not stripped:
+                system = "You are a writing assistant. The document is empty. Write a short starting paragraph. Keep the language of the context_type hint."
+                user_msg = f"Context: {context_type}"
+            elif stripped[-1] not in '.!?:;»\"\')]\n':
+                system = "You are a writing assistant. Continue the text naturally from where it left off. Write 1-3 sentences. Return ONLY the continuation, no explanations. Match the language and style."
+                user_msg = text_before
+            else:
+                system = "You are a writing assistant. Suggest the next logical thought or paragraph. Write 1-3 sentences. Return ONLY the new text, no explanations. Match the language and style."
+                user_msg = text_before
+
+        router = app.state.orchestrator.router
+        result = router.select_provider(TaskType.CHAT, prefer_light=True)
+        if not result:
+            return JSONResponse({"error": "No provider available"}, status_code=503)
+
+        provider, model = result
+        messages = [
+            Message(role="system", content=system),
+            Message(role="user", content=user_msg),
+        ]
+
+        async def generate():
+            try:
+                if provider.supports_streaming:
+                    async for chunk in provider.stream(messages, model):
+                        yield f"data: {json.dumps({'text': chunk})}\n\n"
+                else:
+                    completion = await provider.complete(messages, model)
+                    yield f"data: {json.dumps({'text': completion.content})}\n\n"
+                yield "data: [DONE]\n\n"
+            except Exception as e:
+                logger.error(f"Copilot error: {e}")
+                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+
+        return StreamingResponse(generate(), media_type="text/event-stream")
+
+    # ── Knowledge graph endpoints ─────────────────────────────────────────────
+
+    @app.get("/api/graph")
+    async def get_graph(_=Depends(auth_dep)):
+        links = await get_graph_data()
+
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT id, name, created_at FROM sessions")
+            sessions = await cursor.fetchall()
+            cursor = await db.execute(
+                "SELECT id, title, created_at FROM notes WHERE is_done=0 OR is_done IS NULL LIMIT 200"
+            )
+            notes = await cursor.fetchall()
+        finally:
+            await db.close()
+
+        node_map = {}
+        for s in sessions:
+            nid = f"session_{s[0]}"
+            node_map[nid] = {"id": nid, "type": "session", "label": s[1] or "Unnamed", "created_at": s[2], "connections": 0}
+        for n in notes:
+            nid = f"note_{n[0]}"
+            node_map[nid] = {"id": nid, "type": "note", "label": n[1] or "Untitled", "created_at": n[2], "connections": 0}
+
+        edges = []
+        for link in links:
+            src = f"{link['source_type']}_{link['source_id']}"
+            tgt = f"{link['target_type']}_{link['target_id']}"
+            if link["target_type"] == "topic" and tgt not in node_map:
+                node_map[tgt] = {"id": tgt, "type": "topic", "label": link["target_id"].replace("_", " "), "created_at": None, "connections": 0}
+            if link["source_type"] == "topic" and src not in node_map:
+                node_map[src] = {"id": src, "type": "topic", "label": link["source_id"].replace("_", " "), "created_at": None, "connections": 0}
+            if src in node_map:
+                node_map[src]["connections"] += 1
+            if tgt in node_map:
+                node_map[tgt]["connections"] += 1
+            if src in node_map or tgt in node_map:
+                edges.append({"source": src, "target": tgt, "type": link["link_type"], "weight": link["weight"]})
+
+        max_conn = max((n["connections"] for n in node_map.values()), default=1) or 1
+        for node in node_map.values():
+            node["size"] = max(1, round(1 + 9 * node["connections"] / max_conn))
+
+        return {"nodes": list(node_map.values()), "edges": edges}
+
+    @app.get("/api/graph/node/{node_type}/{node_id}")
+    async def get_graph_node(node_type: str, node_id: str, _=Depends(auth_dep)):
+        links = await get_node_links(node_type, node_id)
+
+        db = await get_connection()
+        try:
+            if node_type == "session":
+                cursor = await db.execute(
+                    "SELECT id, name, created_at, last_active, message_count FROM sessions WHERE id=?",
+                    (node_id,)
+                )
+                row = await cursor.fetchone()
+                node = {"id": row[0], "name": row[1], "created_at": row[2], "last_active": row[3], "message_count": row[4]} if row else None
+            elif node_type == "note":
+                try:
+                    note_pk = int(node_id)
+                except ValueError:
+                    raise HTTPException(status_code=404, detail="Node not found")
+                cursor = await db.execute(
+                    "SELECT id, title, content, created_at FROM notes WHERE id=?",
+                    (note_pk,)
+                )
+                row = await cursor.fetchone()
+                node = {"id": row[0], "title": row[1], "content": row[2], "created_at": row[3]} if row else None
+            elif node_type == "topic":
+                node = {"id": node_id, "label": node_id.replace("_", " ")}
+            else:
+                node = None
+        finally:
+            await db.close()
+
+        if node is None:
+            raise HTTPException(status_code=404, detail="Node not found")
+
+        return {"node": node, "links": links}
+
+    # ── NEXUS.md refresh ────────────────────────────────────────────────────
+
+    @app.post("/api/nexus-md/refresh", dependencies=[Depends(auth_dep)])
+    async def refresh_nexus_md():
+        ctx = orchestrator.context
+        ok = ctx.reload_nexus_md()
+        if ok:
+            return {"status": "ok", "length": len(ctx._nexus_md)}
+        return {"status": "error", "message": "NEXUS.md not found or project root not set"}
 
     # ── Static files (must be last) ───────────────────────────────────────────
 

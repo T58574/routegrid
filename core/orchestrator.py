@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from typing import AsyncGenerator, Callable, Optional
 from providers.base import TaskType, CompletionResult
@@ -12,6 +13,7 @@ from core.skills import SkillRouter
 from core.planner import AgentPlanner
 from core.subagent import SubAgentCoordinator, ResultAggregator
 from utils.translator import Translator
+from memory.timeline import log_activity
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,14 @@ class Orchestrator:
         self._providers_used: set[str] = set()
         self._error_tracker: dict[str, int] = {}
         self._correction_count = 0
+        self._last_provider = ""
+        self._last_model = ""
+        self._last_input_tokens = 0
+        self._last_context_window = 0
+        self._session_id: str = "default"
+
+    def set_session_id(self, session_id: str) -> None:
+        self._session_id = session_id
 
     def get_session_stats(self) -> dict:
         return {
@@ -107,6 +117,8 @@ class Orchestrator:
             "requests": self._total_requests,
             "providers_used": list(self._providers_used),
             "subagent_tokens": self._total_subagent_tokens,
+            "last_provider": self._last_provider,
+            "last_model": self._last_model,
         }
 
     async def _try_skill_shortcut(self, content: str | list) -> str | None:
@@ -120,6 +132,63 @@ class Orchestrator:
             return await self.skill_router.execute(match)
         except Exception as e:
             logger.warning(f"Skill {match.skill_name} failed: {e}, falling back to agent")
+            return None
+
+    async def _try_macro_trigger(self, content: str | list) -> str | None:
+        """Check if message matches any macro trigger phrase. Executes macro actions if matched."""
+        if not isinstance(content, str):
+            return None
+        text = content.strip().lower()
+        if not text:
+            return None
+        try:
+            from memory.db import get_connection, _db_lock
+            async with _db_lock:
+                db = await get_connection()
+                try:
+                    cursor = await db.execute(
+                        "SELECT id, name, trigger_phrase, actions FROM macros WHERE active = 1 AND trigger_phrase != ''"
+                    )
+                    rows = await cursor.fetchall()
+                finally:
+                    await db.close()
+
+            for row in rows:
+                macro_id, name, trigger, actions_json = row
+                trigger_lower = trigger.strip().lower()
+                if not trigger_lower:
+                    continue
+                if text.startswith(trigger_lower) or text == trigger_lower:
+                    actions = json.loads(actions_json or "[]")
+                    results = []
+                    for action in actions:
+                        atype = action.get("type", "")
+                        param = action.get("param", "") or action.get("url", "") or action.get("content", "") or action.get("app", "") or action.get("message", "")
+                        if atype == "open_url":
+                            import webbrowser
+                            await asyncio.to_thread(webbrowser.open, param)
+                            results.append(f"Opened URL: {param}")
+                        elif atype == "send_message":
+                            results.append(f"Message: {param}")
+                        elif atype == "launch_app":
+                            import subprocess
+                            try:
+                                await asyncio.to_thread(
+                                    subprocess.Popen, ["cmd", "/c", "start", "", param]
+                                )
+                                results.append(f"Launched: {param}")
+                            except (FileNotFoundError, OSError) as e:
+                                results.append(f"Failed to launch {param}: {e}")
+                        elif atype == "notify":
+                            results.append(f"Notification: {param}")
+                    summary = "\n".join(f"  - {r}" for r in results) if results else "  (no actions)"
+                    asyncio.ensure_future(log_activity(
+                        "macro_executed", name, {"trigger": trigger, "actions_count": len(actions)}
+                    ))
+                    return f"Macro **{name}** executed:\n{summary}"
+            return None
+        except Exception as e:
+            logger.warning(f"Macro trigger check failed: {e}")
             return None
 
     def _detect_task_type(self, content: str | list) -> TaskType:
@@ -218,6 +287,11 @@ class Orchestrator:
             self._total_output_tokens += result.output_tokens
             self._total_requests += 1
             self._providers_used.add(result.provider or provider.name)
+            self._last_provider = result.provider or provider.name
+            self._last_model = result.model or model
+            self._last_input_tokens = result.input_tokens
+            self._last_context_window = provider.get_model_context_window(model)
+            asyncio.ensure_future(self._record_usage(result))
             return result, provider, model
         except Exception as e:
             self._classify_and_set_cooldown(provider.name, e)
@@ -226,6 +300,10 @@ class Orchestrator:
                 return None, None, None
             fallback_provider, fallback_model = route
             logger.info(f"Falling back to {fallback_provider.name}/{fallback_model}")
+            asyncio.ensure_future(log_activity(
+                "model_switched", f"Switched to {fallback_provider.name}/{fallback_model}",
+                {"from_provider": provider.name, "to_provider": fallback_provider.name, "to_model": fallback_model},
+            ))
             t0 = time.monotonic()
             result = await fallback_provider.complete(
                 messages=messages,
@@ -239,7 +317,44 @@ class Orchestrator:
             self._total_output_tokens += result.output_tokens
             self._total_requests += 1
             self._providers_used.add(result.provider or fallback_provider.name)
+            self._last_provider = result.provider or fallback_provider.name
+            self._last_model = result.model or fallback_model
+            self._last_input_tokens = result.input_tokens
+            self._last_context_window = fallback_provider.get_model_context_window(fallback_model)
+            asyncio.ensure_future(self._record_usage(result))
             return result, fallback_provider, fallback_model
+
+    def _get_model_price(self, model: str, provider: str) -> tuple[float, float]:
+        if not hasattr(self, '_price_cache'):
+            try:
+                import yaml
+                yaml_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "models.yaml")
+                with open(yaml_path) as f:
+                    cfg = yaml.safe_load(f)
+                self._price_cache = {
+                    k: (v.get("input_price_per_1m", 0.0), v.get("output_price_per_1m", 0.0))
+                    for k, v in cfg.get("model_metadata", {}).items()
+                }
+            except Exception as e:
+                logger.warning(f"Failed to load model pricing from models.yaml: {e}")
+                self._price_cache = {}
+        return self._price_cache.get(model, (0.0, 0.0))
+
+    async def _record_usage(self, result: CompletionResult) -> None:
+        try:
+            from memory.budget import record_usage
+            price_in, price_out = self._get_model_price(result.model or self._last_model, result.provider or self._last_provider)
+            cost = (result.input_tokens / 1_000_000) * price_in + (result.output_tokens / 1_000_000) * price_out
+            await record_usage(
+                provider=result.provider or self._last_provider,
+                model=result.model or self._last_model,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                cost_usd=cost,
+                session_id=self._session_id,
+            )
+        except Exception as e:
+            logger.debug(f"Usage recording failed: {e}")
 
     def _build_task_brief(self, content: str | list, task_type: TaskType, tool_calls_log: list[str]) -> str:
         text = content if isinstance(content, str) else "multimodal message"
@@ -300,6 +415,10 @@ class Orchestrator:
         for tool_id, func_name, args, tool_result in results:
             self.context.add_tool_result(tool_id, tool_result)
             tool_calls_log.append(f"{func_name}({list(args.keys())})")
+            asyncio.ensure_future(log_activity(
+                "tool_call", func_name,
+                {"args": list(args.keys()), "provider": self._last_provider, "model": self._last_model},
+            ))
 
     def _check_tool_errors(self, tool_calls_log: list[str]) -> str | None:
         """Check recent tool results for errors, return correction hint if needed."""
@@ -363,6 +482,7 @@ class Orchestrator:
         """
         self._error_tracker.clear()
         self._correction_count = 0
+        asyncio.ensure_future(log_activity("session_start", "Chat session started"))
 
         # --- Setup: translate, skill check, context ---
         context_content = content
@@ -376,6 +496,14 @@ class Orchestrator:
             query = content if isinstance(content, str) else "skill"
             await self.memory.auto_save(query, skill_result)
             yield ("skill", skill_result)
+            return
+
+        # --- Macro trigger check ---
+        macro_result = await self._try_macro_trigger(content)
+        if macro_result is not None:
+            self.context.add_message("user", context_content)
+            self.context.add_message("assistant", macro_result)
+            yield ("skill", macro_result)
             return
 
         self.context.add_message("user", context_content)
@@ -491,6 +619,48 @@ class Orchestrator:
                 return
 
             logger.info(f"LLM response: {result.provider}/{result.model}, content={len(result.content)}ch, tools={len(result.tool_calls)}")
+            logger.debug(f"stop_reason={'tool_calls' if result.tool_calls else 'end_turn'}, pending_tools={len(result.tool_calls)}")
+
+            # Guard: some OpenAI-compatible providers (e.g. Groq, Cerebras) return tool calls
+            # as JSON text in content with empty tool_calls instead of using the function calling API.
+            # Detect and convert to proper tool_calls so the loop continues correctly.
+            if result.content and not result.tool_calls:
+                stripped = result.content.strip()
+                if stripped.startswith('['):
+                    try:
+                        parsed = json.loads(stripped)
+                        if (
+                            isinstance(parsed, list) and parsed
+                            and isinstance(parsed[0], dict) and 'name' in parsed[0]
+                            and 'type' not in parsed[0]  # avoid false-positive on valid JSON responses
+                        ):
+                            logger.warning(
+                                f"Provider {result.provider}/{result.model} returned tool calls as JSON text "
+                                f"instead of structured tool_calls. Converting. Content: {stripped[:200]}"
+                            )
+                            converted = []
+                            for i, item in enumerate(parsed):
+                                if 'name' in item:
+                                    raw_args = item.get('arguments', item.get('input', item.get('parameters', {})))
+                                    converted.append({
+                                        "id": f"call_{item['name']}_{i}",
+                                        "type": "function",
+                                        "function": {
+                                            "name": item['name'],
+                                            "arguments": json.dumps(raw_args) if isinstance(raw_args, dict) else (raw_args or "{}"),
+                                        },
+                                    })
+                            if converted:
+                                result = CompletionResult(
+                                    content="",
+                                    tool_calls=converted,
+                                    provider=result.provider,
+                                    model=result.model,
+                                    input_tokens=result.input_tokens,
+                                    output_tokens=result.output_tokens,
+                                )
+                    except (json.JSONDecodeError, KeyError, TypeError):
+                        pass
 
             if not result.tool_calls:
                 # Plan step advancement
@@ -526,30 +696,16 @@ class Orchestrator:
                         yield ("tool", "auto_continue")
                     continue
 
-                # Final response — stream if applicable
-                if streaming and had_tool_calls and provider.supports_streaming:
-                    accumulated = []
-                    try:
-                        stream_messages = self.context.get_messages(memory_context)
-                        async for chunk in provider.stream(stream_messages, model):
-                            if cancel_check and cancel_check():
-                                full_response = "".join(accumulated)
-                                if full_response:
-                                    self.context.add_message("assistant", full_response)
-                                self.context.task_brief = ""
-                                return
-                            accumulated.append(chunk)
-                            yield ("chunk", chunk)
-                        full_response = "".join(accumulated)
-                    except Exception as e:
-                        logger.error(f"Streaming failed for {provider.name}: {e}")
-                        full_response = "".join(accumulated)
-                        if not full_response:
-                            yield ("text", result.content)
-                            full_response = result.content
+                # Final response.
+                # NOTE: do NOT re-call provider.stream() here. After tool rounds the context
+                # contains tool_use blocks; calling stream() without tools fails for Anthropic
+                # (API requires tools when tool_use is in history) and wastes an extra LLM call.
+                # result.content from the complete() call above is the correct final answer.
+                if streaming:
+                    yield ("chunk", result.content)
                 else:
                     yield ("text", result.content)
-                    full_response = result.content
+                full_response = result.content
 
                 self.context.add_message("assistant", full_response)
                 self.context.task_brief = ""
@@ -557,6 +713,11 @@ class Orchestrator:
                 await self.context.maybe_summarize()
                 await self.memory.auto_save(query, full_response)
                 stats = self.get_session_stats()
+                asyncio.ensure_future(log_activity(
+                    "session_end", "Chat session ended",
+                    {"provider": self._last_provider, "model": self._last_model},
+                    tokens_used=stats.get("total_tokens", 0),
+                ))
                 logger.info(f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests")
                 return
 
@@ -569,6 +730,9 @@ class Orchestrator:
                     yield ("tool", tc["function"]["name"])
 
             await self._execute_tool_calls(result.tool_calls, tool_calls_log)
+
+            if streaming:
+                yield ("tool_done", "")
 
             # Self-correction: detect tool errors, inject reflection hint
             correction_hint = self._check_tool_errors(tool_calls_log)
@@ -726,7 +890,8 @@ class Orchestrator:
                 if event_type == "tool":
                     yield TOOL_MARKER.format(name=data)
                 elif event_type in ("plan", "plan_step", "plan_complete",
-                                    "parallel_plan", "parallel_plan_complete", "subagent_event"):
+                                    "parallel_plan", "parallel_plan_complete", "subagent_event",
+                                    "tool_done"):
                     yield f"\ue000{event_type.upper()}:{data}\ue000"
                 elif event_type in ("text", "chunk", "skill", "error"):
                     yield data

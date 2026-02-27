@@ -14,6 +14,30 @@ logger = logging.getLogger(__name__)
 # PowerShell script to interact with Windows audio via IAudioEndpointVolume COM interface.
 # Uses Add-Type once to load the required .NET interop, then calls methods on the
 # default audio endpoint. This avoids any external Python dependencies.
+#
+# Vtable offsets for IAudioEndpointVolume (InterfaceIsIUnknown, after 3 IUnknown slots):
+#   0  RegisterControlChangeNotify
+#   1  UnregisterControlChangeNotify
+#   2  GetChannelCount
+#   3  SetMasterVolumeLevel
+#   4  GetMasterVolumeLevel
+#   5  SetMasterVolumeLevelScalar  ← used
+#   6  GetMasterVolumeLevelScalar  ← used
+#   7  SetChannelVolumeLevel
+#   8  GetChannelVolumeLevel
+#   9  SetChannelVolumeLevelScalar
+#  10  GetChannelVolumeLevelScalar
+#  11  GetVolumeStepInfo
+#  12  VolumeStepUp
+#  13  VolumeStepDown
+#  14  QueryHardwareSupport
+#  15  GetVolumeRange
+#  16  GetMute  ← used
+#  17  SetMute  ← used
+#
+# IMMDeviceEnumerator vtable:
+#   0  EnumAudioEndpoints
+#   1  GetDefaultAudioEndpoint  ← used
 
 _PS_AUDIO_INIT = r"""
 Add-Type -TypeDefinition @'
@@ -22,12 +46,12 @@ using System.Runtime.InteropServices;
 
 [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IAudioEndpointVolume {
-    int _0(); int _1(); int _2(); int _3(); int _4(); int _5(); int _6(); int _7(); int _8(); int _9(); int _10(); int _11(); int _12();
-    int GetMasterVolumeLevelScalar(out float level);
-    int SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
-    int _15();
-    int GetMute(out bool mute);
-    int SetMute(bool mute, ref Guid eventContext);
+    int _0(); int _1(); int _2(); int _3(); int _4();
+    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+    int GetMasterVolumeLevelScalar(out float pfLevel);
+    int _7(); int _8(); int _9(); int _10(); int _11(); int _12(); int _13(); int _14(); int _15();
+    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
 }
 
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -37,6 +61,7 @@ public interface IMMDevice {
 
 [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IMMDeviceEnumerator {
+    int _EnumAudioEndpoints();
     int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
 }
 
@@ -78,12 +103,12 @@ async def set_volume(percent: int) -> str:
 
     def _work() -> str:
         level = max(0, min(100, percent))
-        scalar = level / 100.0
+        scalar = f"{level / 100.0:.4f}"
         script = f"""
 $vol = [AudioManager]::GetVolumeObject()
 $guid = [System.Guid]::Empty
-$vol.SetMasterVolumeLevelScalar({scalar}, [ref]$guid)
-$newLevel = 0.0
+$vol.SetMasterVolumeLevelScalar([float]{scalar}, [ref]$guid)
+$newLevel = [float]0.0
 $vol.GetMasterVolumeLevelScalar([ref]$newLevel)
 Write-Output ([math]::Round($newLevel * 100))
 """

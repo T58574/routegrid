@@ -5,70 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NEXUS</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-dark.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
     <header id="header">
-        <div class="header-top">
-            <button id="menu-toggle" class="menu-btn">☰</button>
-            <h1 class="logo">N E X U S</h1>
-            <div class="header-right">
-                <div class="mode-selector">
-                    <button class="mode-btn active" data-mode="auto">Auto</button>
-                    <button class="mode-btn" data-mode="light">Light</button>
-                    <button class="mode-btn" data-mode="heavy">Heavy</button>
-                </div>
+        <div class="header-bar">
+            <h1 class="logo" id="logo-home">N E X U S</h1>
+            <div class="header-info">
                 <span id="connection-dot" class="conn-dot disconnected" title="Disconnected"></span>
-            </div>
-        </div>
-        <div class="header-toolbar">
-            <div class="toolbar-tools">
-                <button class="tool-chip" data-action="Сделай скриншот экрана" title="Скриншот">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
-                    <span>Скриншот</span>
-                </button>
-                <button class="tool-chip" data-action="Какая сейчас погода?" title="Погода">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v2m6.4 1.6l-1.4 1.4M22 12h-2M17.6 18.4l-1.4-1.4M12 22v-2M6.4 18.4l1.4-1.4M2 12h2M6.4 5.6l1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
-                    <span>Погода</span>
-                </button>
-                <div class="media-controls">
-                    <button class="media-btn" data-media="previous" title="Предыдущий">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4"/><line x1="5" y1="4" x2="5" y2="20" stroke="currentColor" stroke-width="2"/></svg>
-                    </button>
-                    <button class="media-btn media-play" data-media="play" title="Play/Pause">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
-                    </button>
-                    <button class="media-btn" data-media="next" title="Следующий">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20"/><line x1="19" y1="4" x2="19" y2="20" stroke="currentColor" stroke-width="2"/></svg>
-                    </button>
-                    <button class="media-btn volume-btn" id="mute-toggle" title="Mute">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                    </button>
-                    <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="50" title="Громкость">
+                <span id="header-mode" class="header-mode-badge">Auto</span>
+                <div id="header-weather" class="header-weather">
+                    <span class="weather-emoji">🌡️</span><span class="weather-temp">—°</span>
                 </div>
-                <button class="tool-chip" data-action="Покажи мои заметки" title="Заметки">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                    <span>Заметки</span>
-                </button>
-                <button class="tool-chip" data-action="Покажи мои напоминания" title="Напоминания">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span>Напоминания</span>
-                </button>
-                <button class="tool-chip" data-action="Что нового в новостях?" title="Новости">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/></svg>
-                    <span>Новости</span>
-                </button>
+                <span id="header-time" class="header-time">——:——</span>
             </div>
-            <button id="transcribe-btn" class="transcribe-chip" title="Транскрибация — запись и расшифровка голоса">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-                <span>Транскрибация</span>
-            </button>
-            <button id="clear-context-btn" class="clear-btn" title="Сбросить контекст">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                <span>Сброс</span>
-            </button>
         </div>
     </header>
 
@@ -115,31 +68,136 @@
         </div>
     </div>
 
-    <div id="sidebar-overlay" class="sidebar-overlay"></div>
-    <nav id="sidebar">
-        <a href="#chat" class="nav-item active" data-section="chat">💬 Чат</a>
-        <a href="#status" class="nav-item" data-section="status">📊 Статус</a>
-        <a href="#notes" class="nav-item" data-section="notes">📝 Заметки</a>
-        <a href="#feeds" class="nav-item" data-section="feeds">📡 Фиды</a>
-        <a href="#symbiont" class="nav-item" data-section="symbiont">🤖 Симбионт</a>
-        <a href="#memory" class="nav-item" data-section="memory">🧠 Память</a>
-        <a href="#apps" class="nav-item" data-section="apps">📦 Приложения</a>
-        <a href="#tools" class="nav-item" data-section="tools">🛠 Инструменты</a>
-        <a href="#marketplace" class="nav-item" data-section="marketplace">🏪 Маркетплейс</a>
-        <a href="#models" class="nav-item" data-section="models">🔧 Модели</a>
-        <a href="#architecture" class="nav-item" data-section="architecture">🔬 Архитектура</a>
+    <main id="content"></main>
+
+    <nav id="footer-nav">
+        <div class="footer-tabs">
+            <a href="#chat" class="footer-tab" data-section="chat">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Чат</span>
+            </a>
+            <a href="#notes" class="footer-tab" data-section="notes">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span>Заметки</span>
+            </a>
+            <a href="#reminders" class="footer-tab" data-section="reminders">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>Напоминания</span>
+            </a>
+            <a href="#sessions" class="footer-tab" data-section="sessions">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span>Сессии</span>
+            </a>
+            <button id="more-panel-toggle" class="footer-tab more-tab">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                <span>Ещё</span>
+            </button>
+        </div>
     </nav>
 
-    <main id="content"></main>
+    <!-- More panel overlay (slide-up) -->
+    <div id="more-panel-overlay" class="more-panel-overlay hidden">
+        <div class="more-panel">
+            <!-- Controls section -->
+            <div class="more-section">
+                <div class="more-section-label">Управление</div>
+                <div class="more-controls-row">
+                    <div class="mode-selector">
+                        <button class="mode-btn active" data-mode="auto">Auto</button>
+                        <button class="mode-btn" data-mode="light">Light</button>
+                        <button class="mode-btn" data-mode="heavy">Heavy</button>
+                    </div>
+                    <div class="more-actions">
+                        <button id="transcribe-btn" class="more-action-btn" title="Транскрибация">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                            <span>Транскрибация</span>
+                        </button>
+                        <button id="clear-context-btn" class="more-action-btn" title="Сброс контекста">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                            <span>Сброс</span>
+                        </button>
+                        <button id="timeline-btn" class="more-action-btn" title="Timeline">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            <span>Timeline</span>
+                        </button>
+                    </div>
+                </div>
+                <!-- Media controls -->
+                <div class="more-media-row">
+                    <div class="media-controls">
+                        <button class="media-btn" data-media="previous" title="Предыдущий">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4"/><line x1="5" y1="4" x2="5" y2="20" stroke="currentColor" stroke-width="2"/></svg>
+                        </button>
+                        <button class="media-btn media-play" data-media="play" title="Play/Pause">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
+                        </button>
+                        <button class="media-btn" data-media="next" title="Следующий">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20"/><line x1="19" y1="4" x2="19" y2="20" stroke="currentColor" stroke-width="2"/></svg>
+                        </button>
+                        <button class="media-btn volume-btn" id="mute-toggle" title="Mute">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                        </button>
+                        <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="50">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Category grid -->
+            <div class="more-categories">
+                <div class="more-section">
+                    <div class="more-section-label">Контент</div>
+                    <div class="more-grid">
+                        <a href="#feeds" class="more-item" data-section="feeds"><span class="more-icon">📡</span><span>Фиды</span></a>
+                        <a href="#symbiont" class="more-item" data-section="symbiont"><span class="more-icon">🤖</span><span>Симбионт</span></a>
+                        <a href="#marketplace" class="more-item" data-section="marketplace"><span class="more-icon">🏪</span><span>Маркетплейс</span></a>
+                    </div>
+                </div>
+                <div class="more-section">
+                    <div class="more-section-label">Инструменты</div>
+                    <div class="more-grid">
+                        <a href="#macros" class="more-item" data-section="macros"><span class="more-icon">⚡</span><span>Макросы</span></a>
+                        <a href="#prompts" class="more-item" data-section="prompts"><span class="more-icon">▶</span><span>Промпты</span></a>
+                        <a href="#tools" class="more-item" data-section="tools"><span class="more-icon">🛠</span><span>Инструменты</span></a>
+                    </div>
+                </div>
+                <div class="more-section">
+                    <div class="more-section-label">Система</div>
+                    <div class="more-grid">
+                        <a href="#status" class="more-item" data-section="status"><span class="more-icon">📊</span><span>Статус</span></a>
+                        <a href="#models" class="more-item" data-section="models"><span class="more-icon">🔧</span><span>Модели</span></a>
+                        <a href="#architecture" class="more-item" data-section="architecture"><span class="more-icon">🔬</span><span>Архитектура</span></a>
+                    </div>
+                </div>
+                <div class="more-section">
+                    <div class="more-section-label">Данные</div>
+                    <div class="more-grid">
+                        <a href="#memory" class="more-item" data-section="memory"><span class="more-icon">🧠</span><span>Память</span></a>
+                        <a href="#graph" class="more-item" data-section="graph"><span class="more-icon">🔗</span><span>Граф</span></a>
+                        <a href="#apps" class="more-item" data-section="apps"><span class="more-icon">📦</span><span>Приложения</span></a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
     <script src="/js/api.js"></script>
     <script src="/js/chat.js"></script>
     <script src="/js/dashboard.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
     <script src="/js/architecture.js"></script>
+    <script src="/js/graph.js"></script>
     <script src="/js/marketplace.js"></script>
+    <script src="/js/reminders.js"></script>
+    <script src="/js/sessions.js"></script>
+    <script src="/js/copilot.js"></script>
+    <script src="/js/prompts.js"></script>
+    <script src="/js/macros.js"></script>
+    <script src="/js/weather.js"></script>
+    <script src="/js/timeline.js"></script>
+    <script src="/js/budget.js"></script>
     <script src="/js/app.js"></script>
 </body>
 </html>

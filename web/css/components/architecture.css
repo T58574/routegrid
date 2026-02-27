@@ -1,0 +1,197 @@
+/* ── Architecture Graph ─────────────────────────────────────── */
+
+.arch-priority-high   { background: rgba(255, 68, 102, 0.12);  color: var(--red);    padding: 2px 8px; border-radius: var(--radius-xs); font-size: 10px; font-weight: 600; }
+.arch-priority-medium { background: rgba(240, 160, 48, 0.12);  color: var(--yellow); padding: 2px 8px; border-radius: var(--radius-xs); font-size: 10px; font-weight: 600; }
+.arch-priority-low    { background: rgba(0, 229, 200, 0.10);   color: var(--accent); padding: 2px 8px; border-radius: var(--radius-xs); font-size: 10px; font-weight: 600; }
+
+@keyframes arch-pulse {
+    0%, 100% { opacity: 0.7; transform: scale(1); }
+    50%       { opacity: 1;   transform: scale(1.07); }
+}
+
+@keyframes arch-flow {
+    to { stroke-dashoffset: -20; }
+}
+
+@keyframes arch-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ── Architecture — full class set ──────────────────────────── */
+.arch-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-secondary);
+}
+
+.arch-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.arch-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, rgba(255,255,255,0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+    pointer-events: none;
+}
+
+/* Group colors */
+.arch-group-engine       { color: #00e5c8; }
+.arch-group-capabilities { color: #7c5dfa; }
+.arch-group-data         { color: #f0a030; }
+.arch-group-interface    { color: #4a9eff; }
+.arch-group-intelligence { color: #ff4466; }
+
+/* Status badges */
+.arch-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.72em;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.arch-status::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+.arch-status-healthy     { color: #00e5c8; }
+.arch-status-healthy::before { background: #00e5c8; box-shadow: 0 0 4px #00e5c8; }
+.arch-status-needs_work  { color: #f0a030; }
+.arch-status-needs_work::before { background: #f0a030; }
+.arch-status-planned     { color: var(--text-muted); }
+.arch-status-planned::before { background: var(--text-muted); }
+
+/* Metrics (used by legend and future class-based panel) */
+.arch-metric-value {
+    font-size: 1.3em;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 4px;
+}
+.arch-metric-label {
+    font-size: 0.72em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+/* Improvements */
+.arch-improvements h4 {
+    font-size: 0.78em;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+.arch-improvement {
+    border-left: 3px solid var(--border-hover);
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--bg-glass);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+.arch-improvement:hover {
+    background: var(--bg-glass-hover);
+    border-left-color: var(--accent-dim);
+}
+.arch-improvement-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+}
+.arch-improvement-title span:first-child {
+    font-size: 0.85em;
+    font-weight: 500;
+    color: var(--text-primary);
+    flex: 1;
+    min-width: 0;
+}
+.arch-improvement p {
+    font-size: 0.78em;
+    color: var(--text-secondary);
+    line-height: 1.45;
+    margin-top: 4px;
+}
+
+.arch-effort   { display: inline-block; font-size: 0.65em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 6px; border-radius: var(--radius-xs); white-space: nowrap; background: var(--bg-glass); color: var(--text-muted); border: 1px solid var(--border); }
+.arch-category { display: inline-block; font-size: 0.65em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 6px; border-radius: var(--radius-xs); white-space: nowrap; background: rgba(124, 93, 250, 0.12); color: var(--purple); }
+
+/* Legend */
+.arch-legend {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    background: var(--bg-card);
+    backdrop-filter: blur(var(--blur));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    z-index: 50;
+    pointer-events: none;
+}
+.arch-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.75em;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.arch-legend-item:last-child { margin-bottom: 0; }
+.arch-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+/* Discuss buttons */
+.arch-discuss-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-glass);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.82rem;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+}
+
+.arch-discuss-btn:hover {
+    border-color: var(--border-accent);
+    background: rgba(0, 229, 200, 0.06);
+    color: var(--accent);
+    box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* Mobile override for .arch-panel */
+@media (max-width: 640px) {
+    .arch-panel {
+        width: 100vw;
+        right: -100vw;
+        top: 0;
+        height: 100vh;
+        z-index: 200;
+    }
+    .arch-panel.open { right: 0; }
+    .arch-legend { bottom: 10px; left: 10px; padding: 8px 10px; }
+}

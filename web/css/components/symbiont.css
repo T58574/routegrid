@@ -1,0 +1,180 @@
+/* ── Symbiont ─────────────────────────────────────────────────── */
+.section-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px;
+}
+
+/* ── Monitor items ────────────────────────────────────────────── */
+.monitor-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.monitor-item:last-child { border-bottom: none; }
+
+.monitor-icon {
+    flex-shrink: 0;
+    font-size: 1.1rem;
+}
+
+.monitor-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.monitor-label {
+    color: var(--text-primary);
+    font-size: 0.88rem;
+}
+
+.monitor-desc {
+    font-size: 0.78rem;
+}
+
+.monitor-interval {
+    font-size: 0.78rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* ── Onboarding states ────────────────────────────────────────── */
+.symbiont-onboarding {
+    padding: 8px 0;
+}
+
+.onboard-title {
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    margin-bottom: 4px;
+}
+
+.onboard-hint {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.onboard-step {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(0, 229, 200, 0.12);
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 600;
+    flex-shrink: 0;
+    border: 1px solid var(--border-accent);
+}
+
+/* ── All clear state ──────────────────────────────────────────── */
+.all-clear-state {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+}
+
+.all-clear-icon {
+    font-size: 1.4rem;
+    flex-shrink: 0;
+    opacity: 0.7;
+}
+
+.all-clear-text {
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+}
+
+/* ── Welcome banner ───────────────────────────────────────────── */
+.symbiont-welcome-banner {
+    grid-column: 1 / -1;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    backdrop-filter: blur(var(--blur));
+}
+
+.symbiont-welcome-icon {
+    font-size: 2rem;
+}
+
+.symbiont-welcome-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.symbiont-welcome-title {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-shadow: 0 0 16px rgba(0, 229, 200, 0.25);
+}
+
+.symbiont-welcome-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* ── Mood tracker extras ──────────────────────────────────────── */
+.mood-input-row {
+    margin-bottom: 12px;
+}
+
+.mood-input-label {
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+}
+
+.mood-history {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mood-entry-emoji {
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+.mood-entry-label {
+    font-size: 0.85rem;
+    flex: 1;
+    color: var(--text-primary);
+}
+
+.mood-entry-time {
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.mood-entry-note {
+    font-size: 0.82rem;
+}

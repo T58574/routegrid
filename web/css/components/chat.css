@@ -1,0 +1,399 @@
+/* ── Chat ────────────────────────────────────────────────────── */
+.chat-container {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 90px);
+}
+
+#content:has(.chat-container) {
+    overflow: hidden;
+}
+
+.messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.message {
+    max-width: 72%;
+    padding: 12px 16px;
+    border-radius: var(--radius-lg);
+    line-height: 1.6;
+    animation: fadeSlideUp 0.25s ease;
+    font-size: 0.92rem;
+}
+
+.message.user {
+    align-self: flex-end;
+    background: linear-gradient(135deg, var(--purple), #6a4ce0);
+    color: white;
+    border-bottom-right-radius: var(--radius-xs);
+    box-shadow: 0 4px 20px rgba(124, 93, 250, 0.3), 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.message.bot {
+    align-self: flex-start;
+    background: rgba(14, 14, 26, 0.6);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: var(--radius-xs);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-card);
+}
+
+.message.bot p,
+.message.bot li {
+    margin-bottom: 8px;
+}
+
+.message.bot pre {
+    background: rgba(6, 6, 9, 0.8);
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 8px 0;
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.message.bot code {
+    font-size: 0.88em;
+}
+
+.message.bot p code {
+    background: rgba(255, 255, 255, 0.07);
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border);
+}
+
+.tool-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    background: rgba(0, 229, 200, 0.05);
+    color: var(--accent);
+    border: 1px solid var(--border-accent);
+    border-radius: 20px;
+    font-size: 0.82em;
+    margin: 4px 0;
+    animation: fadeSlideUp 0.2s ease;
+    backdrop-filter: blur(8px);
+}
+
+.typing-cursor {
+    display: inline-block;
+    width: 7px;
+    height: 16px;
+    background: var(--accent);
+    border-radius: 1px;
+    animation: blink 1s infinite;
+    vertical-align: middle;
+    margin-left: 2px;
+    box-shadow: 0 0 8px rgba(0, 229, 200, 0.5);
+}
+
+@keyframes blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+}
+
+@keyframes fadeSlideUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Chat layout ────────────────────────────────────────────── */
+.chat-wrapper {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ── Sessions panel (chat sidebar) ──────────────────────────── */
+.sessions-panel {
+    width: 220px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: rgba(6, 6, 9, 0.4);
+    backdrop-filter: blur(12px);
+}
+
+.sessions-panel .sessions-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid var(--border);
+}
+
+.new-chat-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--border-accent);
+    background: rgba(0, 229, 200, 0.07);
+    color: var(--accent);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.new-chat-btn:hover {
+    background: rgba(0, 229, 200, 0.14);
+    box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.session-delete-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 0.9rem;
+    opacity: 0;
+    transition: opacity var(--transition-fast), color var(--transition-fast);
+}
+
+.session-item:hover .session-delete-btn { opacity: 1; }
+.session-delete-btn:hover { color: var(--red); }
+
+/* ── Agent response ─────────────────────────────────────────── */
+.agent-response {
+    align-self: flex-start;
+    max-width: 72%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    animation: fadeSlideUp 0.25s ease;
+}
+
+.agent-response.streaming .agent-text::after {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 16px;
+    background: var(--accent);
+    border-radius: 1px;
+    animation: blink 1s infinite;
+    vertical-align: middle;
+    margin-left: 2px;
+    box-shadow: 0 0 8px rgba(0, 229, 200, 0.5);
+}
+
+.agent-plan-container {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.agent-tools-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.agent-text {
+    background: rgba(14, 14, 26, 0.6);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: var(--radius-xs);
+    border-radius: var(--radius-lg);
+    padding: 12px 16px;
+    line-height: 1.6;
+    font-size: 0.92rem;
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-card);
+    color: var(--text-primary);
+}
+
+.agent-text:empty { display: none; }
+
+.agent-text p,
+.agent-text li {
+    margin-bottom: 8px;
+}
+
+.agent-text pre {
+    background: rgba(6, 6, 9, 0.8);
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 8px 0;
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.agent-text code { font-size: 0.88em; }
+
+.agent-text p code {
+    background: rgba(255, 255, 255, 0.07);
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border);
+}
+
+.agent-footer {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.agent-footer-visible {
+    display: flex;
+}
+
+.message-complete .agent-text {
+    border-color: var(--border);
+}
+
+/* ── Tool cards ─────────────────────────────────────────────── */
+.tool-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: 1px solid var(--border);
+    background: var(--bg-glass);
+    color: var(--text-secondary);
+    backdrop-filter: blur(8px);
+    transition: all 0.2s ease;
+}
+
+.tool-card-active {
+    border-color: var(--border-accent);
+    color: var(--accent);
+    background: rgba(0, 229, 200, 0.05);
+}
+
+.tool-card-done {
+    border-color: var(--border);
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+.tool-card-icon {
+    display: flex;
+    align-items: center;
+    opacity: 0.7;
+}
+
+.tool-card-name {
+    white-space: nowrap;
+}
+
+.tool-card-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(0, 229, 200, 0.2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: arch-spin 0.8s linear infinite;
+}
+
+@keyframes toolSpin {
+    to { transform: rotate(360deg); }
+}
+
+.tool-card-check {
+    display: flex;
+    align-items: center;
+    color: var(--accent);
+}
+
+/* ── Code blocks ────────────────────────────────────────────── */
+.code-block-wrapper {
+    position: relative;
+    margin: 8px 0;
+}
+
+.code-copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 3px 8px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border);
+    background: rgba(6, 6, 9, 0.9);
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+    backdrop-filter: blur(8px);
+}
+
+.code-block-wrapper:hover .code-copy-btn { opacity: 1; }
+
+.code-copy-btn:hover {
+    color: var(--accent);
+    border-color: var(--border-accent);
+}
+
+/* ── Typing indicator ───────────────────────────────────────── */
+.typing-msg {
+    padding: 12px 16px;
+}
+
+/* ── Context indicator ──────────────────────────────────────── */
+.ctx-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ctx-bar {
+    display: inline-block;
+    width: 48px;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 2px;
+    overflow: hidden;
+    vertical-align: middle;
+}
+
+.ctx-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.3s ease;
+}
+
+.ctx-bar-fill.green {
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(0, 229, 200, 0.4);
+}
+
+.ctx-bar-fill.yellow {
+    background: var(--yellow);
+    box-shadow: 0 0 6px rgba(240, 160, 48, 0.4);
+}
+
+.ctx-bar-fill.red {
+    background: var(--red);
+    box-shadow: 0 0 6px rgba(255, 68, 102, 0.4);
+}
+
+.ctx-pct {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}

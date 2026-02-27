@@ -44,6 +44,11 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 - `session-29` — Sub-agent parallel execution: SubAgent/Coordinator, parallel plans, Web UI lanes
 - `session-30` — MCP Client review + bugfixes: 11 fixes (4 critical, 7 important), XSS, httpx leak, import crash
 - `session-31` — Architecture Graph: D3.js интерактивный граф архитектуры в Web UI, 13 нод, 20+ рёбер, improvements
+- `session-32` — Token Budget Tracking: token_usage + budget_limits таблицы, memory/budget.py, /api/budget/*, бэкграунд монитор, budget.js виджет+модал
+- `session-33` — Knowledge Graph: entity_links таблица, graph_builder.py, /api/graph, D3 force-directed граф (3 типа узлов), таб "Граф" в Web UI
+- `session-34` — Suggestion Chips + Architecture Discussion: "Что это?" на 5 вкладках (граф, архитектура, память, фиды, инструменты), интерактивное обсуждение компонентов архитектуры с Нексусом
+- `session-35` — Code-Aware Self-Modifying: edit_file + list_project тулы, NEXUS.md injection в промпт, sub-agent персоны (researcher/executor/verifier), /api/nexus-md/refresh
+- `session-36` — MCP Factory: кастомные MCP серверы — scaffold + hot-deploy + Web UI визард (3 шага) + код-редактор + LLM tool
 
 ### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)

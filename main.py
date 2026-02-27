@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from typing import Callable, Optional
 
 from config import settings
@@ -19,6 +20,7 @@ from core.context import ConversationContext
 from core.orchestrator import Orchestrator
 from core.skills import SkillRouter
 from interfaces.web_server import create_web_app, start_web_server
+from memory.sessions import SessionManager
 from interfaces.notifier import NotificationService
 from utils.translator import Translator
 from symbiont.engine import SymbiontEngine
@@ -33,6 +35,7 @@ from symbiont.sources.hackernews_feed import HackerNewsFeed
 from symbiont.sources.rss_feed import RSS_FEEDS
 from tools.symbiont_tools import set_engine_ref
 from tools.feed_tools import set_content_manager
+from tools.factory_tools import set_mcp_manager_ref
 
 logger = logging.getLogger("NEXUS")
 
@@ -46,6 +49,8 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Initialize DB schema (notes, reminders, etc.)
     await init_db()
     startup.step("Database")
+
+    session_manager = SessionManager(get_connection)
 
     # Storage backend (auto-selects Supabase or SQLite)
     storage = await get_backend(settings)
@@ -86,6 +91,10 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         mcp_manager = None
         startup.step("MCP", status="warn", detail=str(e))
 
+    # Wire MCP manager to factory tool (for deploy/remove)
+    if mcp_manager:
+        set_mcp_manager_ref(mcp_manager)
+
     # Context with cloud persistence, summarization, and session context
     context = ConversationContext(
         storage=storage,
@@ -94,6 +103,9 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         db_connection_factory=get_connection,
         tool_count=len(tools.list_tools()),
     )
+
+    # Load NEXUS.md project knowledge into context
+    context.load_nexus_md(os.path.dirname(os.path.abspath(__file__)))
 
     # Audio
     stt = STTManager()
@@ -229,6 +241,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         auth_token=settings.web_auth_token,
         notifier=notifier,
         mcp_manager=mcp_manager,
+        session_manager=session_manager,
     )
     web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
     startup.step("Web UI")

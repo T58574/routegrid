@@ -1,0 +1,24 @@
+/* ── Responsive ──────────────────────────────────────────────── */
+@media (max-width: 768px) {
+    .menu-btn { display: flex !important; }
+
+    .message { max-width: 90%; }
+
+    .cards-grid { grid-template-columns: 1fr; }
+
+    .mode-selector { gap: 1px; }
+
+    .mode-btn {
+        padding: 4px 10px;
+        font-size: 0.78em;
+    }
+
+    .section-title { font-size: 1.1rem; }
+
+    .tool-chip span, .transcribe-chip span { display: none; }
+    .tool-chip, .transcribe-chip { padding: 6px 8px; }
+    .volume-slider { width: 50px; }
+    .media-controls { gap: 2px; padding: 2px 4px; }
+
+    .header-toolbar { padding: 4px 12px 8px; }
+}

@@ -141,11 +141,90 @@ async def init_db() -> None:
                 note TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                name TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                message_count INTEGER DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS session_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                metadata TEXT DEFAULT '{}',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id);
+
+            CREATE TABLE IF NOT EXISTS prompts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'system',
+                content TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS macros (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                trigger_phrase TEXT DEFAULT '',
+                actions TEXT DEFAULT '[]',
+                active INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS app_state (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS token_usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider TEXT,
+                model TEXT,
+                input_tokens INTEGER,
+                output_tokens INTEGER,
+                cost_usd REAL DEFAULT 0.0,
+                session_id TEXT DEFAULT 'default',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS budget_limits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider TEXT UNIQUE NOT NULL,
+                day_limit_usd REAL DEFAULT 0.0,
+                month_limit_usd REAL DEFAULT 0.0,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS entity_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                target_type TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                link_type TEXT NOT NULL,
+                weight REAL DEFAULT 1.0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(source_type, source_id, target_type, target_id, link_type)
+            );
         """)
         await db.commit()
         logger.info("Database initialized")
     finally:
         await db.close()
+
+    from memory.timeline import create_timeline_table
+    await create_timeline_table()
 
 
 async def save_message(role: str, content: str, session_id: str = "default") -> None:
@@ -191,5 +270,61 @@ async def clear_session(session_id: str = "default") -> int:
             )
             await db.commit()
             return cursor.rowcount
+        finally:
+            await db.close()
+
+
+async def add_entity_link(source_type: str, source_id: str, target_type: str, target_id: str, link_type: str, weight: float = 1.0):
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            await db.execute(
+                "INSERT OR IGNORE INTO entity_links (source_type,source_id,target_type,target_id,link_type,weight) VALUES (?,?,?,?,?,?)",
+                (source_type, source_id, target_type, target_id, link_type, weight)
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+
+async def get_graph_data() -> list[dict]:
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT source_type,source_id,target_type,target_id,link_type,weight FROM entity_links"
+            )
+            rows = await cursor.fetchall()
+            keys = ("source_type", "source_id", "target_type", "target_id", "link_type", "weight")
+            return [dict(zip(keys, row)) for row in rows]
+        finally:
+            await db.close()
+
+
+async def get_node_links(node_type: str, node_id: str) -> list[dict]:
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                """SELECT source_type,source_id,target_type,target_id,link_type,weight FROM entity_links
+                   WHERE (source_type=? AND source_id=?) OR (target_type=? AND target_id=?)""",
+                (node_type, node_id, node_type, node_id)
+            )
+            rows = await cursor.fetchall()
+            keys = ("source_type", "source_id", "target_type", "target_id", "link_type", "weight")
+            return [dict(zip(keys, row)) for row in rows]
+        finally:
+            await db.close()
+
+
+async def delete_session_links(session_id: str):
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            await db.execute(
+                "DELETE FROM entity_links WHERE (source_type='session' AND source_id=?) OR (target_type='session' AND target_id=?)",
+                (session_id, session_id)
+            )
+            await db.commit()
         finally:
             await db.close()

@@ -20,6 +20,9 @@ window.NexusAPI = (function() {
     let _onParallelPlan = null;
     let _onParallelPlanComplete = null;
     let _onSubagentEvent = null;
+    let _onToolDone = null;
+    let _onSessionNamed = null;
+    let _onBudgetAlert = null;
     let _connectionCallbacks = [];
     let _reconnectTimer = null;
 
@@ -40,6 +43,9 @@ window.NexusAPI = (function() {
         _onParallelPlan = opts.onParallelPlan || null;
         _onParallelPlanComplete = opts.onParallelPlanComplete || null;
         _onSubagentEvent = opts.onSubagentEvent || null;
+        _onToolDone = opts.onToolDone || null;
+        _onSessionNamed = opts.onSessionNamed || null;
+        _onBudgetAlert = opts.onBudgetAlert || null;
         _connect();
     }
 
@@ -57,7 +63,8 @@ window.NexusAPI = (function() {
                 const msg = JSON.parse(e.data);
                 if (msg.type === 'chunk' && _onChunk) _onChunk(msg.data);
                 else if (msg.type === 'tool' && _onTool) _onTool(msg.name);
-                else if (msg.type === 'done' && _onDone) _onDone();
+                else if (msg.type === 'done' && _onDone) _onDone(msg);
+                else if (msg.type === 'session_named' && _onSessionNamed) _onSessionNamed(msg);
                 else if (msg.type === 'error' && _onError) _onError(msg.message);
                 else if (msg.type === 'notification' && _onNotification) _onNotification(msg.text);
                 else if (msg.type === 'plan' && _onPlan) _onPlan(msg.data);
@@ -66,6 +73,8 @@ window.NexusAPI = (function() {
                 else if (msg.type === 'parallel_plan' && _onParallelPlan) _onParallelPlan(msg.data);
                 else if (msg.type === 'parallel_plan_complete' && _onParallelPlanComplete) _onParallelPlanComplete(msg.data);
                 else if (msg.type === 'subagent_event' && _onSubagentEvent) _onSubagentEvent(msg.data);
+                else if (msg.type === 'tool_done' && _onToolDone) _onToolDone(msg.data);
+                else if (msg.type === 'budget_alert' && _onBudgetAlert) _onBudgetAlert(msg);
             } catch(err) { console.error('WS parse error:', err); }
         };
         _ws.onclose = function() {
@@ -75,9 +84,9 @@ window.NexusAPI = (function() {
         _ws.onerror = function(err) { console.error('WS error:', err); };
     }
 
-    function sendMessage(text) {
+    function sendMessage(text, sessionId) {
         if (_ws && _ws.readyState === WebSocket.OPEN) {
-            _ws.send(JSON.stringify({ type: 'message', content: text }));
+            _ws.send(JSON.stringify({ type: 'message', content: text, session_id: sessionId || null }));
         }
     }
 
@@ -94,6 +103,8 @@ window.NexusAPI = (function() {
     function onConnectionChange(cb) { _connectionCallbacks.push(cb); }
 
     function onNotification(cb) { _onNotification = cb; }
+
+    function onBudgetAlert(cb) { _onBudgetAlert = cb; }
 
     async function postForm(endpoint, formData) {
         const headers = {};
@@ -128,8 +139,28 @@ window.NexusAPI = (function() {
         return resp.json();
     }
 
+    async function patch(endpoint, body) {
+        const resp = await fetch(endpoint, {
+            method: 'PATCH',
+            headers: _authHeaders(),
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+    }
+
+    async function put(endpoint, body) {
+        const resp = await fetch(endpoint, {
+            method: 'PUT',
+            headers: _authHeaders(),
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+    }
+
     return {
         connectChat, sendMessage, cancelMessage, isConnected, onConnectionChange,
-        get, post, postForm, httpDelete, getToken, onNotification,
+        get, post, put, patch, postForm, httpDelete, delete: httpDelete, getToken, onNotification, onBudgetAlert,
     };
 })();

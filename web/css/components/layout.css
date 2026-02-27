@@ -1,0 +1,8 @@
+/* ── Main content ────────────────────────────────────────────── */
+#content {
+    padding-top: 44px;
+    padding-bottom: 56px;
+    height: 100vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+}

@@ -287,6 +287,7 @@ class ParallelPlanStep:
     description: str
     group_id: int
     tools_hint: list[str] = field(default_factory=list)
+    persona: str = "default"
     status: str = "pending"  # pending, in_progress, completed, failed
     result: str = ""
     error: str = ""

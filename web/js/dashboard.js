@@ -63,7 +63,7 @@ window.NexusDashboard = (function() {
     }
 
     function showError(body, msg) {
-        body.innerHTML = '<div class="error-msg">' + (msg || 'Ошибка загрузки') + '</div>';
+        body.innerHTML = '<div class="error-msg">' + _escHtml(msg || 'Ошибка загрузки') + '</div>';
     }
 
     function showEmpty(body, msg) {
@@ -93,20 +93,20 @@ window.NexusDashboard = (function() {
             // CPU
             const cpuRow = document.createElement('div');
             cpuRow.style.marginBottom = '12px';
-            cpuRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>CPU</span><span>' + data.cpu_percent + '%</span></div>';
+            cpuRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>CPU</span><span>' + Number(data.cpu_percent) + '%</span></div>';
             cpuRow.appendChild(createProgressBar(data.cpu_percent, true));
             sys.body.appendChild(cpuRow);
 
             // RAM
             const ramRow = document.createElement('div');
             ramRow.style.marginBottom = '12px';
-            ramRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>RAM</span><span>' + data.ram_used_gb + ' / ' + data.ram_total_gb + ' ГБ</span></div>';
+            ramRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>RAM</span><span>' + Number(data.ram_used_gb) + ' / ' + Number(data.ram_total_gb) + ' ГБ</span></div>';
             ramRow.appendChild(createProgressBar(data.ram_percent, true));
             sys.body.appendChild(ramRow);
 
             // Disk
             const diskRow = document.createElement('div');
-            diskRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>Диск</span><span>' + data.disk_percent + '%</span></div>';
+            diskRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>Диск</span><span>' + Number(data.disk_percent) + '%</span></div>';
             diskRow.appendChild(createProgressBar(data.disk_percent, true));
             sys.body.appendChild(diskRow);
 
@@ -128,7 +128,7 @@ window.NexusDashboard = (function() {
             // Info
             if (data.tools_count) {
                 const info = createCard('ℹ️ Информация');
-                info.body.innerHTML = '<div class="item-list"><div style="padding:6px 0">🛠 Инструментов: ' + data.tools_count + '</div></div>';
+                info.body.innerHTML = '<div class="item-list"><div style="padding:6px 0">🛠 Инструментов: ' + Number(data.tools_count) + '</div></div>';
                 grid.appendChild(info.card);
             }
         } catch(e) {
@@ -140,26 +140,16 @@ window.NexusDashboard = (function() {
     async function renderNotes(container) {
         container.innerHTML = '<h2 class="section-title">📝 Заметки</h2>';
 
-        // Reminders section below notes
-        const wrapper = document.createElement('div');
-        wrapper.className = 'cards-grid';
-        wrapper.id = 'notes-reminders-grid';
-        container.appendChild(wrapper);
+        // Notes grid
+        const notesGrid = document.createElement('div');
+        notesGrid.className = 'notes-grid';
+        notesGrid.id = 'notes-grid';
+        container.appendChild(notesGrid);
 
-        const active = createCard('📋 Активные');
-        // Add "+" button in card header
-        const addNoteBtn = document.createElement('button');
-        addNoteBtn.className = 'crud-add-btn';
-        addNoteBtn.textContent = '+';
-        addNoteBtn.title = 'Добавить заметку';
-        active.header.appendChild(addNoteBtn);
-        showLoading(active.body);
-        wrapper.appendChild(active.card);
-
-        const done = createCard('✅ Выполненные');
-        showLoading(done.body);
-        wrapper.appendChild(done.card);
-
+        // Reminders card below notes
+        const remSection = document.createElement('div');
+        remSection.className = 'cards-grid';
+        remSection.style.marginTop = '24px';
         const remCard = createCard('⏰ Напоминания');
         const addRemBtn = document.createElement('button');
         addRemBtn.className = 'crud-add-btn';
@@ -167,141 +157,288 @@ window.NexusDashboard = (function() {
         addRemBtn.title = 'Добавить напоминание';
         remCard.header.appendChild(addRemBtn);
         showLoading(remCard.body);
-        wrapper.appendChild(remCard.card);
+        remSection.appendChild(remCard.card);
+        container.appendChild(remSection);
 
-        async function reloadNotes() {
-            showLoading(active.body);
-            showLoading(done.body);
-            try {
-                const data = await NexusAPI.get('/api/notes');
-                const notes = data.notes || [];
-                const activeNotes = notes.filter(function(n) { return !n.is_done; });
-                const doneNotes = notes.filter(function(n) { return n.is_done; });
+        // Archive toggle button
+        const archiveToggle = document.createElement('button');
+        archiveToggle.className = 'notes-archive-toggle';
+        archiveToggle.innerHTML = '🗂 Архив';
+        container.appendChild(archiveToggle);
 
-                active.body.innerHTML = '';
+        // Archive section (hidden by default)
+        const archiveSection = document.createElement('div');
+        archiveSection.className = 'notes-archive-section hidden';
+        archiveSection.innerHTML = '<h3 class="notes-archive-title">🗂 Архив</h3>';
+        const archiveGrid = document.createElement('div');
+        archiveGrid.className = 'notes-grid';
+        archiveSection.appendChild(archiveGrid);
+        container.appendChild(archiveSection);
 
-                // Inline create form (hidden by default)
-                const createForm = document.createElement('div');
-                createForm.className = 'crud-form hidden';
-                createForm.innerHTML = '<input class="crud-input" placeholder="Название заметки" />' +
-                    '<input class="crud-input" placeholder="Список (необязательно)" />' +
-                    '<div class="crud-form-actions">' +
-                    '<button class="crud-btn-submit">Добавить</button>' +
-                    '<button class="crud-btn-cancel">Отмена</button>' +
-                    '</div>';
-                active.body.appendChild(createForm);
+        archiveToggle.addEventListener('click', function() {
+            const isHidden = archiveSection.classList.toggle('hidden');
+            archiveToggle.classList.toggle('active', !isHidden);
+            if (!isHidden) reloadArchive();
+        });
 
-                addNoteBtn.onclick = function() {
-                    createForm.classList.toggle('hidden');
-                    if (!createForm.classList.contains('hidden')) {
-                        createForm.querySelector('.crud-input').focus();
-                    }
-                };
+        // FAB button
+        const fab = document.createElement('button');
+        fab.className = 'notes-fab';
+        fab.textContent = '+';
+        fab.title = 'Новая заметка';
+        container.appendChild(fab);
+        fab.addEventListener('click', function() {
+            openNoteModal(null);
+        });
 
-                createForm.querySelector('.crud-btn-submit').onclick = async function() {
-                    const title = createForm.querySelectorAll('.crud-input')[0].value.trim();
-                    const listName = createForm.querySelectorAll('.crud-input')[1].value.trim() || 'default';
-                    if (!title) return;
+        // ── Note modal ──
+
+        var _saveTimer = null;
+        var _currentNote = null;
+
+        function openNoteModal(note) {
+            _currentNote = note;
+
+            // Overlay
+            var overlay = document.createElement('div');
+            overlay.className = 'note-modal-overlay';
+            overlay.id = 'note-modal-overlay';
+
+            var modal = document.createElement('div');
+            modal.className = 'note-modal';
+
+            // Title input
+            var titleInput = document.createElement('input');
+            titleInput.className = 'note-modal-title';
+            titleInput.placeholder = 'Заголовок заметки';
+            titleInput.value = note ? note.title : '';
+
+            // Status indicator
+            var status = document.createElement('div');
+            status.className = 'note-modal-status';
+            status.textContent = note ? 'Сохранено' : '';
+
+            // Textarea
+            var textarea = document.createElement('textarea');
+            textarea.className = 'note-modal-textarea';
+            textarea.placeholder = 'Начните писать...';
+            textarea.value = note ? (note.content || '') : '';
+
+            // Autosave with debounce
+            function scheduleSave() {
+                if (!_currentNote) return;
+                status.textContent = 'Сохраняется...';
+                status.className = 'note-modal-status saving';
+                clearTimeout(_saveTimer);
+                _saveTimer = setTimeout(async function() {
                     try {
-                        await NexusAPI.post('/api/notes', { title: title, list_name: listName });
-                        createForm.classList.add('hidden');
-                        createForm.querySelectorAll('.crud-input').forEach(function(i) { i.value = ''; });
+                        await NexusAPI.put('/api/notes/' + _currentNote.id, {
+                            title: titleInput.value.trim() || 'Без названия',
+                            content: textarea.value
+                        });
+                        status.textContent = 'Сохранено';
+                        status.className = 'note-modal-status saved';
+                    } catch(e) {
+                        status.textContent = 'Ошибка сохранения';
+                        status.className = 'note-modal-status error';
+                    }
+                }, 2000);
+            }
+
+            textarea.addEventListener('input', scheduleSave);
+            titleInput.addEventListener('input', scheduleSave);
+
+            // Actions bar
+            var actions = document.createElement('div');
+            actions.className = 'note-modal-actions';
+
+            var deleteBtn = document.createElement('button');
+            deleteBtn.className = 'note-modal-btn danger';
+            deleteBtn.innerHTML = '🗑 Удалить';
+
+            var discussBtn = document.createElement('button');
+            discussBtn.className = 'note-modal-btn';
+            discussBtn.innerHTML = '💬 Обсудить с Нексусом';
+
+            var archiveBtn = document.createElement('button');
+            archiveBtn.className = 'note-modal-btn';
+            archiveBtn.innerHTML = '📦 В архив';
+
+            if (note) {
+                deleteBtn.addEventListener('click', async function() {
+                    if (!confirm('Удалить заметку «' + (note.title || 'Без названия') + '»?')) return;
+                    try {
+                        await NexusAPI.httpDelete('/api/notes/' + note.id);
+                        closeModal();
+                        reloadNotes();
+                        reloadArchive();
+                    } catch(e) { console.error(e); }
+                });
+
+                discussBtn.addEventListener('click', function() {
+                    var text = 'Обсудим мою заметку:\n\n**' + (titleInput.value || note.title) + '**\n\n' + textarea.value;
+                    closeModal();
+                    NexusApp.navigate('chat');
+                    setTimeout(function() { NexusChat.sendQuickAction(text); }, 100);
+                });
+
+                archiveBtn.addEventListener('click', async function() {
+                    try {
+                        await NexusAPI.post('/api/notes/' + note.id + '/archive');
+                        closeModal();
+                        reloadNotes();
+                        reloadArchive();
+                    } catch(e) { console.error(e); }
+                });
+
+                if (note.is_done) {
+                    archiveBtn.innerHTML = '📦 Из архива';
+                }
+            }
+
+            actions.appendChild(deleteBtn);
+            actions.appendChild(discussBtn);
+            actions.appendChild(archiveBtn);
+
+            // Header row with status
+            var headerRow = document.createElement('div');
+            headerRow.className = 'note-modal-header';
+            headerRow.appendChild(titleInput);
+            headerRow.appendChild(status);
+
+            modal.appendChild(headerRow);
+            modal.appendChild(textarea);
+            if (note) {
+                modal.appendChild(actions);
+            } else {
+                // For new notes — show a create button
+                var createActions = document.createElement('div');
+                createActions.className = 'note-modal-actions';
+                var createBtn = document.createElement('button');
+                createBtn.className = 'note-modal-btn primary';
+                createBtn.textContent = 'Создать';
+                createBtn.addEventListener('click', async function() {
+                    var t = titleInput.value.trim();
+                    if (!t) { titleInput.focus(); return; }
+                    try {
+                        await NexusAPI.post('/api/notes', { title: t, content: textarea.value });
+                        closeModal();
                         reloadNotes();
                     } catch(e) { console.error(e); }
-                };
+                });
+                var cancelBtn = document.createElement('button');
+                cancelBtn.className = 'note-modal-btn';
+                cancelBtn.textContent = 'Отмена';
+                cancelBtn.addEventListener('click', closeModal);
+                createActions.appendChild(cancelBtn);
+                createActions.appendChild(createBtn);
+                modal.appendChild(createActions);
+            }
 
-                createForm.querySelector('.crud-btn-cancel').onclick = function() {
-                    createForm.classList.add('hidden');
-                };
+            overlay.appendChild(modal);
+            document.body.appendChild(overlay);
 
-                if (activeNotes.length) {
-                    const list = document.createElement('ul');
-                    list.className = 'item-list';
-                    activeNotes.forEach(function(n) {
-                        const li = document.createElement('li');
-                        const cb = document.createElement('input');
-                        cb.type = 'checkbox';
-                        cb.className = 'crud-checkbox';
-                        cb.addEventListener('change', async function() {
-                            try {
-                                await NexusAPI.post('/api/notes/' + n.id + '/toggle');
-                                reloadNotes();
-                            } catch(e) { console.error(e); }
-                        });
-                        const titleSpan = document.createElement('span');
-                        titleSpan.style.flex = '1';
-                        titleSpan.textContent = n.title;
-                        const delBtn = document.createElement('button');
-                        delBtn.className = 'crud-del-btn';
-                        delBtn.textContent = '×';
-                        delBtn.title = 'Удалить';
-                        delBtn.addEventListener('click', async function() {
-                            try {
-                                await NexusAPI.httpDelete('/api/notes/' + n.id);
-                                reloadNotes();
-                            } catch(e) { console.error(e); }
-                        });
-                        li.appendChild(cb);
-                        li.appendChild(titleSpan);
-                        if (n.list_name && n.list_name !== 'default') {
-                            const badge = document.createElement('span');
-                            badge.className = 'badge';
-                            badge.textContent = n.list_name;
-                            li.appendChild(badge);
-                        }
-                        li.appendChild(delBtn);
-                        list.appendChild(li);
-                    });
-                    active.body.appendChild(list);
-                } else {
-                    const empty = document.createElement('div');
-                    empty.className = 'text-muted';
-                    empty.style.padding = '12px 0';
-                    empty.textContent = 'Нет активных заметок';
-                    active.body.appendChild(empty);
+            // Attach copilot to textarea
+            if (window.NexusCopilot) {
+                NexusCopilot.attach(textarea, 'note');
+            }
+
+            // Focus
+            if (note) {
+                textarea.focus();
+            } else {
+                titleInput.focus();
+            }
+
+            // Close on overlay click
+            overlay.addEventListener('click', function(e) {
+                if (e.target === overlay) closeModal();
+            });
+
+            // Close on Escape (skip if copilot is active)
+            function onKey(e) {
+                if (e.key === 'Escape') {
+                    var activeGhost = modal.querySelector('.copilot-ghost-overlay.active');
+                    var activePopup = modal.querySelector('.copilot-popup');
+                    if (activeGhost || activePopup) return;
+                    closeModal();
                 }
+            }
+            document.addEventListener('keydown', onKey);
+            overlay._onKey = onKey;
+        }
 
-                done.body.innerHTML = '';
-                if (doneNotes.length) {
-                    const list = document.createElement('ul');
-                    list.className = 'item-list';
-                    doneNotes.forEach(function(n) {
-                        const li = document.createElement('li');
-                        li.className = 'item-done';
-                        const cb = document.createElement('input');
-                        cb.type = 'checkbox';
-                        cb.className = 'crud-checkbox';
-                        cb.checked = true;
-                        cb.addEventListener('change', async function() {
-                            try {
-                                await NexusAPI.post('/api/notes/' + n.id + '/toggle');
-                                reloadNotes();
-                            } catch(e) { console.error(e); }
-                        });
-                        const titleSpan = document.createElement('span');
-                        titleSpan.style.flex = '1';
-                        titleSpan.textContent = n.title;
-                        const delBtn = document.createElement('button');
-                        delBtn.className = 'crud-del-btn';
-                        delBtn.textContent = '×';
-                        delBtn.addEventListener('click', async function() {
-                            try {
-                                await NexusAPI.httpDelete('/api/notes/' + n.id);
-                                reloadNotes();
-                            } catch(e) { console.error(e); }
-                        });
-                        li.appendChild(cb);
-                        li.appendChild(titleSpan);
-                        li.appendChild(delBtn);
-                        list.appendChild(li);
-                    });
-                    done.body.appendChild(list);
+        function closeModal() {
+            clearTimeout(_saveTimer);
+            var overlay = document.getElementById('note-modal-overlay');
+            if (overlay) {
+                if (overlay._onKey) document.removeEventListener('keydown', overlay._onKey);
+                overlay.classList.add('closing');
+                setTimeout(function() { overlay.remove(); }, 150);
+            }
+            _currentNote = null;
+        }
+
+        // ── Render note cards ──
+
+        function renderNoteCard(note, targetGrid) {
+            var card = document.createElement('div');
+            card.className = 'note-card';
+
+            var title = document.createElement('div');
+            title.className = 'note-card-title';
+            title.textContent = note.title || 'Без названия';
+
+            var preview = document.createElement('div');
+            preview.className = 'note-card-preview';
+            preview.textContent = note.content ? note.content.substring(0, 200) : '';
+
+            var date = document.createElement('div');
+            date.className = 'note-card-date';
+            date.textContent = timeAgo(note.updated_at || note.created_at);
+
+            card.appendChild(title);
+            if (note.content) card.appendChild(preview);
+            card.appendChild(date);
+
+            card.addEventListener('click', function() {
+                openNoteModal(note);
+            });
+
+            targetGrid.appendChild(card);
+        }
+
+        async function reloadNotes() {
+            notesGrid.innerHTML = '<div class="loading"><span class="loading-spinner"></span></div>';
+            try {
+                var data = await NexusAPI.get('/api/notes?archived=0');
+                var notes = data.notes || [];
+                notesGrid.innerHTML = '';
+
+                if (notes.length) {
+                    notes.forEach(function(n) { renderNoteCard(n, notesGrid); });
                 } else {
-                    showEmpty(done.body, 'Нет выполненных заметок');
+                    notesGrid.innerHTML = '<div class="notes-empty">Нет заметок. Нажмите + чтобы создать.</div>';
                 }
             } catch(e) {
-                showError(active.body, e.message);
-                showError(done.body, e.message);
+                notesGrid.innerHTML = '<div class="error-msg">' + (e.message || 'Ошибка загрузки') + '</div>';
+            }
+        }
+
+        async function reloadArchive() {
+            archiveGrid.innerHTML = '<div class="loading"><span class="loading-spinner"></span></div>';
+            try {
+                var data = await NexusAPI.get('/api/notes?archived=1');
+                var notes = data.notes || [];
+                archiveGrid.innerHTML = '';
+
+                if (notes.length) {
+                    notes.forEach(function(n) { renderNoteCard(n, archiveGrid); });
+                } else {
+                    archiveGrid.innerHTML = '<div class="notes-empty">Архив пуст</div>';
+                }
+            } catch(e) {
+                archiveGrid.innerHTML = '<div class="error-msg">' + (e.message || 'Ошибка') + '</div>';
             }
         }
 
@@ -400,8 +537,19 @@ window.NexusDashboard = (function() {
     }
 
     async function renderMemory(container) {
-        container.innerHTML = '<h2 class="section-title">🧠 Память</h2><div class="cards-grid" id="memory-grid"></div>';
+        container.innerHTML =
+            '<div class="section-header-row">' +
+                '<h2 class="section-title">🧠 Память</h2>' +
+                '<button class="what-is-btn" id="memory-explain-btn">❓ Что это?</button>' +
+            '</div>' +
+            '<div class="cards-grid" id="memory-grid"></div>';
         const grid = container.querySelector('#memory-grid');
+        var memoryExplainBtn = container.querySelector('#memory-explain-btn');
+        memoryExplainBtn.addEventListener('click', function() {
+            var prompt = 'Объясни мне систему памяти NEXUS: как работает SQLite + FTS5, что хранится в таблицах, как используется в контексте разговора, и что такое граф знаний.';
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+        });
 
         const searchCard = createCard('🔍 Поиск памяти');
         grid.appendChild(searchCard.card);
@@ -516,8 +664,21 @@ window.NexusDashboard = (function() {
     }
 
     async function renderFeeds(container) {
-        container.innerHTML = '<h2 class="section-title">📡 Контент-фиды</h2><div class="cards-grid" id="feeds-grid"></div>';
+        container.innerHTML =
+            '<div class="section-header-row">' +
+                '<h2 class="section-title">📡 Контент-фиды</h2>' +
+                '<button class="what-is-btn" id="feeds-explain-btn">❓ Что это?</button>' +
+            '</div>' +
+            '<div class="cards-grid" id="feeds-grid"></div>';
         const grid = container.querySelector('#feeds-grid');
+        var _feedsLoadedData = null;
+        var feedsExplainBtn = container.querySelector('#feeds-explain-btn');
+        feedsExplainBtn.addEventListener('click', function() {
+            var count = _feedsLoadedData ? Object.keys(_feedsLoadedData.feeds || {}).length : 0;
+            var prompt = 'Объясни мне фиды контента в NEXUS: ' + count + ' источников, что это за контент и как им пользоваться.';
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+        });
 
         const controls = createCard('🎛 Управление фидами');
         showLoading(controls.body);
@@ -529,7 +690,7 @@ window.NexusDashboard = (function() {
 
         try {
             const [feedData, itemsData] = await Promise.all([
-                NexusAPI.get('/api/feeds'),
+                NexusAPI.get('/api/feeds').then(function(d) { _feedsLoadedData = d; return d; }),
                 NexusAPI.get('/api/feeds/items?limit=15'),
             ]);
 
@@ -558,7 +719,10 @@ window.NexusDashboard = (function() {
                     row.appendChild(info);
                     row.appendChild(refreshBtn);
                     row.appendChild(createToggle(f.enabled, function(checked) {
-                        NexusAPI.post('/api/feeds/' + encodeURIComponent(name) + '/toggle', { enabled: checked }).catch(console.error);
+                        NexusAPI.post('/api/feeds/' + encodeURIComponent(name) + '/toggle', { enabled: checked }).catch(function(err) {
+                            console.error(err);
+                            NexusApp.showToast('Не удалось изменить статус фида');
+                        });
                     }));
                     controls.body.appendChild(row);
                 });
@@ -597,24 +761,41 @@ window.NexusDashboard = (function() {
     }
 
     async function renderSymbiont(container) {
-        container.innerHTML = '<h2 class="section-title">🤖 Симбионт</h2><div class="cards-grid" id="symbiont-grid"></div>';
+        container.innerHTML =
+            '<div class="section-header-row">' +
+                '<h2 class="section-title">🤖 Симбионт</h2>' +
+                '<button class="what-is-btn" id="symbiont-explain-btn">❓ Что это?</button>' +
+            '</div>' +
+            '<div class="cards-grid" id="symbiont-grid"></div>';
         const grid = container.querySelector('#symbiont-grid');
+        const explainBtn = container.querySelector('#symbiont-explain-btn');
+
+        var _loadedData = null;
+        explainBtn.addEventListener('click', function() {
+            var prompt = _buildSymbiontPrompt(_loadedData);
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+        });
 
         const mon = createCard('📡 Мониторы');
+        _addCardDesc(mon.header, 'Фоновые агенты — следят за системой, крипто и новостями в реальном времени');
         showLoading(mon.body);
         grid.appendChild(mon.card);
 
-        const alerts = createCard('⚠️ Алерты');
-        showLoading(alerts.body);
-        grid.appendChild(alerts.card);
+        const alertsCard = createCard('⚠️ Алерты');
+        _addCardDesc(alertsCard.header, 'Срабатывают когда монитор замечает что-то важное');
+        showLoading(alertsCard.body);
+        grid.appendChild(alertsCard.card);
 
-        const habits = createCard('🧩 Привычки');
-        showLoading(habits.body);
-        grid.appendChild(habits.card);
+        const habitsCard = createCard('🧩 Привычки');
+        _addCardDesc(habitsCard.header, 'Паттерны твоего поведения, выученные Нексусом автоматически');
+        showLoading(habitsCard.body);
+        grid.appendChild(habitsCard.card);
 
-        const mood = createCard('😊 Mood');
-        showLoading(mood.body);
-        grid.appendChild(mood.card);
+        const moodCard = createCard('😊 Настроение');
+        _addCardDesc(moodCard.header, 'Личный трекер эмоций — используется в утреннем брифинге');
+        showLoading(moodCard.body);
+        grid.appendChild(moodCard.card);
 
         try {
             const [monData, alertsData, habitsData, moodData] = await Promise.all([
@@ -623,50 +804,87 @@ window.NexusDashboard = (function() {
                 NexusAPI.get('/api/habits'),
                 NexusAPI.get('/api/mood?days=30'),
             ]);
+            _loadedData = { monData, alertsData, habitsData, moodData };
 
-            // Monitors
-            mon.body.innerHTML = '';
             const monitors = monData.monitors || [];
+            const alertList = alertsData.alerts || [];
+            const patternList = habitsData.habits || [];
+            const moodEntries = moodData.entries || [];
+            const isEmpty = alertList.length === 0 && patternList.length === 0 && moodEntries.length === 0;
+
+            // ── Monitors ──────────────────────────────────────────────────────
+            mon.body.innerHTML = '';
+            var MONITOR_META = {
+                system: { icon: '💻', label: 'Системный монитор',   desc: 'CPU, RAM, диск — алертит при высокой нагрузке' },
+                crypto: { icon: '₿',  label: 'Крипто монитор',     desc: 'Цены BTC/ETH — алертит при резких изменениях' },
+                news:   { icon: '📰', label: 'Новостной монитор',   desc: 'Важные события из RSS-источников' },
+            };
             if (monitors.length) {
                 monitors.forEach(function(m) {
-                    const item = document.createElement('div');
-                    item.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04)';
-                    const dot = document.createElement('span');
+                    var meta = MONITOR_META[m.name] || { icon: '📡', label: m.name, desc: '' };
+                    var item = document.createElement('div');
+                    item.className = 'monitor-item';
+
+                    var dot = document.createElement('span');
                     dot.className = 'status-dot ' + (m.enabled ? 'active' : 'inactive');
-                    const nameSpan = document.createElement('span');
-                    nameSpan.textContent = m.name;
-                    const intervalSpan = document.createElement('span');
-                    intervalSpan.className = 'text-muted';
-                    intervalSpan.style.cssText = 'margin-left:auto;font-size:0.85em';
+
+                    var iconSpan = document.createElement('span');
+                    iconSpan.className = 'monitor-icon';
+                    iconSpan.textContent = meta.icon;
+
+                    var infoDiv = document.createElement('div');
+                    infoDiv.className = 'monitor-info';
+                    var labelSpan = document.createElement('span');
+                    labelSpan.className = 'monitor-label';
+                    labelSpan.textContent = meta.label;
+                    infoDiv.appendChild(labelSpan);
+                    if (meta.desc) {
+                        var descSpan = document.createElement('span');
+                        descSpan.className = 'monitor-desc text-muted';
+                        descSpan.textContent = meta.desc;
+                        infoDiv.appendChild(descSpan);
+                    }
+
+                    var intervalSpan = document.createElement('span');
+                    intervalSpan.className = 'monitor-interval text-muted';
                     intervalSpan.textContent = 'каждые ' + (m.interval || '?') + ' мин';
+
                     item.appendChild(dot);
-                    item.appendChild(nameSpan);
+                    item.appendChild(iconSpan);
+                    item.appendChild(infoDiv);
                     item.appendChild(intervalSpan);
                     item.appendChild(createToggle(m.enabled, function(checked) {
                         dot.className = 'status-dot ' + (checked ? 'active' : 'inactive');
-                        NexusAPI.post('/api/monitors/' + encodeURIComponent(m.name) + '/toggle', { enabled: checked }).catch(console.error);
+                        NexusAPI.post('/api/monitors/' + encodeURIComponent(m.name) + '/toggle', { enabled: checked }).catch(function(err) {
+                            console.error(err);
+                            dot.className = 'status-dot ' + (checked ? 'inactive' : 'active'); // revert optimistic update
+                            NexusApp.showToast('Не удалось изменить статус монитора');
+                        });
                     }));
                     mon.body.appendChild(item);
                 });
             } else {
-                showEmpty(mon.body, 'Мониторы не активны');
+                mon.body.innerHTML = '<div class="symbiont-onboarding">' +
+                    '<div class="onboard-title">Мониторы не найдены</div>' +
+                    '<div class="onboard-hint">Мониторы запускаются автоматически при старте NEXUS. Перезапусти сервер.</div>' +
+                    '</div>';
             }
 
-            // Alerts
-            alerts.body.innerHTML = '';
-            const alertList = alertsData.alerts || [];
+            // ── Alerts ────────────────────────────────────────────────────────
+            alertsCard.body.innerHTML = '';
             if (alertList.length) {
-                const list = document.createElement('ul');
+                var list = document.createElement('ul');
                 list.className = 'item-list';
                 alertList.forEach(function(a) {
-                    const li = document.createElement('li');
+                    var li = document.createElement('li');
                     li.style.cssText = 'flex-direction:column;align-items:flex-start';
-                    const topRow = document.createElement('div');
+                    var topRow = document.createElement('div');
                     topRow.style.cssText = 'display:flex;align-items:center;width:100%;gap:8px';
-                    const info = document.createElement('div');
+                    var info = document.createElement('div');
                     info.style.flex = '1';
-                    info.innerHTML = '<div>' + _escHtml(a.alert_key || a.monitor_type) + '</div><div class="text-muted" style="font-size:0.85em">' + timeAgo(a.created_at) + '</div>';
-                    const delBtn = document.createElement('button');
+                    info.innerHTML = '<div>' + _escHtml(a.alert_key || a.monitor_type) + '</div>' +
+                        '<div class="text-muted" style="font-size:0.85em">' + _escHtml(a.monitor_type) + ' · ' + timeAgo(a.created_at) + '</div>';
+                    var delBtn = document.createElement('button');
                     delBtn.className = 'crud-del-btn';
                     delBtn.textContent = '×';
                     delBtn.title = 'Скрыть';
@@ -681,69 +899,156 @@ window.NexusDashboard = (function() {
                     li.appendChild(topRow);
                     list.appendChild(li);
                 });
-                alerts.body.appendChild(list);
+                alertsCard.body.appendChild(list);
             } else {
-                showEmpty(alerts.body, 'Нет алертов');
+                alertsCard.body.innerHTML =
+                    '<div class="all-clear-state">' +
+                        '<span class="all-clear-icon">✅</span>' +
+                        '<div class="all-clear-text">' +
+                            '<div>Всё спокойно</div>' +
+                            '<div class="text-muted" style="font-size:0.85em">Алерты появятся, когда монитор что-то обнаружит</div>' +
+                        '</div>' +
+                    '</div>';
             }
 
-            // Habits
-            habits.body.innerHTML = '';
-            const patternList = habitsData.habits || [];
+            // ── Habits ────────────────────────────────────────────────────────
+            habitsCard.body.innerHTML = '';
             if (patternList.length) {
-                const list = document.createElement('ul');
-                list.className = 'item-list';
+                var hList = document.createElement('ul');
+                hList.className = 'item-list';
                 patternList.forEach(function(p) {
-                    const li = document.createElement('li');
-                    li.innerHTML = '<span>' + _escHtml(p.pattern_type) + ': ' + _escHtml(p.pattern_key) + '</span><span class="text-muted" style="margin-left:auto">' + p.frequency + 'x (conf: ' + (p.confidence * 100).toFixed(0) + '%)</span>';
-                    list.appendChild(li);
+                    var confPct = Math.round((p.confidence || 0) * 100);
+                    var li = document.createElement('li');
+                    li.innerHTML =
+                        '<div style="flex:1">' +
+                            '<div>' + _escHtml(p.pattern_type) + ': <strong>' + _escHtml(p.pattern_key) + '</strong></div>' +
+                            '<div class="text-muted" style="font-size:0.85em">' + p.frequency + '× · уверенность ' + confPct + '%</div>' +
+                        '</div>';
+                    hList.appendChild(li);
                 });
-                habits.body.appendChild(list);
+                habitsCard.body.appendChild(hList);
             } else {
-                showEmpty(habits.body, 'Привычки ещё не определены');
+                habitsCard.body.innerHTML =
+                    '<div class="symbiont-onboarding">' +
+                        '<div class="onboard-title">Привычки ещё не определены</div>' +
+                        '<div class="onboard-hint">Нексус учится на каждом твоём сообщении. После ~20 взаимодействий здесь появятся паттерны: любимое время общения, частые темы, стиль запросов.</div>' +
+                    '</div>';
             }
 
-            // Mood
-            mood.body.innerHTML = '';
-            const MOOD_EMOJI = ['', '😞', '😐', '🙂', '😊', '🤩'];
-            // Quick mood input
-            const moodBtns = document.createElement('div');
+            // ── Mood ──────────────────────────────────────────────────────────
+            moodCard.body.innerHTML = '';
+            var MOOD_EMOJI  = ['', '😞', '😐', '🙂', '😊', '🤩'];
+            var MOOD_LABELS = ['', 'Плохо', 'Так себе', 'Нормально', 'Хорошо', 'Отлично'];
+
+            var moodInputRow = document.createElement('div');
+            moodInputRow.className = 'mood-input-row';
+            var moodLabel = document.createElement('div');
+            moodLabel.className = 'text-muted mood-input-label';
+            moodLabel.textContent = 'Как ты сейчас?';
+            moodInputRow.appendChild(moodLabel);
+            var moodBtns = document.createElement('div');
             moodBtns.className = 'mood-buttons';
             [1,2,3,4,5].forEach(function(score) {
-                const btn = document.createElement('button');
+                var btn = document.createElement('button');
                 btn.className = 'mood-btn';
                 btn.textContent = MOOD_EMOJI[score];
-                btn.title = 'Score: ' + score;
+                btn.title = MOOD_LABELS[score] + ' (' + score + '/5)';
                 btn.addEventListener('click', function() {
                     NexusAPI.post('/api/mood', { score: score, note: '' }).then(function() {
-                        renderSymbiont(container); // refresh
-                    }).catch(console.error);
+                        renderSymbiont(container);
+                    }).catch(function(err) {
+                        console.error(err);
+                        NexusApp.showToast('Не удалось сохранить настроение');
+                    });
                 });
                 moodBtns.appendChild(btn);
             });
-            mood.body.appendChild(moodBtns);
+            moodInputRow.appendChild(moodBtns);
+            moodCard.body.appendChild(moodInputRow);
 
-            const moodEntries = moodData.entries || [];
-            if (moodEntries.length) {
-                moodEntries.forEach(function(entry) {
-                    const row = document.createElement('div');
-                    row.className = 'mood-entry';
-                    row.innerHTML = '<span>' + (MOOD_EMOJI[entry.score] || '?') + '</span><span class="text-muted" style="font-size:0.85em">' + timeAgo(entry.created_at) + '</span>';
-                    if (entry.note) row.innerHTML += '<span class="text-muted"> — ' + _escHtml(entry.note) + '</span>';
-                    mood.body.appendChild(row);
-                });
+            if (moodEntries.length === 0) {
+                var moodOnboard = document.createElement('div');
+                moodOnboard.className = 'symbiont-onboarding';
+                moodOnboard.innerHTML =
+                    '<div class="onboard-hint">Нажми эмодзи выше — первая запись появится здесь. Нексус учитывает настроение в утреннем брифинге.</div>';
+                moodCard.body.appendChild(moodOnboard);
             } else {
-                const empty = document.createElement('div');
-                empty.className = 'text-muted';
-                empty.style.padding = '8px 0';
-                empty.textContent = 'Нет записей';
-                mood.body.appendChild(empty);
+                var moodHistory = document.createElement('div');
+                moodHistory.className = 'mood-history';
+                moodEntries.slice(0, 7).forEach(function(entry) {
+                    var row = document.createElement('div');
+                    row.className = 'mood-entry';
+                    row.innerHTML =
+                        '<span class="mood-entry-emoji">' + (MOOD_EMOJI[entry.score] || '?') + '</span>' +
+                        '<span class="mood-entry-label">' + (MOOD_LABELS[entry.score] || '') + '</span>' +
+                        '<span class="text-muted mood-entry-time">' + timeAgo(entry.created_at) + '</span>';
+                    if (entry.note) {
+                        row.innerHTML += '<span class="text-muted mood-entry-note"> — ' + _escHtml(entry.note) + '</span>';
+                    }
+                    moodHistory.appendChild(row);
+                });
+                moodCard.body.appendChild(moodHistory);
             }
+
+            // ── Global onboarding banner (new user / fresh install) ────────────
+            if (isEmpty) {
+                var banner = document.createElement('div');
+                banner.className = 'symbiont-welcome-banner';
+                banner.innerHTML =
+                    '<div class="symbiont-welcome-icon">🤖</div>' +
+                    '<div class="symbiont-welcome-content">' +
+                        '<div class="symbiont-welcome-title">Добро пожаловать в Симбионт</div>' +
+                        '<div class="symbiont-welcome-steps">' +
+                            '<div class="onboard-step"><span class="step-num">1</span>Включи мониторы ниже — они начнут следить за системой и присылать алерты</div>' +
+                            '<div class="onboard-step"><span class="step-num">2</span>Пообщайся с Нексусом — привычки появятся автоматически после ~20 сообщений</div>' +
+                            '<div class="onboard-step"><span class="step-num">3</span>Отметь настроение кнопками ниже — Нексус учтёт его в следующем брифинге</div>' +
+                        '</div>' +
+                    '</div>' +
+                    '<button class="what-is-btn" id="symbiont-banner-explain-btn">❓ Объясни подробнее</button>';
+                grid.insertBefore(banner, grid.firstChild);
+                container.querySelector('#symbiont-banner-explain-btn').addEventListener('click', function() {
+                    var prompt = _buildSymbiontPrompt(_loadedData);
+                    NexusApp.navigate('chat');
+                    setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+                });
+            }
+
         } catch(e) {
             showError(mon.body, e.message);
-            showError(alerts.body, e.message);
-            showError(habits.body, e.message);
-            showError(mood.body, e.message);
+            showError(alertsCard.body, e.message);
+            showError(habitsCard.body, e.message);
+            showError(moodCard.body, e.message);
         }
+    }
+
+    function _addCardDesc(header, text) {
+        var h3 = header.querySelector('h3');
+        var group = document.createElement('div');
+        group.className = 'card-title-group';
+        header.insertBefore(group, h3);
+        group.appendChild(h3);
+        var desc = document.createElement('div');
+        desc.className = 'card-desc text-muted';
+        desc.textContent = text;
+        group.appendChild(desc);
+    }
+
+    function _buildSymbiontPrompt(data) {
+        if (!data) {
+            return 'Объясни мне вкладку "Симбионт" в NEXUS: что такое мониторы, алерты, привычки и трекер настроения, как этим пользоваться.';
+        }
+        var monitors = data.monData.monitors || [];
+        var enabled  = monitors.filter(function(m) { return m.enabled; }).map(function(m) { return m.name; });
+        var disabled = monitors.filter(function(m) { return !m.enabled; }).map(function(m) { return m.name; });
+        var alertCount = (data.alertsData.alerts || []).length;
+        var habitCount = (data.habitsData.habits || []).length;
+        var moodCount  = (data.moodData.entries || []).length;
+        return 'Объясни мне вкладку "Симбионт" в NEXUS на основе моих текущих данных:\n' +
+            '- Мониторы: ' + monitors.length + ' всего, включены: [' + (enabled.join(', ') || 'нет') + '], выключены: [' + (disabled.join(', ') || 'нет') + ']\n' +
+            '- Алертов в истории: ' + alertCount + '\n' +
+            '- Обнаружено привычек: ' + habitCount + '\n' +
+            '- Записей настроения (30 дней): ' + moodCount + '\n' +
+            'Объясни что делает каждый раздел, что означают мои текущие данные, и что стоит настроить в первую очередь.';
     }
 
     function _escHtml(str) {
@@ -836,12 +1141,32 @@ window.NexusDashboard = (function() {
     }
 
     async function renderTools(container) {
-        container.innerHTML = '<h2 class="section-title">🛠 Инструменты</h2><div id="tools-content" style="padding:0 20px 20px"></div>';
+        container.innerHTML =
+            '<div class="section-header-row" style="padding:0 20px">' +
+                '<h2 class="section-title">🛠 Инструменты</h2>' +
+                '<button class="what-is-btn" id="tools-explain-btn">❓ Что это?</button>' +
+            '</div>' +
+            '<div id="tools-content" style="padding:0 20px 20px"></div>';
         var content = container.querySelector('#tools-content');
+        var toolsExplainBtn = container.querySelector('#tools-explain-btn');
+        var _toolsData = null;
+        toolsExplainBtn.addEventListener('click', function() {
+            var toolCount = 0, groupCount = 0;
+            if (_toolsData) {
+                toolCount = (_toolsData.core || []).length + (_toolsData.groups || []).reduce(function(acc, g) { return acc + (g.tools || []).length; }, 0);
+                groupCount = (_toolsData.groups || []).length;
+            }
+            var prompt = toolCount
+                ? 'Объясни мне систему инструментов NEXUS: ' + toolCount + ' инструментов в ' + groupCount + ' группах. Какие есть и для чего.'
+                : 'Объясни мне систему инструментов NEXUS: какие группы инструментов есть, для чего они нужны и как их включать.';
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+        });
         content.innerHTML = '<div class="loading"><span class="loading-spinner"></span></div>';
 
         try {
             var data = await NexusAPI.get('/api/tools');
+            _toolsData = data;
             content.innerHTML = '';
 
             // Core tools section (always-on)
@@ -939,14 +1264,14 @@ window.NexusDashboard = (function() {
                         left.innerHTML = statusDot +
                             '<span style="font-size:0.7rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:#a78bfa">' + _escHtml(server.name) + '</span>' +
                             '<span class="badge" style="background:rgba(255,255,255,0.05);color:#777;font-size:0.65rem">' + _escHtml(server.transport) + '</span>' +
-                            '<span style="font-size:0.75rem;color:#555">' + server.tools_count + ' tools</span>';
+                            '<span style="font-size:0.75rem;color:#555">' + Number(server.tools_count) + ' tools</span>';
 
                         var controls = document.createElement('div');
                         controls.style.cssText = 'display:flex;align-items:center;gap:8px';
 
                         var reloadBtn = document.createElement('button');
                         reloadBtn.textContent = '↻';
-                        reloadBtn.title = 'Reload';
+                        reloadBtn.title = 'Переподключить';
                         reloadBtn.style.cssText = 'background:none;border:1px solid rgba(255,255,255,0.1);color:#aaa;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:0.8rem';
                         reloadBtn.addEventListener('click', function(e) {
                             e.stopPropagation();
@@ -958,6 +1283,31 @@ window.NexusDashboard = (function() {
                                 reloadBtn.disabled = false;
                             });
                         });
+
+                        if (!server.connected) {
+                            var logsBtn = document.createElement('button');
+                            logsBtn.textContent = 'stderr';
+                            logsBtn.title = 'Посмотреть stderr лог сервера';
+                            logsBtn.style.cssText = 'background:none;border:1px solid rgba(255,82,82,0.3);color:#ff5252;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:0.72rem';
+                            logsBtn.addEventListener('click', function(e) {
+                                e.stopPropagation();
+                                NexusAPI.get('/api/mcp/servers/' + encodeURIComponent(server.name) + '/logs').then(function(data) {
+                                    var lines = data.lines || [];
+                                    var text = lines.length ? lines.join('\n') : '(нет вывода)';
+                                    var overlay = document.createElement('div');
+                                    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:9999';
+                                    var box = document.createElement('div');
+                                    box.style.cssText = 'background:#0e0e1a;border:1px solid rgba(255,82,82,0.3);border-radius:12px;padding:20px;max-width:700px;width:90%;max-height:70vh;display:flex;flex-direction:column;gap:12px';
+                                    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:0.85rem;font-weight:600;color:#ff5252">stderr: ' + _escHtml(server.name) + '</span><button style="background:none;border:none;color:#aaa;font-size:1.2rem;cursor:pointer">✕</button></div>' +
+                                        '<pre style="flex:1;overflow:auto;font-size:0.75rem;color:#ccc;background:#060610;padding:12px;border-radius:8px;margin:0;white-space:pre-wrap;word-break:break-all">' + _escHtml(text) + '</pre>';
+                                    box.querySelector('button').onclick = function() { document.body.removeChild(overlay); };
+                                    overlay.onclick = function(ev) { if (ev.target === overlay) document.body.removeChild(overlay); };
+                                    overlay.appendChild(box);
+                                    document.body.appendChild(overlay);
+                                }).catch(function(err) { console.error('MCP logs failed:', err); });
+                            });
+                            controls.appendChild(logsBtn);
+                        }
 
                         var mcpToggle = createToggle(server.enabled !== false, function(enabled) {
                             NexusAPI.post('/api/mcp/servers/' + encodeURIComponent(server.name) + '/toggle', { enabled: enabled }).catch(function(e) {
@@ -1119,5 +1469,91 @@ window.NexusDashboard = (function() {
         reloadModels();
     }
 
-    return { renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels };
+    // ── Home screen ─────────────────────────────────────────────────
+    async function renderHome(container) {
+        var home = document.createElement('div');
+        home.className = 'home-container';
+
+        // Weather widget
+        var weather = document.createElement('div');
+        weather.className = 'home-weather';
+        weather.innerHTML = '<span class="home-weather-icon">🌤</span><span class="home-weather-text">Узнать погоду</span>';
+        weather.addEventListener('click', function() {
+            NexusApp.navigate('chat');
+            setTimeout(function() { NexusChat.sendQuickAction('Какая сейчас погода?'); }, 100);
+        });
+        home.appendChild(weather);
+
+        // Greeting
+        var hour = new Date().getHours();
+        var greetText = hour >= 5 && hour < 12 ? 'Доброе утро' :
+                        hour >= 12 && hour < 18 ? 'Добрый день' :
+                        hour >= 18 && hour < 23 ? 'Добрый вечер' : 'Доброй ночи';
+
+        var greeting = document.createElement('h1');
+        greeting.className = 'home-greeting';
+        greeting.textContent = greetText;
+        home.appendChild(greeting);
+
+        var subtitle = document.createElement('p');
+        subtitle.className = 'home-subtitle';
+        subtitle.textContent = 'Чем могу помочь?';
+        home.appendChild(subtitle);
+
+        // Start chat button
+        var startBtn = document.createElement('button');
+        startBtn.className = 'home-start-btn';
+        startBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Начать чат';
+        startBtn.addEventListener('click', function() {
+            NexusApp.navigate('chat');
+        });
+        home.appendChild(startBtn);
+
+        // Recent sessions
+        try {
+            var data = await NexusAPI.get('/api/sessions');
+            var sessions = (data.sessions || []).slice(0, 3);
+            if (sessions.length > 0) {
+                var title = document.createElement('div');
+                title.className = 'home-sessions-title';
+                title.textContent = 'Недавние сессии';
+                home.appendChild(title);
+
+                var grid = document.createElement('div');
+                grid.className = 'home-sessions-grid';
+
+                sessions.forEach(function(s) {
+                    var card = document.createElement('div');
+                    card.className = 'home-session-card';
+                    card.addEventListener('click', function() {
+                        NexusApp.navigate('chat');
+                    });
+
+                    var name = document.createElement('div');
+                    name.className = 'home-session-name';
+                    name.textContent = s.name || 'Новый чат';
+
+                    var meta = document.createElement('div');
+                    meta.className = 'home-session-meta';
+                    meta.textContent = timeAgo(s.last_active || s.created_at);
+
+                    var count = document.createElement('div');
+                    count.className = 'home-session-count';
+                    count.textContent = (s.message_count || 0) + ' сообщений';
+
+                    card.appendChild(name);
+                    card.appendChild(meta);
+                    card.appendChild(count);
+                    grid.appendChild(card);
+                });
+                home.appendChild(grid);
+            }
+        } catch(e) {
+            console.error('Failed to load sessions for home:', e);
+        }
+
+        container.appendChild(home);
+    }
+
+    return { renderHome, renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels };
 })();

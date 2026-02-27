@@ -1,0 +1,272 @@
+/* ── Macros ───────────────────────────────────────────────────── */
+.macros-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px;
+}
+
+.macro-empty {
+    text-align: center;
+    color: var(--text-muted);
+    padding: 40px 20px;
+    font-size: 0.9rem;
+}
+
+/* ── Card actions ─────────────────────────────────────────────── */
+.macro-card-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.macro-card-toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+}
+
+.macro-edit-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    padding: 2px 4px;
+    line-height: 1;
+    transition: color var(--transition-base);
+}
+
+.macro-edit-btn:hover { color: var(--accent); }
+
+/* ── Card body ────────────────────────────────────────────────── */
+.macro-trigger-wrap {
+    margin-bottom: 8px;
+}
+
+.macro-steps-preview {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+}
+
+.macro-card-exec {
+    margin-top: 8px;
+}
+
+.macro-run-btn {
+    display: block;
+    width: 100%;
+    padding: 6px 14px;
+    background: rgba(0, 229, 200, 0.07);
+    border: 1px solid rgba(0, 229, 200, 0.2);
+    color: var(--accent);
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-family: inherit;
+    transition: background var(--transition-base), box-shadow var(--transition-base);
+    text-align: center;
+}
+
+.macro-run-btn:hover {
+    background: rgba(0, 229, 200, 0.14);
+    box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.macro-run-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ── Editor ───────────────────────────────────────────────────── */
+.macro-editor-wrap {
+    padding: 20px;
+}
+
+.macro-form-label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+
+.macro-form-label-text {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.macro-form-input {
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    width: 100%;
+    backdrop-filter: blur(8px);
+}
+
+.macro-form-input:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.macro-form-input::placeholder { color: var(--text-muted); }
+
+.macro-form-toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    margin-bottom: 12px;
+}
+
+.macro-form-toggle-text {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
+/* ── Actions list ─────────────────────────────────────────────── */
+.macro-actions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+}
+
+.macro-action-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px;
+    transition: border-color var(--transition-base);
+}
+
+.macro-action-row:hover { border-color: var(--border-hover); }
+
+.macro-action-handle {
+    cursor: grab;
+    color: var(--text-muted);
+    font-size: 1rem;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.macro-action-handle:active { cursor: grabbing; }
+
+.macro-action-type {
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    backdrop-filter: blur(8px);
+    width: auto;
+    flex-shrink: 0;
+}
+
+.macro-action-type:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.macro-action-param { flex: 1; }
+
+.macro-action-textarea {
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    width: 100%;
+    backdrop-filter: blur(8px);
+    resize: vertical;
+}
+
+.macro-action-textarea:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.macro-action-textarea::placeholder { color: var(--text-muted); }
+
+.macro-action-input {
+    background: rgba(6, 6, 9, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    width: 100%;
+    backdrop-filter: blur(8px);
+}
+
+.macro-action-input:focus {
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 0 3px rgba(0, 229, 200, 0.05);
+}
+
+.macro-action-input::placeholder { color: var(--text-muted); }
+
+.macro-action-del {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0 2px;
+    line-height: 1;
+    flex-shrink: 0;
+    transition: color var(--transition-base);
+}
+
+.macro-action-del:hover { color: var(--red); }
+
+.macro-add-action-btn {
+    background: rgba(0, 229, 200, 0.07);
+    border: 1px solid var(--border-accent);
+    color: var(--accent);
+    border-radius: 6px;
+    width: auto;
+    height: auto;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: all var(--transition-base);
+}
+
+.macro-add-action-btn:hover {
+    background: rgba(0, 229, 200, 0.14);
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.macro-form-error {
+    color: var(--red);
+    font-size: 0.82rem;
+    padding: 4px 0;
+}
