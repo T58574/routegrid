@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime
 from typing import AsyncGenerator, Callable, Optional
 from providers.base import TaskType, CompletionResult
 from core.router import ProviderRouter, COOLDOWN_TPM, COOLDOWN_RATE_LIMIT, COOLDOWN_ERROR
@@ -26,6 +27,7 @@ MAX_TOOL_RETRIES = 2
 
 # Special marker for tool call indication (Unicode PUA delimited — safe for Telegram/logging/SQLite)
 TOOL_MARKER = "\ue000TOOL:{name}\ue000"
+ACTIVITY_MARKER = "\ue000ACTIVITY_LOG:{data}\ue000"
 
 _AUTO_CONTINUE_PHRASES = [
     "понял", "хорошо", "окей", "конечно", "сейчас",
@@ -492,6 +494,35 @@ class Orchestrator:
             task_type, prefer_light=prefer_light, estimated_tokens=estimated, needs_tools=bool(tools_schema), max_tier=max_tier
         )
 
+    _FILE_TOOLS_WITH_PATH = frozenset({
+        "read_file", "edit_file", "create_file", "verify_code",
+    })
+
+    def _detect_and_load_project(self, file_path: str) -> None:
+        """Walk up from file_path looking for a project root (.git or CLAUDE.md), load its docs."""
+        try:
+            resolved = os.path.abspath(file_path)
+            # If path points to a file, start from its directory
+            if os.path.isfile(resolved):
+                current = os.path.dirname(resolved)
+            else:
+                current = resolved
+
+            for _ in range(10):
+                if not current or current == os.path.dirname(current):
+                    break
+                has_git = os.path.isdir(os.path.join(current, ".git"))
+                has_claude = os.path.isfile(os.path.join(current, "CLAUDE.md"))
+                has_nexus = os.path.isfile(os.path.join(current, "NEXUS.md"))
+                if has_git or has_claude or has_nexus:
+                    loaded = self.context.load_working_project(current)
+                    if loaded:
+                        logger.info(f"Working project detected: {current}")
+                    return
+                current = os.path.dirname(current)
+        except Exception as e:
+            logger.debug(f"Project detection failed for {file_path}: {e}")
+
     async def _execute_tool_calls(self, tool_calls: list, tool_calls_log: list[str], _tool_call_cache: dict[str, str] | None = None) -> list[tuple[str, str, str]]:
         """Parse, validate, and execute tool calls in parallel with timeout."""
         valid_calls: list[tuple[str, str, dict]] = []
@@ -570,6 +601,11 @@ class Orchestrator:
                 {"args": list(args.keys()), "provider": self._last_provider, "model": self._last_model},
             ))
             tool_results_out.append((tool_id, func_name, tool_result))
+            # Detect working project from file tool paths (only on success)
+            if func_name in self._FILE_TOOLS_WITH_PATH and not tool_result.startswith("Error"):
+                path_arg = args.get("path") or args.get("file_path") or ""
+                if path_arg:
+                    self._detect_and_load_project(path_arg)
             # Store in cache for duplicate detection
             if _tool_call_cache is not None:
                 cache_key = f"{func_name}:{json.dumps(args, sort_keys=True)}"
@@ -703,6 +739,7 @@ class Orchestrator:
             logger.warning("No tool-capable provider available, falling back to no-tools mode")
 
         provider, model = route
+        yield ("activity_log", json.dumps({"event": "provider_select", "provider": provider.name, "model": model, "task": task_type.value if task_type else "chat", "ts": datetime.now().isoformat()}))
 
         # --- Planning: detect complex task, generate plan ---
         plan = None
@@ -715,6 +752,7 @@ class Orchestrator:
             if plan:
                 yield ("plan", json.dumps(plan.to_dict()))
                 self.context.plan_context = plan.get_context_string()
+                yield ("activity_log", json.dumps({"event": "plan", "steps": len(plan.steps), "ts": datetime.now().isoformat()}))
 
         # --- Parallel execution: detect and run independent sub-tasks ---
         if (
@@ -795,6 +833,7 @@ class Orchestrator:
             except Exception as e:
                 if self.hooks:
                     await self.hooks.fire(HookEvent.ON_ERROR, {"error": str(e), "stage": "llm_completion"})
+                yield ("activity_log", json.dumps({"event": "error", "provider": provider.name, "error": str(e)[:200], "ts": datetime.now().isoformat()}))
                 yield ("error", f"Error: {e}")
                 return
 
@@ -911,6 +950,7 @@ class Orchestrator:
                 # contains tool_use blocks; calling stream() without tools fails for Anthropic
                 # (API requires tools when tool_use is in history) and wastes an extra LLM call.
                 # result.content from the complete() call above is the correct final answer.
+                yield ("activity_log", json.dumps({"event": "tokens", "input": result.input_tokens, "output": result.output_tokens, "provider": result.provider or provider.name, "model": result.model or model, "ts": datetime.now().isoformat()}))
                 if streaming:
                     yield ("chunk", result.content)
                 else:
@@ -962,8 +1002,17 @@ class Orchestrator:
             if streaming:
                 for tc in result.tool_calls:
                     yield ("tool", tc["function"]["name"])
+                    try:
+                        args = json.loads(tc["function"].get("arguments", "{}") or "{}")
+                        first_val = next(iter(args.values()), "") if args else ""
+                        args_summary = f"{next(iter(args.keys()), '')}: {str(first_val)[:80]}" if args else ""
+                    except Exception:
+                        args_summary = ""
+                    yield ("activity_log", json.dumps({"event": "tool_start", "tool": tc["function"]["name"], "args_summary": args_summary, "ts": datetime.now().isoformat()}))
 
+            _tool_start_time = time.monotonic()
             tool_results = await self._execute_tool_calls(result.tool_calls, tool_calls_log, _tool_call_cache)
+            _tool_duration_ms = round((time.monotonic() - _tool_start_time) * 1000)
             if streaming and tool_results:
                 for _tid, _fname, _tres in tool_results:
                     summary = _tres[:500] if len(_tres) > 500 else _tres
@@ -974,6 +1023,7 @@ class Orchestrator:
                         "is_dangerous": "DANGEROUS COMMAND DETECTED" in _tres,
                         "full_length": len(_tres),
                     }))
+                    yield ("activity_log", json.dumps({"event": "tool_end", "tool": _fname, "duration_ms": _tool_duration_ms, "result_len": len(_tres), "success": not _tres.startswith("Error"), "ts": datetime.now().isoformat()}))
             if streaming:
                 yield ("tool_done", "")
 
@@ -1160,6 +1210,8 @@ class Orchestrator:
             ):
                 if event_type == "tool":
                     yield TOOL_MARKER.format(name=data)
+                elif event_type == "activity_log":
+                    yield ACTIVITY_MARKER.format(data=data)
                 elif event_type in ("plan", "plan_step", "plan_complete",
                                     "parallel_plan", "parallel_plan_complete", "subagent_event",
                                     "tool_done", "tool_result"):

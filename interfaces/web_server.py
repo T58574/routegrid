@@ -17,7 +17,7 @@ from starlette.requests import Request
 import uvicorn
 from memory.db import get_connection, get_graph_data, get_node_links
 from memory.graph_builder import build_session_links
-from core.orchestrator import TOOL_MARKER
+from core.orchestrator import TOOL_MARKER, ACTIVITY_MARKER
 from providers.loader import reload_config, create_providers, get_routing_table
 from providers.base import TaskType, Message
 from tools.notes import create_note, toggle_note, delete_note, update_note, archive_note
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _TOOL_MARKER_RE = re.compile(r"\ue000TOOL:(.+?)\ue000")
 _PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE|TOOL_RESULT):(.*?)\ue000", re.DOTALL)
 _SUBAGENT_EVENT_RE = re.compile(r"\ue000(PARALLEL_PLAN|PARALLEL_PLAN_COMPLETE|SUBAGENT_EVENT):(.*?)\ue000", re.DOTALL)
+_ACTIVITY_LOG_RE = re.compile(r"\ue000ACTIVITY_LOG:(.*?)\ue000", re.DOTALL)
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
 
@@ -60,6 +61,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     app.state.session_manager = session_manager
     app.state.hook_manager = hook_manager
     app.state.pipeline_engine = pipeline_engine
+    app.state.last_health_check: dict | None = None
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -102,6 +104,15 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         await websocket.accept()
         if app.state.notifier:
             await app.state.notifier.register_ws(websocket)
+
+        # Push last health check result if any provider had failures
+        last_hc = app.state.last_health_check
+        if last_hc and any(not v.get("ok") for v in last_hc.values()):
+            try:
+                await websocket.send_text(json.dumps({"type": "health_alert", "providers": last_hc}))
+            except Exception:
+                pass
+
         cancel_event = asyncio.Event()
 
         try:
@@ -138,6 +149,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                             cancel_check=lambda: cancel_event.is_set(),
                             force_light=force_light,
                         ):
+                            # Activity log events
+                            activity_events = _ACTIVITY_LOG_RE.findall(chunk)
+                            if activity_events:
+                                for raw in activity_events:
+                                    try:
+                                        parsed = json.loads(raw)
+                                    except Exception:
+                                        parsed = {"raw": raw}
+                                    await websocket.send_text(json.dumps({"type": "activity_log", "data": parsed}))
+                                chunk = _ACTIVITY_LOG_RE.sub("", chunk)
+                                if not chunk.strip():
+                                    continue
+
                             # Sub-agent events (parallel execution)
                             subagent_events = _SUBAGENT_EVENT_RE.findall(chunk)
                             if subagent_events:
@@ -185,7 +209,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                         ctx_win = getattr(orchestrator, '_last_context_window', 0)
                         last_in = getattr(orchestrator, '_last_input_tokens', 0)
                         ctx_pct = min(round(last_in / ctx_win * 100), 100) if ctx_win else 0
-                        await websocket.send_text(json.dumps({
+                        done_payload = {
                             "type": "done",
                             "session_id": session_id,
                             "model": stats.get("last_model", ""),
@@ -194,7 +218,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                             "input_tokens": stats.get("input_tokens", 0),
                             "output_tokens": stats.get("output_tokens", 0),
                             "context_pct": ctx_pct,
-                        }))
+                        }
+                        # Include working project info (always send to prevent UI flicker)
+                        wp_root = getattr(orchestrator.context, '_working_project_root', '')
+                        wp_md = getattr(orchestrator.context, '_working_project_md', '')
+                        if wp_root and wp_md:
+                            done_payload["working_project"] = {
+                                "path": os.path.normpath(wp_root),
+                                "name": os.path.basename(os.path.normpath(wp_root)),
+                                "has_docs": True,
+                            }
+                        else:
+                            done_payload["working_project"] = None
+                        await websocket.send_text(json.dumps(done_payload))
                     except Exception as e:
                         logger.error(f"ws_chat stream error: {e}", exc_info=True)
                         await websocket.send_text(json.dumps({"type": "error", "message": "Internal error"}))
@@ -233,6 +269,21 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             "providers": providers,
             "tools_count": len(orchestrator.tools._tools),
         }
+
+    @app.get("/api/health-check")
+    async def api_health_check(_=Depends(auth_dep)):
+        router = orchestrator.router
+        results = {}
+        for name, provider in router.providers.items():
+            try:
+                result = await asyncio.wait_for(provider.health_check(), timeout=15)
+                results[name] = result
+            except asyncio.TimeoutError:
+                results[name] = {"ok": False, "latency_ms": 15000, "error": "Timeout (15s)"}
+            except Exception as e:
+                results[name] = {"ok": False, "latency_ms": 0, "error": str(e)[:200]}
+        app.state.last_health_check = results
+        return {"providers": results}
 
     @app.get("/api/notes")
     async def get_notes(request: Request, _=Depends(auth_dep)):
@@ -1666,114 +1717,232 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             {"source": "memory", "target": "providers", "label": "LLM summarization"},
         ]
 
-        improvements = [
-            {
-                "module": "core",
-                "items": [
-                    {"title": "Multi-user support", "description": "Replace asyncio.Lock single-user model with per-session contexts and isolated conversation histories", "priority": "medium", "effort": "high", "category": "feature"},
-                    {"title": "Persistent sub-agent results", "description": "Cache parallel sub-agent results in memory so follow-up questions can reuse them without re-running", "priority": "low", "effort": "medium", "category": "optimization"},
-                    {"title": "Self-correction budget per task", "description": "Reset correction budget per conversation turn instead of per session to allow more recovery in long sessions", "priority": "medium", "effort": "low", "category": "fix"},
-                ],
-            },
-            {
-                "module": "providers",
-                "items": [
-                    {"title": "Streaming tool calls", "description": "Support streaming responses even when tool use is active — currently switches to non-streaming on tool-bearing turns", "priority": "medium", "effort": "high", "category": "feature"},
-                    {"title": "Cost tracking per provider", "description": "Track estimated token cost per provider and expose in /api/models — useful for quota-aware routing", "priority": "low", "effort": "medium", "category": "feature"},
-                    {"title": "Provider health dashboard", "description": "Expose real-time latency and error rate metrics per provider for smarter routing decisions", "priority": "low", "effort": "medium", "category": "feature"},
-                ],
-            },
-            {
-                "module": "tools",
-                "items": [
-                    {"title": "Tool result caching", "description": "Cache read-only tool results (file reads, system info) for a short TTL to reduce redundant I/O in multi-step plans", "priority": "low", "effort": "low", "category": "optimization"},
-                    {"title": "Tool usage analytics", "description": "Track which tools are used most/least per session and expose via API for UI display", "priority": "low", "effort": "low", "category": "feature"},
-                    {"title": "Test coverage for tools", "description": "Add unit tests for core tools — notes, reminders, file management. Currently zero test coverage.", "priority": "high", "effort": "medium", "category": "quality"},
-                ],
-            },
-            {
-                "module": "audio",
-                "items": [
-                    {"title": "Wake word detection", "description": "Add always-on wake word (e.g. 'Hey NEXUS') using a local lightweight model like openWakeWord", "priority": "medium", "effort": "high", "category": "feature"},
-                    {"title": "Streaming TTS playback", "description": "Stream TTS audio as it's generated rather than waiting for full synthesis — reduces perceived latency", "priority": "medium", "effort": "medium", "category": "optimization"},
-                    {"title": "Voice activity detection", "description": "Add VAD to auto-stop recording on silence instead of requiring manual stop", "priority": "medium", "effort": "medium", "category": "feature"},
-                ],
-            },
-            {
-                "module": "memory",
-                "items": [
-                    {"title": "Vector embeddings", "description": "Add optional embedding-based semantic search alongside FTS5 for better fuzzy recall of related memories", "priority": "medium", "effort": "high", "category": "feature"},
-                    {"title": "Memory decay / aging", "description": "Implement confidence decay over time for memories not reinforced — prevents stale facts from dominating context", "priority": "low", "effort": "medium", "category": "feature"},
-                    {"title": "Memory categories UI", "description": "Expose memory categories in Web UI with filtering and bulk delete by category", "priority": "low", "effort": "low", "category": "ux"},
-                ],
-            },
-            {
-                "module": "interfaces",
-                "items": [
-                    {"title": "REST API versioning", "description": "Add /api/v1/ prefix with backward-compatible versioning before the API surface grows further", "priority": "low", "effort": "low", "category": "architecture"},
-                    {"title": "WebSocket reconnection", "description": "Frontend should auto-reconnect on WS disconnect with exponential backoff", "priority": "medium", "effort": "low", "category": "fix"},
-                    {"title": "API rate limiting", "description": "Add per-IP rate limiting on expensive endpoints (/api/voice, /api/chat/image) to prevent abuse", "priority": "medium", "effort": "low", "category": "security"},
-                ],
-            },
-            {
-                "module": "symbiont",
-                "items": [
-                    {"title": "Proactive suggestions", "description": "Push unsolicited suggestions to chat based on habit patterns — e.g. 'You usually review notes at this time'", "priority": "medium", "effort": "high", "category": "feature"},
-                    {"title": "Custom monitor plugins", "description": "Allow defining custom monitors via YAML config without writing Python code", "priority": "low", "effort": "high", "category": "feature"},
-                    {"title": "Feed summarization", "description": "LLM-summarize feed items daily into a digest rather than showing raw items", "priority": "low", "effort": "medium", "category": "feature"},
-                ],
-            },
-            {
-                "module": "scheduler",
-                "items": [
-                    {"title": "Job history / audit log", "description": "Persist scheduler job execution history with outcomes to SQLite for debugging missed jobs", "priority": "low", "effort": "low", "category": "observability"},
-                    {"title": "Dynamic job scheduling via chat", "description": "Allow scheduling recurring jobs via natural language in chat (e.g. 'remind me every Monday at 9am')", "priority": "medium", "effort": "medium", "category": "feature"},
-                ],
-            },
-            {
-                "module": "mcp_client",
-                "items": [
-                    {"title": "MCP server health checks", "description": "Ping MCP servers periodically and auto-disable unreachable ones to avoid tool call failures", "priority": "medium", "effort": "low", "category": "reliability"},
-                    {"title": "Tool result sandboxing", "description": "Run MCP tool results through stricter prompt injection filtering beyond current prefix tagging", "priority": "high", "effort": "medium", "category": "security"},
-                    {"title": "MCP server discovery", "description": "Support automatic discovery of local MCP servers via a well-known registry or local socket", "priority": "low", "effort": "high", "category": "feature"},
-                ],
-            },
-            {
-                "module": "web",
-                "items": [
-                    {"title": "Mobile responsive layout", "description": "Web UI is desktop-only — add responsive breakpoints for tablet/phone use", "priority": "medium", "effort": "medium", "category": "ux"},
-                    {"title": "Conversation export", "description": "Allow exporting chat history as Markdown or JSON from the UI", "priority": "low", "effort": "low", "category": "feature"},
-                    {"title": "Keyboard shortcuts", "description": "Add keyboard shortcuts for common actions: new chat, toggle voice, submit message", "priority": "low", "effort": "low", "category": "ux"},
-                ],
-            },
-            {
-                "module": "cli",
-                "items": [
-                    {"title": "Interactive config wizard", "description": "Replace manual .env editing with an interactive TUI wizard for first-time setup", "priority": "medium", "effort": "medium", "category": "ux"},
-                    {"title": "Health check command", "description": "Add 'python main.py check' that validates all API keys, DB integrity, and dependency availability", "priority": "medium", "effort": "low", "category": "devex"},
-                ],
-            },
-            {
-                "module": "data",
-                "items": [
-                    {"title": "Config hot-reload", "description": "Watch models.yaml and mcp_servers.yaml for changes and reload without restart using watchdog", "priority": "medium", "effort": "medium", "category": "devex"},
-                    {"title": "DB migrations", "description": "Add Alembic or simple versioned migration scripts instead of relying on CREATE TABLE IF NOT EXISTS everywhere", "priority": "high", "effort": "medium", "category": "quality"},
-                    {"title": "Config validation on startup", "description": "Validate models.yaml schema on startup and surface errors clearly instead of cryptic runtime failures", "priority": "medium", "effort": "low", "category": "quality"},
-                ],
-            },
-            {
-                "module": "utils",
-                "items": [
-                    {"title": "Translation caching", "description": "Cache RU→EN translations for identical inputs to avoid redundant Google Translate API calls in repeated queries", "priority": "low", "effort": "low", "category": "optimization"},
-                    {"title": "Offline translation fallback", "description": "Fall back to a local model (e.g. argostranslate) when Google Translate is unavailable instead of passing raw Cyrillic to LLM", "priority": "medium", "effort": "medium", "category": "reliability"},
-                ],
-            },
-        ]
+        # Fetch improvements from DB, grouped by module_id
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT id, module_id, title, description, priority, effort, category, status, source, created_at, updated_at "
+                "FROM improvement_plans ORDER BY module_id, id"
+            )
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            db_items = [dict(zip(cols, row)) for row in rows]
+        finally:
+            await db.close()
+
+        # Group by module_id matching existing format
+        grouped: dict[str, list] = {}
+        for item in db_items:
+            mid = item["module_id"]
+            if mid not in grouped:
+                grouped[mid] = []
+            grouped[mid].append(item)
+
+        improvements = [{"module": mid, "items": items} for mid, items in grouped.items()]
 
         result = {"nodes": nodes, "edges": edges, "improvements": improvements}
         _arch_cache["ts"] = now
         _arch_cache["data"] = result
         return result
+
+    @app.get("/api/architecture/improvements")
+    async def get_improvements(module_id: str = Query(None), _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            if module_id:
+                cursor = await db.execute(
+                    "SELECT * FROM improvement_plans WHERE module_id = ? ORDER BY id",
+                    (module_id,),
+                )
+            else:
+                cursor = await db.execute(
+                    "SELECT * FROM improvement_plans ORDER BY module_id, id"
+                )
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            return {"improvements": [dict(zip(cols, row)) for row in rows]}
+        finally:
+            await db.close()
+
+    @app.get("/api/architecture/improvements/{module_id}")
+    async def get_improvements_by_module(module_id: str, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT * FROM improvement_plans WHERE module_id = ? ORDER BY id",
+                (module_id,),
+            )
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            return {"improvements": [dict(zip(cols, row)) for row in rows]}
+        finally:
+            await db.close()
+
+    @app.patch("/api/architecture/improvements/{improvement_id}")
+    async def patch_improvement(improvement_id: int, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        allowed = {"status", "priority", "effort"}
+        updates = {k: v for k, v in body.items() if k in allowed}
+        if not updates:
+            raise HTTPException(status_code=400, detail="No valid fields to update")
+        updates["updated_at"] = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [improvement_id]
+        db = await get_connection()
+        try:
+            await db.execute(
+                f"UPDATE improvement_plans SET {set_clause} WHERE id = ?",
+                values,
+            )
+            await db.commit()
+            cursor = await db.execute(
+                "SELECT * FROM improvement_plans WHERE id = ?", (improvement_id,)
+            )
+            row = await cursor.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Not found")
+            cols = [d[0] for d in cursor.description]
+            _arch_cache["ts"] = 0
+            return {"ok": True, "improvement": dict(zip(cols, row))}
+        finally:
+            await db.close()
+
+    @app.delete("/api/architecture/improvements/{improvement_id}")
+    async def delete_improvement(improvement_id: int, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "DELETE FROM improvement_plans WHERE id = ?", (improvement_id,)
+            )
+            await db.commit()
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Not found")
+            _arch_cache["ts"] = 0
+            return {"ok": True}
+        finally:
+            await db.close()
+
+    _ARCH_MODULE_DIRS = {
+        "core": ("core", (".py",)),
+        "providers": ("providers", (".py",)),
+        "tools": ("tools", (".py",)),
+        "audio": ("audio", (".py",)),
+        "memory": ("memory", (".py",)),
+        "interfaces": ("interfaces", (".py",)),
+        "symbiont": ("symbiont", (".py",)),
+        "scheduler": ("scheduler", (".py",)),
+        "mcp_client": ("mcp_client", (".py",)),
+        "web": ("web", (".js", ".css", ".html")),
+        "cli": ("cli", (".py",)),
+        "data": ("data", (".yaml", ".json")),
+        "utils": ("utils", (".py",)),
+    }
+
+    @app.post("/api/architecture/research/{module_id}")
+    async def research_module(module_id: str, _=Depends(auth_dep)):
+        if module_id not in _ARCH_MODULE_DIRS:
+            raise HTTPException(status_code=404, detail="Unknown module")
+
+        router = app.state.orchestrator.router
+        result = router.select_provider(TaskType.CHAT, prefer_light=False)
+        if not result:
+            return JSONResponse({"error": "No provider available"}, status_code=503)
+
+        provider, model = result
+        arch_root = os.path.dirname(os.path.dirname(__file__))
+        subdir, exts = _ARCH_MODULE_DIRS[module_id]
+        module_path = os.path.join(arch_root, subdir)
+
+        # Read source files, limited to ~15K chars
+        source_parts = []
+        total_chars = 0
+        MAX_CHARS = 15000
+        if os.path.isdir(module_path):
+            for dirpath, _, filenames in os.walk(module_path):
+                for fname in filenames:
+                    if any(fname.endswith(ext) for ext in exts) and total_chars < MAX_CHARS:
+                        fpath = os.path.join(dirpath, fname)
+                        rel = os.path.relpath(fpath, arch_root)
+                        try:
+                            with open(fpath, encoding="utf-8", errors="ignore") as f:
+                                content = f.read(MAX_CHARS - total_chars)
+                            source_parts.append(f"### {rel}\n{content}")
+                            total_chars += len(content)
+                        except OSError:
+                            pass
+
+        source_code = "\n\n".join(source_parts) if source_parts else "(no source files found)"
+
+        system_msg = (
+            "You are a senior software architect analyzing a Python/JS module. "
+            "Find concrete, actionable improvements. "
+            "Return ONLY a JSON array (no markdown, no extra text) with 3-7 items, each: "
+            '{"title": str, "description": str, "priority": "high"|"medium"|"low", '
+            '"effort": "high"|"medium"|"low", "category": "feature"|"fix"|"optimization"|"security"|"quality"|"ux"|"architecture"|"reliability"|"devex"|"observability"}'
+        )
+        user_msg = f"Module: {module_id}\n\nSource code:\n{source_code}"
+
+        messages = [
+            Message(role="system", content=system_msg),
+            Message(role="user", content=user_msg),
+        ]
+
+        try:
+            completion = await provider.complete(messages, model)
+            raw = completion.content.strip()
+            # Extract JSON array from markdown code blocks if present
+            match = re.search(r"```(?:json)?\s*(\[[\s\S]*?\])\s*```", raw)
+            if match:
+                raw = match.group(1)
+            else:
+                # Try to find a bare JSON array
+                arr_match = re.search(r"\[[\s\S]*\]", raw)
+                if arr_match:
+                    raw = arr_match.group(0)
+            items = json.loads(raw)
+        except Exception as e:
+            logger.error(f"Research LLM error for {module_id}: {e}")
+            return JSONResponse({"error": f"LLM analysis failed: {e}"}, status_code=500)
+
+        if not isinstance(items, list):
+            return JSONResponse({"error": "LLM returned unexpected format"}, status_code=500)
+
+        db = await get_connection()
+        try:
+            now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+            saved = []
+            for item in items:
+                if not isinstance(item, dict) or not item.get("title"):
+                    continue
+                cursor = await db.execute(
+                    "INSERT INTO improvement_plans (module_id, title, description, priority, effort, category, status, source, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'pending', 'ai', ?, ?)",
+                    (
+                        module_id,
+                        item.get("title", "")[:255],
+                        item.get("description", ""),
+                        item.get("priority", "medium"),
+                        item.get("effort", "medium"),
+                        item.get("category", "feature"),
+                        now_str,
+                        now_str,
+                    ),
+                )
+                await db.commit()
+                row_cursor = await db.execute(
+                    "SELECT * FROM improvement_plans WHERE id = ?", (cursor.lastrowid,)
+                )
+                row = await row_cursor.fetchone()
+                if row:
+                    cols = [d[0] for d in row_cursor.description]
+                    saved.append(dict(zip(cols, row)))
+        finally:
+            await db.close()
+
+        # Invalidate arch cache so next GET /api/architecture returns fresh improvements
+        _arch_cache["ts"] = 0
+
+        return {"ok": True, "improvements": saved}
 
     # ── Macros CRUD ─────────────────────────────────────────────────────────
 
@@ -2216,15 +2385,15 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
 
         return {"node": node, "links": links}
 
-    # ── NEXUS.md refresh ────────────────────────────────────────────────────
+    # ── Project knowledge refresh ────────────────────────────────────────────
 
     @app.post("/api/nexus-md/refresh", dependencies=[Depends(auth_dep)])
     async def refresh_nexus_md():
         ctx = orchestrator.context
-        ok = ctx.reload_nexus_md()
+        ok = ctx.reload_project_knowledge()
         if ok:
             return {"status": "ok", "length": len(ctx._nexus_md)}
-        return {"status": "error", "message": "NEXUS.md not found or project root not set"}
+        return {"status": "error", "message": "CLAUDE.md/NEXUS.md not found or project root not set"}
 
     # ── Hooks API ─────────────────────────────────────────────────────────────
 

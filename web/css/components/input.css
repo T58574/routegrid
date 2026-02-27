@@ -153,6 +153,61 @@
 
 .mic-hint-fade { opacity: 0; }
 
+/* ── Working project indicator ──────────────────────────────── */
+.working-project {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 20px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+    background: rgba(14, 14, 26, 0.3);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.working-project.hidden { display: none; }
+
+.working-project.wp-animate {
+    animation: wpSlideIn 0.3s ease;
+}
+
+@keyframes wpSlideIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.wp-icon {
+    color: var(--accent);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+}
+
+.wp-name {
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.wp-docs-badge {
+    font-size: 0.65rem;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(0, 229, 200, 0.1);
+    color: var(--accent);
+    border: 1px solid rgba(0, 229, 200, 0.2);
+    flex-shrink: 0;
+}
+
+.wp-path {
+    color: var(--text-muted);
+    opacity: 0.6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.72rem;
+}
+
 /* ── Action/stop buttons ─────────────────────────────────────── */
 .action-buttons {
     display: flex;

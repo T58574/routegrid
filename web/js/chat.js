@@ -147,6 +147,10 @@ window.NexusChat = (function() {
     var _animFrameId = null;
     var _micStarting = false;
 
+    // Working project state
+    var _workingProjectEl = null;
+    var _currentWorkingProject = null;
+
     // Agent response state
     var _agentResponseEl = null;
     var _activeToolCards = [];
@@ -246,14 +250,23 @@ window.NexusChat = (function() {
         _actionsEl.className = 'action-buttons';
         _actionsEl.style.display = 'none';
 
+        _workingProjectEl = document.createElement('div');
+        _workingProjectEl.className = 'working-project hidden';
+        _workingProjectEl.id = 'working-project';
+
         chatContainer.appendChild(_messagesEl);
         chatContainer.appendChild(_actionsEl);
         chatContainer.appendChild(_imgPreviewEl);
+        chatContainer.appendChild(_workingProjectEl);
         chatContainer.appendChild(inputArea);
 
         chatWrapper.appendChild(sessionsPanel);
         chatWrapper.appendChild(chatContainer);
         chatPage.appendChild(chatWrapper);
+
+        // Activity log panel (right side of chat)
+        if (window.NexusActivityLog) NexusActivityLog.render(chatPage);
+
         container.appendChild(chatPage);
 
         _sendBtn.addEventListener('click', sendMessage);
@@ -768,6 +781,42 @@ window.NexusChat = (function() {
         _markAllToolsDone();
     }
 
+    function _escapeHtml(str) {
+        var div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function _updateWorkingProject(wp) {
+        if (!_workingProjectEl) return;
+        if (!wp) {
+            if (_currentWorkingProject) {
+                _workingProjectEl.classList.add('hidden');
+                _currentWorkingProject = null;
+            }
+            return;
+        }
+        // Skip update if same project
+        if (_currentWorkingProject && _currentWorkingProject.path === wp.path) return;
+        _currentWorkingProject = wp;
+
+        var folderSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+        var docsLabel = wp.has_docs ? '<span class="wp-docs-badge">CLAUDE.md</span>' : '';
+
+        _workingProjectEl.innerHTML =
+            '<span class="wp-icon">' + folderSvg + '</span>' +
+            '<span class="wp-name">' + _escapeHtml(wp.name) + '</span>' +
+            docsLabel +
+            '<span class="wp-path">' + _escapeHtml(wp.path) + '</span>';
+        _workingProjectEl.title = wp.path;
+        _workingProjectEl.classList.remove('hidden');
+
+        // Animate in
+        _workingProjectEl.classList.remove('wp-animate');
+        void _workingProjectEl.offsetWidth;
+        _workingProjectEl.classList.add('wp-animate');
+    }
+
     function onDone(data) {
         _removeTyping();
         if (_chunkRafId) {
@@ -785,6 +834,9 @@ window.NexusChat = (function() {
         _streamingStarted = false;
         _isStreaming = false;
         _markAllToolsDone();
+
+        // Update working project indicator
+        _updateWorkingProject(data ? data.working_project : null);
 
         // Enhance code blocks (hljs + copy buttons)
         if (_agentResponseEl) {

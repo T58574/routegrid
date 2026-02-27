@@ -55,13 +55,15 @@ class ConversationContext:
         self._custom_prompts: list[dict] = []  # [{role, content}, ...]
         self._nexus_md: str = ""  # cached NEXUS.md project knowledge
         self._project_root: str = ""  # project root for NEXUS.md reloading
+        self._working_project_md: str = ""  # dynamic working project CLAUDE.md
+        self._working_project_root: str = ""  # root of currently loaded working project
         # Strategic compaction tracking
         self._tool_call_count: int = 0
         self._edit_call_count: int = 0
         self._compaction_threshold: int = 20
         self._needs_compaction: bool = False
 
-    def load_nexus_md(self, project_root: str) -> None:
+    def load_project_knowledge(self, project_root: str) -> None:
         """Load NEXUS.md from project root, cache for system prompt injection."""
         import os
         self._project_root = project_root
@@ -69,9 +71,8 @@ class ConversationContext:
         try:
             with open(nexus_path, "r", encoding="utf-8") as f:
                 content = f.read()
-            # Cap at 2500 chars to avoid bloating system prompt
-            if len(content) > 2500:
-                content = content[:2500] + "\n... [truncated]"
+            if len(content) > 4000:
+                content = content[:4000] + "\n... [truncated]"
             self._nexus_md = content
             logger.info(f"Loaded NEXUS.md ({len(content)} chars)")
         except FileNotFoundError:
@@ -81,12 +82,52 @@ class ConversationContext:
             logger.warning(f"Failed to load NEXUS.md: {e}")
             self._nexus_md = ""
 
-    def reload_nexus_md(self) -> bool:
-        """Reload NEXUS.md from disk. Returns True on success."""
+    def reload_project_knowledge(self) -> bool:
+        """Reload project knowledge from disk. Returns True on success."""
         if not self._project_root:
             return False
-        self.load_nexus_md(self._project_root)
+        self.load_project_knowledge(self._project_root)
         return bool(self._nexus_md)
+
+    def load_working_project(self, project_root: str) -> bool:
+        """Load CLAUDE.md/NEXUS.md from an external project for context injection.
+
+        Skips if same as NEXUS self-project or already loaded for this root.
+        Returns True if loaded successfully.
+        """
+        import os
+        # Normalize for comparison
+        norm_root = os.path.normpath(project_root)
+        norm_self = os.path.normpath(self._project_root) if self._project_root else ""
+
+        # Skip if this IS the NEXUS project (avoid duplication)
+        if norm_self and os.path.normcase(norm_root) == os.path.normcase(norm_self):
+            return False
+
+        # Skip if already loaded for this root
+        if self._working_project_root and os.path.normcase(norm_root) == os.path.normcase(os.path.normpath(self._working_project_root)):
+            return True
+
+        # Try CLAUDE.md first, then NEXUS.md
+        for filename in ("CLAUDE.md", "NEXUS.md"):
+            filepath = os.path.join(project_root, filename)
+            try:
+                with open(filepath, "r", encoding="utf-8") as f:
+                    content = f.read()
+                if len(content) > 4000:
+                    content = content[:4000] + "\n... [truncated]"
+                self._working_project_md = content
+                self._working_project_root = project_root
+                logger.info(f"Loaded working project {filename} from {project_root} ({len(content)} chars)")
+                return True
+            except FileNotFoundError:
+                continue
+            except Exception as e:
+                logger.warning(f"Failed to load {filename} from {project_root}: {e}")
+                continue
+
+        # No project docs found — don't cache (allow retry on next visit)
+        return False
 
     def _safe_trim(self, messages: list[Message], keep: int) -> list[Message]:
         """Trim messages to `keep` count without breaking tool call pairs.
@@ -223,9 +264,13 @@ class ConversationContext:
         if self._habits_context:
             system_content += f"\n\n{self._habits_context}"
 
-        # Add project knowledge from NEXUS.md
+        # Add self-knowledge from NEXUS.md
         if self._nexus_md:
-            system_content += f"\n\n<project_knowledge>\n{self._nexus_md}\n</project_knowledge>"
+            system_content += f"\n\n<self_knowledge>\n{self._nexus_md}\n</self_knowledge>"
+
+        # Add working project knowledge (dynamic, from file tool access)
+        if self._working_project_md:
+            system_content += f"\n\n<working_project>\n{self._working_project_md}\n</working_project>"
 
         if self.plan_context:
             system_content += f"\n\n<execution_plan>\n{self.plan_context}\n</execution_plan>"
@@ -355,6 +400,8 @@ class ConversationContext:
         self._habits_context = ""
         self.plan_context = ""
         self.task_brief = ""
+        self._working_project_md = ""
+        self._working_project_root = ""
         self._tool_call_count = 0
         self._edit_call_count = 0
         self._needs_compaction = False
