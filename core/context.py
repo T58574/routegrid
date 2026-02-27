@@ -31,7 +31,7 @@ DANGEROUS actions (delete/format/shutdown/registry/kill): need confirm=true. UI 
 SHORTCUTS: Weather->get_weather. Currency->get_exchange_rate. Note->create_note.
 "Через N минут"->create_reminder. Edit: read_file first, then edit_file (5-30 lines).
 
-Respond in Russian. Date: {date}, time: {time}"""
+Ответ на русском языке. Дата: {date}, время: {time}"""
 
 MAX_CONTEXT_MESSAGES = 50
 MAX_TOOL_RESULT_LENGTH = 2000
