@@ -157,6 +157,9 @@ window.NexusChat = (function() {
     var _streamingStarted = false;
 
     function render(container) {
+        var chatPage = document.createElement('div');
+        chatPage.className = 'chat-page';
+
         var sessionsPanel = document.createElement('div');
         sessionsPanel.className = 'sessions-panel';
 
@@ -250,7 +253,8 @@ window.NexusChat = (function() {
 
         chatWrapper.appendChild(sessionsPanel);
         chatWrapper.appendChild(chatContainer);
-        container.appendChild(chatWrapper);
+        chatPage.appendChild(chatWrapper);
+        container.appendChild(chatPage);
 
         _sendBtn.addEventListener('click', sendMessage);
         _micBtn.addEventListener('click', _toggleRecording);

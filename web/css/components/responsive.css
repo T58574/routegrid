@@ -21,4 +21,10 @@
     .media-controls { gap: 2px; padding: 2px 4px; }
 
     .header-toolbar { padding: 4px 12px 8px; }
+
+    /* Chat glassmorphism layout — mobile */
+    .chat-page { padding: 8px; }
+    .chat-wrapper { border-radius: var(--radius-sm); }
+    .sessions-panel { display: none; }
+    .chat-container { border-radius: var(--radius-sm); }
 }

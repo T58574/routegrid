@@ -18,6 +18,7 @@ Rules:
 - Weather → get_weather. Currency → get_exchange_rate. Remember → create_note
 - "In N minutes" → create_reminder with computed ISO datetime
 - Code editing: use read_file to study code, edit_file to modify, list_project to explore structure. Always read before editing.
+- edit_file is SURGICAL: pass only the specific fragment you want to change in old_text (5-30 lines), NOT the entire file. For multiple changes — call edit_file multiple times with small targeted replacements. NEVER pass the whole file content as old_text.
 - User speaks Russian. Respond in Russian.
 
 Date: {date}, time: {time}"""

@@ -297,6 +297,15 @@ async def edit_file(path: str, old_text: str, new_text: str) -> str:
         if not old_text:
             return "Error: old_text is empty but file already exists. Provide text to replace."
 
+        # Guard: reject full-file replacement (old_text covers >40% of file)
+        if len(content) > 200 and len(old_text) / len(content) > 0.4:
+            pct = int(len(old_text) / len(content) * 100)
+            return (
+                f"Error: old_text covers {pct}% of {target.name} — this is a full rewrite, not a targeted edit. "
+                f"Break your changes into smaller edits: pass only the specific 5-30 line fragment you want to change. "
+                f"Call edit_file multiple times for multiple changes."
+            )
+
         count = content.count(old_text)
         if count == 0:
             # Show a snippet to help debug
@@ -545,7 +554,9 @@ def get_tool_definitions() -> list[dict]:
         {
             "name": "edit_file",
             "description": (
-                "Edit a file using find-and-replace. old_text must match exactly once in the file. "
+                "SURGICAL find-and-replace editor. old_text must match exactly once in the file. "
+                "IMPORTANT: old_text must be a SMALL fragment (5-30 lines) — never the whole file. "
+                "For multiple changes, call edit_file several times with different small fragments. "
                 "Works in project directory and safe user directories. Blocks sensitive files. "
                 "To create a new file: set old_text to empty string and path to a non-existing file."
             ),
@@ -558,11 +569,11 @@ def get_tool_definitions() -> list[dict]:
                     },
                     "old_text": {
                         "type": "string",
-                        "description": "Exact text to find (must match once). Empty string = create new file",
+                        "description": "Small exact fragment to find (5-30 lines, must match once). NEVER pass the entire file. Empty string = create new file",
                     },
                     "new_text": {
                         "type": "string",
-                        "description": "Replacement text",
+                        "description": "Replacement text for the matched fragment",
                     },
                 },
                 "required": ["path", "old_text", "new_text"],
