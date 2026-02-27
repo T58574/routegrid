@@ -105,6 +105,15 @@ _ACTION_VERBS_RU = [
     "составь", "оптимизируй", "разберись",
 ]
 
+# Analysis/read-only verbs — tasks using ONLY these are NOT multi-step
+_SIMPLE_TASK_PATTERNS = [
+    "посмотри", "прочитай", "покажи", "расскажи", "объясни",
+    "проверь", "оцени", "разберись",
+    "что такое", "what is", "show me", "look at", "read",
+    "explain", "tell me", "check", "review", "describe",
+    "как устроен", "как работает", "что можно", "что нужно", "опиши",
+]
+
 _PLAN_GEN_PROMPT = """Break this task into 2-5 concrete steps. Each step = one clear action.
 Return ONLY valid JSON:
 {{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"]}}]}}
@@ -126,13 +135,25 @@ class AgentPlanner:
 
         text_lower = text.lower()
 
-        # Multi-step keywords — strong signal, skip length check
+        # Multi-step keywords — strong sequential signal, always plan
         if any(kw in text_lower for kw in _MULTI_STEP_KW):
             return True
 
-        # 2+ action verbs — strong signal, skip length check
-        verb_count = sum(1 for v in _ACTION_VERBS_RU if v in text_lower)
+        # Check action verbs
+        matched_verbs = [v for v in _ACTION_VERBS_RU if v in text_lower]
+        verb_count = len(matched_verbs)
+
+        # Short message with <= 2 verbs — likely simple
+        if len(text) < 200 and verb_count <= 2:
+            return False
+
+        # All matched verbs are simple analysis patterns — not a multi-step task
         if verb_count >= 2:
+            simple_count = sum(1 for v in matched_verbs if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS))
+            if simple_count == verb_count:
+                # Also check if any simple pattern matches the full text
+                if any(p in text_lower for p in _SIMPLE_TASK_PATTERNS):
+                    return False
             return True
 
         # Below: length-gated checks
@@ -207,6 +228,10 @@ class AgentPlanner:
             return False
         text_lower = text.lower()
 
+        # Simple analysis task — never parallelize
+        if len(text) < 200 and any(p in text_lower for p in _SIMPLE_TASK_PATTERNS):
+            return False
+
         has_conjunction = any(m in text_lower for m in self._CONJUNCTION_MARKERS)
         list_items = re.findall(r'(?:^|\n)\s*(?:\d+[.)]\s|-\s|\*\s)', text)
         has_list = len(list_items) >= 2
@@ -214,14 +239,20 @@ class AgentPlanner:
         if not has_conjunction and not has_list:
             return False
 
-        verb_count = sum(1 for v in _ACTION_VERBS_RU if v in text_lower)
+        matched_verbs = [v for v in _ACTION_VERBS_RU if v in text_lower]
         en_verbs = ["check", "get", "find", "search", "open", "show", "tell"]
-        verb_count += sum(1 for v in en_verbs if v in text_lower)
+        matched_verbs += [v for v in en_verbs if v in text_lower]
+        verb_count = len(matched_verbs)
 
-        if verb_count >= 2:
-            return True
+        if verb_count < 2:
+            return False
 
-        return False
+        # All verbs are simple patterns — no parallelism needed
+        simple_count = sum(1 for v in matched_verbs if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS))
+        if simple_count == verb_count:
+            return False
+
+        return True
 
     async def create_parallel_plan(
         self, text: str, provider, model: str, tool_names: list[str]

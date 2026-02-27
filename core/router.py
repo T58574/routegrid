@@ -209,17 +209,30 @@ class ProviderRouter:
                 logger.warning(f"Fallback to {name}/{model} (quota {quota:.0%})")
                 return provider, model
 
-        # Last resort: ignore cooldowns and capabilities entirely
+        # Last resort: ignore cooldowns but KEEP tool capability check
+        tools_caps = ["tools"] if needs_tools else []
         for name in candidates:
             provider = self.providers.get(name)
             if not provider or not provider.is_available():
                 continue
             if needs_tools and not provider.supports_tools:
                 continue
-            model = provider.get_model_for_task(task_type, light=True)
+            model = provider.get_model_for_task(
+                task_type, light=True, required_capabilities=tools_caps
+            )
             if model:
                 logger.warning(f"Last resort: {name}/{model} (ignoring cooldown)")
                 return provider, model
+        # Absolute last resort: drop all caps if nothing found with tools
+        if needs_tools:
+            for name in candidates:
+                provider = self.providers.get(name)
+                if not provider or not provider.is_available():
+                    continue
+                model = provider.get_model_for_task(task_type, light=True)
+                if model:
+                    logger.warning(f"Absolute last resort: {name}/{model} (no tool cap)")
+                    return provider, model
 
         logger.error(f"No available provider for task type: {task_type.value}")
         return None

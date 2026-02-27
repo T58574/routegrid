@@ -6,7 +6,7 @@ import time
 from typing import AsyncGenerator, Callable, Optional
 from providers.base import TaskType, CompletionResult
 from core.router import ProviderRouter, COOLDOWN_TPM, COOLDOWN_RATE_LIMIT, COOLDOWN_ERROR
-from core.context import ConversationContext
+from core.context import ConversationContext, MAX_TOOL_RESULT_LENGTH
 from tools.registry import ToolRegistry
 from memory.manager import MemoryManager
 from core.skills import SkillRouter
@@ -19,7 +19,7 @@ from core.hooks import HookEvent
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 10
-MAX_AUTO_CONTINUES = 2
+MAX_AUTO_CONTINUES = 1
 TOOL_TIMEOUT = 30
 MAX_SELF_CORRECTIONS = 3
 MAX_TOOL_RETRIES = 2
@@ -216,6 +216,8 @@ class Orchestrator:
         if isinstance(content, list):
             return TaskType.VISION
         text = content.lower()
+
+        # Coding keywords — always coding even if file path present
         code_words = ["code", "script", "function", "program", "debug", "fix", "код", "скрипт", "программ", "баг", "функци", "implement", "refactor", "api", "endpoint", "класс", "модуль", "метод", "алгоритм"]
         if any(kw in text for kw in code_words):
             return TaskType.CODING
@@ -223,7 +225,20 @@ class Orchestrator:
             code_context = ["скрипт", "код", "функци", "програм", "класс", "модуль", "бот", "сервер", "api", "парсер", "script", "code", "bot", "parser", "crawler", "сервис", "утилит", "тул", "tool"]
             if any(ctx in text for ctx in code_context):
                 return TaskType.CODING
-        if any(kw in text for kw in ["think", "analyze", "reason", "explain why", "compare", "подумай", "объясни почему", "проанализируй", "сравни", "разбери"]):
+
+        # File path in message + no coding keywords → file analysis, use CHAT
+        import re as _re_dt
+        if _re_dt.search(r'[A-Za-z]:\\[^\s,\'"]+|/(?:[\w.-]+/)+[\w.-]+\.\w+', content):
+            return TaskType.CHAT
+
+        # Real reasoning: comparison, deep analysis, architectural decisions
+        reasoning_words = [
+            "think", "analyze", "reason", "explain why", "compare", "review", "audit", "inspect",
+            "подумай", "объясни почему", "проанализируй", "сравни", "разбери",
+            "план действий", "декомпозируй", "оцени",
+            "find issues", "what's wrong", "how does it work",
+        ]
+        if any(kw in text for kw in reasoning_words):
             return TaskType.REASONING
         return TaskType.CHAT
 
@@ -249,12 +264,67 @@ class Orchestrator:
         ]
         return any(trigger in text for trigger in simple_triggers)
 
+    _CORE_TOOL_NAMES = frozenset({
+        "web_search", "execute_shell", "read_file",
+        "fetch_webpage", "notes", "reminders",
+    })
+    _FILE_TOOL_NAMES = frozenset({
+        "edit_file", "create_file", "create_folder", "delete_file",
+        "delete_folder", "rename", "copy_file", "list_directory",
+        "list_project",
+    })
+
     def _select_tools_schema(self, user_text: str, is_simple: bool) -> list[dict]:
-        """Select tool schema based on task complexity."""
-        return self.tools.get_openai_schema(user_message=user_text)
+        """Select tool schema based on task complexity and content."""
+        all_tools = self.tools.get_openai_schema(user_message=user_text)
+
+        # File path detected → core + files group only
+        import re as _re_ts
+        if _re_ts.search(r'[A-Za-z]:\\[^\s,\'"]+|/(?:[\w.-]+/)+[\w.-]+\.\w+', user_text):
+            allowed = self._CORE_TOOL_NAMES | self._FILE_TOOL_NAMES
+            filtered = [t for t in all_tools if t["function"]["name"] in allowed]
+            logger.debug(f"File task detected: sending {len(filtered)} tools (core+files) instead of {len(all_tools)}")
+            return filtered
+
+        # Simple task → core tools only
+        if is_simple:
+            filtered = [t for t in all_tools if t["function"]["name"] in self._CORE_TOOL_NAMES]
+            logger.debug(f"Simple task: sending {len(filtered)} core tools instead of {len(all_tools)}")
+            return filtered
+
+        return all_tools
+
+    def _should_force_tool_use(self, user_content: str | list, response: str, tools_available: bool) -> str | None:
+        """Detect when model should have used tools but didn't. Returns forcing prompt or None."""
+        if not tools_available or not response:
+            return None
+        text = user_content if isinstance(user_content, str) else ""
+        resp = response.strip().lower()
+
+        # 1. File paths in user message → should have used read_file
+        import re as _re
+        file_paths = _re.findall(r'[A-Za-z]:\\[^\s,\'"]+|/(?:[\w.-]+/)+[\w.-]+\.\w+', text)
+        if file_paths:
+            path = file_paths[0]
+            return (
+                f"STOP speculating. You have read_file tool available. "
+                f"Use read_file to read '{path}' NOW. Do not guess file contents."
+            )
+
+        # 2. Model is speculating instead of acting
+        speculation = ["возможно", "вероятно", "может быть", "предполагаю", "я думаю что", "скорее всего",
+                       "probably", "might be", "i think", "perhaps", "likely"]
+        if any(w in resp for w in speculation) and len(resp) > 200:
+            return "You are speculating. Use tools to get real data before answering. Act, don't guess."
+
+        # 3. Model produced circular/repetitive thinking without acting
+        if resp.count("нужно") >= 3 or resp.count("необходимо") >= 3 or resp.count("давайте") >= 3:
+            return "Stop planning. Execute NOW using available tools."
+
+        return None
 
     def _is_intermediate_response(self, content: str, task_type: TaskType, tools_available: bool) -> bool:
-        """Return True if the LLM response looks like an acknowledgment that should trigger auto-continue."""
+        """Return True if the LLM response is a pure acknowledgment with no substance."""
         if task_type not in (TaskType.CODING, TaskType.REASONING):
             return False
         if not tools_available:
@@ -262,15 +332,24 @@ class Orchestrator:
         if not content or not content.strip():
             return False
         text = content.strip().lower()
-        if len(text) > 600:
+        # Only short responses can be pure acknowledgments
+        if len(text) > 200:
             return False
         if "```" in content:
             return False
-        if len(text) < 500 and any(p in text for p in _AUTO_CONTINUE_PHRASES):
+        # Has file content, data, or factual substance — not an acknowledgment
+        _SUBSTANCE_SIGNALS = ["содержит", "найдено", "результат", "вот ", "класс ", "функци",
+                              "метод", "строк", "файл содержит", "found", "result", "contains"]
+        if any(s in text for s in _SUBSTANCE_SIGNALS):
+            return False
+        if any(p in text for p in _AUTO_CONTINUE_PHRASES):
             return True
+        # Plan with very few items (3+ items = possibly useful, skip auto-continue)
         if any(marker in text for marker in _PLAN_MARKERS):
             if "def " not in text and "import " not in text and "class " not in text:
-                return True
+                item_count = sum(1 for line in text.splitlines() if line.strip() and line.strip()[0].isdigit())
+                if item_count < 3:
+                    return True
         return False
 
     def _classify_and_set_cooldown(self, provider_name: str, error: Exception) -> None:
@@ -413,7 +492,7 @@ class Orchestrator:
             task_type, prefer_light=prefer_light, estimated_tokens=estimated, needs_tools=bool(tools_schema), max_tier=max_tier
         )
 
-    async def _execute_tool_calls(self, tool_calls: list, tool_calls_log: list[str]) -> list[tuple[str, str, str]]:
+    async def _execute_tool_calls(self, tool_calls: list, tool_calls_log: list[str], _tool_call_cache: dict[str, str] | None = None) -> list[tuple[str, str, str]]:
         """Parse, validate, and execute tool calls in parallel with timeout."""
         valid_calls: list[tuple[str, str, dict]] = []
         for tc in tool_calls:
@@ -429,6 +508,18 @@ class Orchestrator:
                 logger.warning(f"Rejected corrupted tool call: {func_name}")
                 self.context.add_tool_result(tc["id"], "Error: corrupted arguments, please retry with valid text")
                 continue
+
+            # Duplicate detection: skip if same tool+args was already called this message
+            if _tool_call_cache is not None:
+                cache_key = f"{func_name}:{json.dumps(args, sort_keys=True)}"
+                if cache_key in _tool_call_cache:
+                    cached_result = _tool_call_cache[cache_key]
+                    logger.warning(f"Skipping duplicate tool call: {func_name}({args})")
+                    self.context.add_tool_result(
+                        tc["id"],
+                        f"[Duplicate call — you already called {func_name} with these args. Use previous result.]\n{cached_result[:MAX_TOOL_RESULT_LENGTH]}",
+                    )
+                    continue
 
             valid_calls.append((tc["id"], func_name, args))
 
@@ -479,6 +570,10 @@ class Orchestrator:
                 {"args": list(args.keys()), "provider": self._last_provider, "model": self._last_model},
             ))
             tool_results_out.append((tool_id, func_name, tool_result))
+            # Store in cache for duplicate detection
+            if _tool_call_cache is not None:
+                cache_key = f"{func_name}:{json.dumps(args, sort_keys=True)}"
+                _tool_call_cache[cache_key] = tool_result
 
         if self.context._needs_compaction:
             await self.context.strategic_compact()
@@ -647,6 +742,7 @@ class Orchestrator:
         had_tool_calls = False
         auto_continues = 0
         tool_calls_log: list[str] = []
+        _tool_call_cache: dict[str, str] = {}
         model_tiers = getattr(provider, 'model_tiers', {})
         original_tier = model_tiers.get(model, 2)
 
@@ -670,6 +766,8 @@ class Orchestrator:
         # --- Agent loop ---
         plan_extra = len(plan.steps) * 3 if plan else 0
         max_rounds = min(MAX_TOOL_ROUNDS + plan_extra, 30)
+        consecutive_tool_rounds = 0
+        MAX_CONSECUTIVE_TOOL_ROUNDS = 5
         for round_num in range(max_rounds):
             if cancel_check and cancel_check():
                 self.context.task_brief = ""
@@ -757,6 +855,7 @@ class Orchestrator:
                         pass
 
             if not result.tool_calls:
+                consecutive_tool_rounds = 0  # Reset: model produced text
                 # Plan step advancement
                 if plan and plan.current_step and plan.current_step.status == "in_progress":
                     plan.mark_current_complete(result.content[:200] if result.content else "")
@@ -779,16 +878,33 @@ class Orchestrator:
                         yield ("plan_complete", json.dumps(plan.to_dict()))
                         self.context.plan_context = ""
 
-                # Auto-continue for intermediate acknowledgments
-                if (auto_continues < MAX_AUTO_CONTINUES
+                # Auto-continue for intermediate acknowledgments (max 1 time, never if tools already used)
+                if (not had_tool_calls
+                        and auto_continues < MAX_AUTO_CONTINUES
                         and self._is_intermediate_response(result.content, task_type, bool(tools_schema))):
+                    first_tool = tools_schema[0]["function"]["name"] if tools_schema else "available tools"
+                    inject_msg = (
+                        f"You acknowledged the task but didn't act. "
+                        f"Use {first_tool} now. Don't explain what you'll do — just do it."
+                    )
                     logger.info(f"Auto-continuing (round {round_num}): {result.content[:80]!r}")
                     self.context.add_message("assistant", result.content)
-                    self.context.add_message("user", "Continue. Execute the task using available tools.")
+                    self.context.add_message("user", inject_msg)
                     auto_continues += 1
                     if streaming:
                         yield ("tool", "auto_continue")
                     continue
+
+                # Tool forcing: model had tools but didn't use them — force retry
+                if round_num == 1 and tools_schema:
+                    force_prompt = self._should_force_tool_use(content, result.content, True)
+                    if force_prompt:
+                        logger.warning(f"Tool forcing (round {round_num}): model didn't use tools, injecting: {force_prompt[:80]}")
+                        self.context.add_message("assistant", result.content)
+                        self.context.add_message("user", force_prompt)
+                        if streaming:
+                            yield ("tool", "auto_continue")
+                        continue
 
                 # Final response.
                 # NOTE: do NOT re-call provider.stream() here. After tool rounds the context
@@ -847,7 +963,7 @@ class Orchestrator:
                 for tc in result.tool_calls:
                     yield ("tool", tc["function"]["name"])
 
-            tool_results = await self._execute_tool_calls(result.tool_calls, tool_calls_log)
+            tool_results = await self._execute_tool_calls(result.tool_calls, tool_calls_log, _tool_call_cache)
             if streaming and tool_results:
                 for _tid, _fname, _tres in tool_results:
                     summary = _tres[:500] if len(_tres) > 500 else _tres
@@ -860,6 +976,18 @@ class Orchestrator:
                     }))
             if streaming:
                 yield ("tool_done", "")
+
+            # Synthesis forcing: after too many consecutive tool-only rounds, demand response
+            consecutive_tool_rounds += 1
+            if consecutive_tool_rounds >= MAX_CONSECUTIVE_TOOL_ROUNDS:
+                synthesis_msg = (
+                    "STOP calling tools. You have gathered enough data over "
+                    f"{consecutive_tool_rounds} rounds. NOW respond to the user with your "
+                    "findings. Synthesize everything you read into a clear, complete answer."
+                )
+                self.context.add_message("user", synthesis_msg)
+                logger.warning(f"Synthesis forcing after {consecutive_tool_rounds} consecutive tool rounds")
+                consecutive_tool_rounds = 0
 
             # Self-correction: detect tool errors, inject reflection hint
             correction_hint = self._check_tool_errors(tool_calls_log)

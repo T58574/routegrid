@@ -256,7 +256,7 @@ model_metadata:
   "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b":
     tier: 1
     context_window: 80000
-    capabilities: [reasoning, coding, tools]
+    capabilities: [reasoning, coding]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/qwen/qwen3-30b-a3b-fp8":
