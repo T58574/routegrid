@@ -21,6 +21,7 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - `web/` — static frontend (Vanilla JS SPA, dark theme)
 - `data/` — `models.yaml` (LLM config), `apps.json`, `nexus.db`
 - `mcp_client/` — MCP client — connects to external MCP servers, auto-discovers tools
+- `gamification/` — project progress tracking: git-based XP, 15 levels, 14 achievements, streaks, auto-scan scheduler
 - `mcp_factory/` — MCP server factory — scaffold, deploy, remove custom MCP servers; `mcp_servers/` stores generated code
 - `cli/` — Rich-based CLI output, startup display, setup commands
 - `devlog/` — session logs, status snapshot

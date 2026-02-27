@@ -1,4 +1,5 @@
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import AsyncGenerator, Optional
 
@@ -169,6 +170,14 @@ class GenericOpenAIProvider(BaseProvider):
         except Exception as e:
             logger.error(f"{self.name} stream error: {e}")
             raise
+
+    async def health_check(self) -> dict:
+        start = time.time()
+        try:
+            await self.client.models.list(timeout=10)
+            return {"ok": True, "latency_ms": int((time.time() - start) * 1000), "error": None}
+        except Exception as e:
+            return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(e)[:200]}
 
     async def transcribe(self, audio_path: str, language: str = "ru") -> str:
         stt_chain = self.MODEL_CHAINS.get(TaskType.STT, [])

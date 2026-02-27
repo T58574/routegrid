@@ -43,6 +43,7 @@ from core.pipelines import PipelineEngine
 from core.session import StateTracker
 from symbiont.learning import InstinctEngine
 from tools.pipeline_tool import set_pipeline_engine
+from gamification.engine import GamificationEngine
 
 logger = logging.getLogger("NEXUS")
 
@@ -280,6 +281,25 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     from scheduler.jobs import setup_scheduler
     setup_scheduler(engine=symbiont_engine, content_manager=content_manager)
 
+    # Gamification engine — project progress tracking
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    gam_engine = GamificationEngine(get_connection)
+    try:
+        try:
+            await gam_engine.register_project("nexus", project_root)
+        except Exception:
+            pass  # already registered
+        await gam_engine.scan("nexus")
+        startup.step("Gamification")
+    except Exception as e:
+        startup.step("Gamification", status="warn", detail=str(e))
+
+    # Schedule periodic gamification scan
+    scheduler_ref.add_job(
+        lambda: asyncio.ensure_future(gam_engine.scan("nexus")),
+        "interval", minutes=30, id="gamification_scan", replace_existing=True,
+    )
+
     # Web interface
     web_app = create_web_app(
         orchestrator=orchestrator,
@@ -295,6 +315,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         session_manager=session_manager,
         hook_manager=hook_manager,
         pipeline_engine=pipeline_engine,
+        gamification_engine=gam_engine,
     )
     web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
     startup.step("Web UI")

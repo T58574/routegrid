@@ -45,7 +45,7 @@ def _make_auth_dependency(auth_token: str):
     return _check_auth
 
 
-def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None, hook_manager=None, pipeline_engine=None) -> FastAPI:
+def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None, hook_manager=None, pipeline_engine=None, gamification_engine=None) -> FastAPI:
     app = FastAPI(title="NEXUS Web UI")
     app.state.orchestrator = orchestrator
     app.state.memory = memory
@@ -61,6 +61,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     app.state.session_manager = session_manager
     app.state.hook_manager = hook_manager
     app.state.pipeline_engine = pipeline_engine
+    app.state.gamification_engine = gamification_engine
     app.state.last_health_check: dict | None = None
 
     auth_dep = _make_auth_dependency(auth_token)
@@ -2425,6 +2426,73 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if not pe:
             return {"pipelines": []}
         return {"pipelines": pe.list_pipelines()}
+
+    # ── Gamification API ───────────────────────────────────────────────────────
+
+    @app.get("/api/gamification/projects", dependencies=[Depends(auth_dep)])
+    async def gam_projects():
+        ge = app.state.gamification_engine
+        if not ge:
+            return []
+        return await ge.get_projects()
+
+    @app.post("/api/gamification/projects", dependencies=[Depends(auth_dep)])
+    async def gam_register_project(body: dict):
+        ge = app.state.gamification_engine
+        if not ge:
+            raise HTTPException(status_code=503, detail="Gamification not available")
+        return await ge.register_project(body["name"], body["git_path"])
+
+    @app.get("/api/gamification/profile", dependencies=[Depends(auth_dep)])
+    async def gam_profile(project: str = Query("nexus")):
+        ge = app.state.gamification_engine
+        if not ge:
+            raise HTTPException(status_code=503, detail="Gamification not available")
+        try:
+            return await ge.get_profile(project)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+    @app.get("/api/gamification/achievements", dependencies=[Depends(auth_dep)])
+    async def gam_achievements(project: str = Query("nexus")):
+        ge = app.state.gamification_engine
+        if not ge:
+            raise HTTPException(status_code=503, detail="Gamification not available")
+        try:
+            return await ge.get_achievements(project)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+    @app.get("/api/gamification/activity", dependencies=[Depends(auth_dep)])
+    async def gam_activity(project: str = Query("nexus"), days: int = Query(30)):
+        ge = app.state.gamification_engine
+        if not ge:
+            raise HTTPException(status_code=503, detail="Gamification not available")
+        try:
+            return await ge.get_activity(project, days)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+    @app.post("/api/gamification/scan", dependencies=[Depends(auth_dep)])
+    async def gam_scan(project: str = Query("nexus")):
+        ge = app.state.gamification_engine
+        if not ge:
+            raise HTTPException(status_code=503, detail="Gamification not available")
+        try:
+            result = await ge.scan(project)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if result.get("level_up") and app.state.notifier:
+            profile = await ge.get_profile(project)
+            await app.state.notifier.notify(
+                f"🎮 Level Up! Ты теперь {profile['level_name']} (Lv.{profile['level']})"
+            )
+        if result.get("new_achievements") and app.state.notifier:
+            for ach in result["new_achievements"]:
+                await app.state.notifier.notify(
+                    f"🏆 Achievement Unlocked: {ach['icon']} {ach['name']}"
+                )
+        return result
 
     # ── Static files (must be last) ───────────────────────────────────────────
 

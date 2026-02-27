@@ -19,19 +19,19 @@ model_metadata:
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Z.ai (GLM models)
-  GLM-4.7-Flash:
+  glm-4.7:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, long_context]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  GLM-4.5-Flash:
+  glm-4.5:
     tier: 2
     context_window: 131072
     capabilities: [chat, coding, tools]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  GLM-4.6V-Flash:
+  glm-4.6:
     tier: 1
     context_window: 131072
     capabilities: [chat, tools, vision]
@@ -143,7 +143,7 @@ model_metadata:
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # SambaNova — fast inference (DeepSeek, Llama, Qwen)
-  DeepSeek-R1:
+  DeepSeek-R1-0528:
     tier: 1
     context_window: 128000
     capabilities: [reasoning, coding]
@@ -185,7 +185,7 @@ model_metadata:
     capabilities: [chat, tools, vision]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  Qwen3-235B-A22B-Instruct-2507:
+  Qwen3-235B:
     tier: 1
     context_window: 65536
     capabilities: [coding, reasoning]
@@ -198,43 +198,43 @@ model_metadata:
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Mistral AI — free Experiment plan (1 RPS, 500K TPM)
-  mistral-large-3-25-12:
+  mistral-large-2512:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, vision, long_context]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  mistral-medium-3-1-25-08:
+  mistral-medium-2508:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, vision]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  devstral-2-25-12:
+  devstral-2512:
     tier: 1
     context_window: 131072
     capabilities: [coding, tools, long_context]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  mistral-small-3-2-25-06:
+  mistral-small-2506:
     tier: 2
     context_window: 131072
     capabilities: [chat, coding, tools]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  magistral-medium-2512:
+  magistral-medium-2509:
     tier: 1
     context_window: 40960
     capabilities: [reasoning]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  magistral-small-2512:
+  magistral-small-2509:
     tier: 2
     context_window: 40960
     capabilities: [reasoning]
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
-  ministral-3-8b-25-12:
+  ministral-8b-2512:
     tier: 3
     context_window: 131072
     capabilities: [chat, vision]
@@ -498,7 +498,7 @@ providers:
       coding:
         heavy:
           - DeepSeek-V3.1                        # Best coder
-          - Qwen3-235B-A22B-Instruct-2507        # 235B params, strong
+          - Qwen3-235B                           # 235B params, strong
           - DeepSeek-V3-0324                     # Fallback
         light:
           - DeepSeek-V3.1
@@ -506,9 +506,9 @@ providers:
           - Meta-Llama-3.3-70B-Instruct
       reasoning:
         heavy:
-          - DeepSeek-R1                          # Dedicated reasoning model
+          - DeepSeek-R1-0528                     # Dedicated reasoning model
           - DeepSeek-V3.1                        # Strong general reasoning
-          - Qwen3-235B-A22B-Instruct-2507        # Large, capable
+          - Qwen3-235B                           # Large, capable
         light:
           - DeepSeek-V3.1
           - DeepSeek-V3-0324
@@ -571,35 +571,35 @@ providers:
     models:
       chat:
         heavy:
-          - mistral-large-3-25-12              # Flagship, vision + tools
-          - mistral-medium-3-1-25-08           # Good balance, multimodal
-          - mistral-small-3-2-25-06            # Fast fallback
+          - mistral-large-2512              # Flagship, vision + tools
+          - mistral-medium-2508           # Good balance, multimodal
+          - mistral-small-2506            # Fast fallback
         light:
-          - mistral-small-3-2-25-06            # Fast
-          - mistral-medium-3-1-25-08           # Quality fallback
-          - ministral-3-8b-25-12               # Tiny, fast
+          - mistral-small-2506            # Fast
+          - mistral-medium-2508           # Quality fallback
+          - ministral-8b-2512               # Tiny, fast
       coding:
         heavy:
-          - devstral-2-25-12                   # Code specialist, 128K ctx
-          - mistral-large-3-25-12              # General coding
-          - mistral-medium-3-1-25-08           # Fallback
+          - devstral-2512                   # Code specialist, 128K ctx
+          - mistral-large-2512              # General coding
+          - mistral-medium-2508           # Fallback
         light:
-          - devstral-2-25-12                   # Code specialist
-          - mistral-small-3-2-25-06            # Fast
+          - devstral-2512                   # Code specialist
+          - mistral-small-2506            # Fast
       reasoning:
         heavy:
-          - magistral-medium-2512              # Reasoning specialist, 40K
-          - mistral-large-3-25-12              # General reasoning
+          - magistral-medium-2509              # Reasoning specialist, 40K
+          - mistral-large-2512              # General reasoning
         light:
-          - magistral-small-2512               # Compact reasoning, 40K
-          - mistral-large-3-25-12              # Fallback
+          - magistral-small-2509               # Compact reasoning, 40K
+          - mistral-large-2512              # Fallback
       vision:
         heavy:
-          - mistral-large-3-25-12              # Vision capable
-          - mistral-medium-3-1-25-08           # Multimodal
+          - mistral-large-2512              # Vision capable
+          - mistral-medium-2508           # Multimodal
         light:
-          - mistral-medium-3-1-25-08           # Multimodal
-          - ministral-3-8b-25-12               # Small, vision
+          - mistral-medium-2508           # Multimodal
+          - ministral-8b-2512               # Small, vision
 
   zai:
     type: openai_compatible
@@ -614,29 +614,29 @@ providers:
     models:
       chat:
         heavy:
-          - GLM-4.7-Flash
-          - GLM-4.5-Flash
+          - glm-4.7
+          - glm-4.5
         light:
-          - GLM-4.5-Flash
-          - GLM-4.7-Flash
+          - glm-4.5
+          - glm-4.7
       coding:
         heavy:
-          - GLM-4.7-Flash
-          - GLM-4.5-Flash
+          - glm-4.7
+          - glm-4.5
         light:
-          - GLM-4.5-Flash
-          - GLM-4.7-Flash
+          - glm-4.5
+          - glm-4.7
       reasoning:
         heavy:
-          - GLM-4.7-Flash
+          - glm-4.7
         light:
-          - GLM-4.7-Flash
-          - GLM-4.5-Flash
+          - glm-4.7
+          - glm-4.5
       vision:
         heavy:
-          - GLM-4.6V-Flash
+          - glm-4.6
         light:
-          - GLM-4.6V-Flash
+          - glm-4.6
 
 routing:
   chat:

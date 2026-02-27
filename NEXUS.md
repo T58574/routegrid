@@ -4,45 +4,64 @@
 - **Name**: NEXUS — personal AI agent (Jarvis-style)
 - **Interface**: Web UI (primary), Telegram (alerts only)
 - **Root**: C:\Users\zalupix\Documents\VibeProjecting\NEXUS
+- **Stack**: Python 3.12, FastAPI, asyncio, SQLite + FTS5
 
 ## Directory Map
 - `main.py` — entry point, wires all components
 - `config.py` — Pydantic settings from .env
-- `core/` — orchestrator (ReAct loop), planner, router, context, subagent, skills
-- `providers/` — LLM providers (GenericOpenAI, Anthropic, Gemini), quirks, loader
-- `tools/` — LLM-callable tools: file_management, web_search, shell, notes, reminders, pc_control, etc.
+- `core/` — orchestrator (ReAct loop), planner (multi-step), router (provider selection), context, subagent
+- `providers/` — LLM providers: GenericOpenAI (Groq, Cerebras, OpenRouter, etc.), Anthropic, Gemini. Config in `data/models.yaml`
+- `tools/` — 50+ LLM-callable tools, group-based filtering, registry
 - `audio/` — STT (Groq Whisper), TTS (edge-tts + ElevenLabs)
-- `memory/` — SQLite + FTS5, summarizer, sessions, timeline, budget, graph_builder
-- `interfaces/` — web_server (FastAPI + WS), notifier, telegram_bot
-- `symbiont/` — background engine: monitors, habits, briefing, feeds (9 sources)
+- `memory/` — SQLite + FTS5, summarizer, storage backends, graph_builder
+- `interfaces/` — web_server (FastAPI + WS), notifier (WebSocket + Telegram), telegram_bot
+- `symbiont/` — background engine: 3 monitors (system/crypto/news), habits, briefing, 9 feeds
 - `scheduler/` — APScheduler jobs
-- `web/` — static frontend (Vanilla JS SPA): index.html, css/, js/
-- `data/` — models.yaml (LLM config), apps.json, nexus.db
-- `mcp_client/` — MCP protocol client for external tool servers
-- `cli/` — Rich TUI, startup display, setup commands
-- `utils/` — translator (RU→EN for token optimization)
+- `web/` — static frontend (Vanilla JS SPA, dark theme)
+- `data/` — `models.yaml` (LLM config), `apps.json`, `nexus.db`
+- `mcp_client/` — MCP protocol client, auto-discovers external tools
+- `mcp_factory/` — scaffold, deploy, remove custom MCP servers
+- `utils/` — translator (RU->EN for token optimization)
 
-## Key Patterns
+## Architecture
 
-### Adding a Tool
-1. Create async function in `tools/` module, return str
-2. Add to `get_tool_definitions()` — no "default" fields in schema (breaks Groq/Gemini)
-3. Add tool name to group in `tools/registry.py` (`_TOOL_GROUPS`)
-4. Tool auto-registers on startup via `register_all_tools()`
+### Orchestrator (core/orchestrator.py)
+- ReAct agent loop: think -> act -> observe -> repeat
+- Multi-step planning: AgentPlanner detects complex queries -> generates 2-5 step plan
+- Parallel sub-agents: independent sub-tasks run via asyncio.gather(), Semaphore(3)
+- Self-correction: checks tool errors, injects hints. Budget: 3/session, 2 retries/tool
+- Context summarization on >30 msgs or >12K tokens
 
-### Adding a Provider
-- OpenAI-compatible: add API key to .env + section in `data/models.yaml`. Zero Python.
-- Native: create class in `providers/`, extend BaseProvider
+### Router (core/router.py)
+- Provider selection based on models.yaml chains
+- On 429: 60s cooldown -> chain rotation -> failover -> last-resort
+- task_brief injected on model rotation to preserve context
+
+### Tools
+- 6 core tools always available: web_search, execute_shell, read_file, fetch_webpage, notes, reminders
+- 6 optional groups toggled via Web UI: info, files, windows, pc, symbiont, feeds
+- Code tools: edit_file (find-and-replace), list_project (directory tree), verify_code, run_pipeline
+- MCP tools: external servers from `data/mcp_servers.yaml`, each = toggleable group `mcp_{name}`
+- All tool functions: async, return English str
+- Tool schemas must NOT contain "default" fields (breaks Groq/Gemini)
+- Dangerous actions (delete/format/shutdown/registry/kill): UI shows confirm buttons
 
 ### Code Editing Flow
-- `list_project` — explore structure (depth 1-4, excludes __pycache__/.git/etc)
-- `read_file` — read any file with line numbers (blocks .env/keys)
-- `edit_file` — find-and-replace (exact match, must match once). Works in project dir + safe dirs.
+1. `list_project` — explore structure (depth 1-4, excludes __pycache__/.git)
+2. `read_file` — read file with line numbers (blocks .env/keys)
+3. `edit_file` — exact find-and-replace (must match once, 5-30 lines)
+
+### Symbiont
+- 3 monitors: system (CPU/RAM/disk), crypto (BTC/ETH prices), news (RSS)
+- HabitTracker: learns user patterns from every message
+- BriefingGenerator: LLM morning digest (weather+tasks+crypto+APOD+chess+stoic)
+- 9 content feeds: NASA APOD, Lichess puzzle, Stoic quote, Reddit, HN, 5x RSS
+- Alerts deduped 2h. Feed dedup via content_items table
 
 ## Rules
-- All tool functions: async, return English str
-- No "default" in tool parameter schemas
-- System prompt + tool results in English (token optimization)
-- User-facing text in Russian
-- On 429: 60s cooldown → chain rotation → failover
-- Dangerous actions: confirm first (delete, shell, git push)
+- System prompt, tool results, orchestrator messages — English (token optimization)
+- User-facing responses — Russian
+- Dangerous actions: confirm=true parameter, UI renders buttons. Never ask in text.
+- No speculation about file contents — use read_file
+- No partial answers — finish what you started
+- Tools first, talk after. One-line report after each tool

@@ -165,3 +165,7 @@ class BaseProvider(ABC):
         Returns True by default — override in providers with tight TPM limits.
         """
         return True
+
+    async def health_check(self) -> dict:
+        """Ping provider with a real API call. Returns {"ok": bool, "latency_ms": int, "error": str|None}."""
+        return {"ok": self.is_available(), "latency_ms": 0, "error": None}
