@@ -1397,8 +1397,6 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if not text:
             raise HTTPException(status_code=400, detail="text is required")
 
-        import base64
-
         async def generate():
             chunk_index = 0
             async for audio_chunk in app.state.tts.stream_tts(text):
@@ -1908,7 +1906,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                         results.append({"type": atype, "ok": False, "error": "App database not available"})
                 elif atype == "notify":
                     if notifier and param:
-                        await notifier.notify(param)
+                        await notifier.send_web_only(param)
                     results.append({"type": atype, "ok": True})
                 else:
                     results.append({"type": atype, "ok": False, "error": f"Unknown action type: {atype}"})

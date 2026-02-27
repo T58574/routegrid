@@ -89,13 +89,22 @@ class TextToSpeech:
             return
 
         lang = self._detect_language(text)
+        provider = settings.tts_provider
+        use_elevenlabs = (provider == "elevenlabs" or (provider == "auto" and settings.elevenlabs_api_key))
+
         sentences = self._split_sentences(text)
         # Batch into groups of up to 3 sentences to avoid too many requests
         batch_size = 3
         for i in range(0, len(sentences), batch_size):
             batch = " ".join(sentences[i:i + batch_size])
             try:
-                audio = await self._synthesize_edge(batch, lang)
+                if use_elevenlabs:
+                    try:
+                        audio = await self._synthesize_elevenlabs(batch)
+                    except Exception:
+                        audio = await self._synthesize_edge(batch, lang)
+                else:
+                    audio = await self._synthesize_edge(batch, lang)
                 if audio:
                     yield audio
             except Exception as e:

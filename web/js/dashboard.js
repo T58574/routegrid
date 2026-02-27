@@ -1856,7 +1856,7 @@ window.NexusDashboard = (function() {
                 if (isEdit) {
                     await NexusAPI.patch('/api/habits/rules/' + rule.id, { name, pattern, topic, active });
                 } else {
-                    await NexusAPI.post('/api/habits/rules', { name, pattern, topic });
+                    await NexusAPI.post('/api/habits/rules', { name, pattern, topic, active });
                 }
                 _reloadHabitRules(container);
             } catch(e) {

@@ -103,16 +103,17 @@ class SymbiontEngine:
             return
 
         sent_any = False
-        last_data: dict = {}
+        merged_data: dict = {}
         for alert in alerts:
             if await self._is_duplicate(name, alert.key):
                 continue
             await self._save_alert(name, alert.key, alert)
             await self.send_alert(alert.message)
             sent_any = True
-            last_data = alert.data if hasattr(alert, "data") else {}
+            if hasattr(alert, "data") and alert.data:
+                merged_data.update(alert.data)
         if sent_any and name == "system" and self._notifier and hasattr(self._notifier, "send_dashboard_update"):
-            await self._notifier.send_dashboard_update("system", last_data)
+            await self._notifier.send_dashboard_update("system", merged_data)
 
     async def _is_duplicate(self, monitor_type: str, alert_key: str) -> bool:
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=_DEDUP_HOURS)).isoformat()
