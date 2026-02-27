@@ -3,6 +3,7 @@ import logging
 from typing import Optional, TYPE_CHECKING
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from config import settings
+from memory.db import cleanup_old_data
 
 if TYPE_CHECKING:
     from symbiont.engine import SymbiontEngine
@@ -122,6 +123,17 @@ async def send_mood_check_job() -> None:
         logger.warning(f"Mood check failed: {e}")
 
 
+async def run_db_cleanup() -> None:
+    """Daily cleanup of old database records."""
+    try:
+        counts = await cleanup_old_data()
+        total = sum(counts.values())
+        if total > 0:
+            logger.info(f"DB cleanup: removed {total} old records ({counts})")
+    except Exception as e:
+        logger.warning(f"DB cleanup failed: {e}")
+
+
 def get_scheduler() -> AsyncIOScheduler:
     """Return the scheduler instance (used by reminders)."""
     return scheduler
@@ -161,6 +173,11 @@ def setup_scheduler(engine: Optional["SymbiontEngine"] = None, content_manager=N
         timezone="Asia/Yekaterinburg",
         id="mood_check", replace_existing=True,
     )
+    scheduler.add_job(
+        run_db_cleanup, "cron", hour=3, minute=0,
+        id="db_cleanup", replace_existing=True,
+        timezone="Europe/Moscow",
+    )
 
     # Schedule feed check jobs
     if content_manager is not None:
@@ -176,4 +193,4 @@ def setup_scheduler(engine: Optional["SymbiontEngine"] = None, content_manager=N
             logger.info(f"Scheduled feed '{feed_name}' every {feed.default_interval} min")
 
     scheduler.start()
-    logger.info("Scheduler started with jobs: health_check, daily_digest, habit_analysis, mood_check")
+    logger.info("Scheduler started with jobs: health_check, daily_digest, habit_analysis, mood_check, db_cleanup")

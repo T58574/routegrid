@@ -90,6 +90,43 @@ async def set_budget_limit(provider: str, day_limit_usd: float, month_limit_usd:
             await db.close()
 
 
+async def is_over_budget(provider: str) -> bool:
+    """Return True if provider has exceeded its daily OR monthly budget limit."""
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            cur = await db.execute(
+                "SELECT day_limit_usd, month_limit_usd FROM budget_limits WHERE provider = ?",
+                (provider,),
+            )
+            row = await cur.fetchone()
+            if not row or (row[0] == 0 and row[1] == 0):
+                return False
+            day_limit, month_limit = row[0], row[1]
+
+            if day_limit > 0:
+                cur2 = await db.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_usage "
+                    "WHERE provider = ? AND DATE(created_at) = DATE('now')",
+                    (provider,),
+                )
+                if (await cur2.fetchone())[0] >= day_limit:
+                    return True
+
+            if month_limit > 0:
+                cur3 = await db.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) FROM token_usage "
+                    "WHERE provider = ? AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')",
+                    (provider,),
+                )
+                if (await cur3.fetchone())[0] >= month_limit:
+                    return True
+
+            return False
+        finally:
+            await db.close()
+
+
 async def check_budget_alerts() -> list[dict]:
     async with _db_lock:
         db = await get_connection()

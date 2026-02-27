@@ -583,7 +583,11 @@ window.NexusMarketplace = (function() {
                         return '<code class="mf-code">' + _escHtml(t) + '</code>';
                     }).join(' ') + '</div>' +
                 '</div>' +
-                '<div class="mf-hint">NEXUS создаст сервер с заглушками. Попроси его в чате имплементировать логику, потом нажми &laquo;Деплой&raquo;.</div>' +
+                '<label class="mf-label mf-ai-toggle" style="display:flex;align-items:center;gap:8px;margin:12px 0">' +
+                    '<input type="checkbox" id="mf-use-llm" checked>' +
+                    '<span>Сгенерировать реализацию с помощью AI</span>' +
+                '</label>' +
+                '<div class="mf-hint" id="mf-ai-hint">AI напишет рабочий код вместо заглушек. Если AI недоступен — будут заглушки.</div>' +
                 '<div id="mf-create-status"></div>' +
                 '<div class="mf-actions">' +
                     '<button class="crud-btn-cancel mf-btn-back" id="mf-back3">&larr; Назад</button>' +
@@ -607,12 +611,15 @@ window.NexusMarketplace = (function() {
             var statusEl = container.querySelector('#mf-create-status');
             statusEl.innerHTML = '';
             try {
+                var useLlm = container.querySelector('#mf-use-llm') ? container.querySelector('#mf-use-llm').checked : false;
                 var resp = await NexusAPI.post('/api/mcp/factory/create', {
                     name: container.dataset.name,
                     description: container.dataset.desc,
-                    tools: _factoryTools.join(',')
+                    tools: _factoryTools.join(','),
+                    use_llm: useLlm
                 });
-                statusEl.innerHTML = '<div class="mf-success">&#10003; Сервер создан! Отредактируй логику в чате, затем нажми &laquo;Деплой&raquo; в списке ниже.</div>';
+                var aiInfo = (resp.message && resp.message.indexOf('AI-generated') !== -1) ? ' AI сгенерировал реализацию.' : '';
+                statusEl.innerHTML = '<div class="mf-success">&#10003; Сервер создан!' + aiInfo + ' Проверь код, затем нажми &laquo;Деплой&raquo; в списке ниже.</div>';
                 btn.style.display = 'none';
                 _loadCustomList(container.closest('.mf-section').querySelector('#mf-custom-list'));
             } catch(e) {
@@ -644,9 +651,12 @@ window.NexusMarketplace = (function() {
                 html += '<div class="mf-server-tools">' + s.tools.map(function(t) {
                     return '<code class="mf-code-sm">' + _escHtml(t) + '</code>';
                 }).join(' ') + '</div>';
+                html += '<div class="mf-server-status" data-name="' + _escHtml(s.name) + '"></div>';
                 html += '<div class="mf-server-actions">';
                 html += '<button class="mf-btn-code" data-name="' + _escHtml(s.name) + '">Код</button>';
+                html += '<button class="mf-btn-validate" data-name="' + _escHtml(s.name) + '">Проверить</button>';
                 if (s.deployed) {
+                    html += '<button class="mf-btn-redeploy" data-name="' + _escHtml(s.name) + '">Переподключить</button>';
                     html += '<button class="mf-btn-remove" data-name="' + _escHtml(s.name) + '">Отключить</button>';
                 } else {
                     html += '<button class="mf-btn-deploy" data-name="' + _escHtml(s.name) + '">Деплой</button>';
@@ -682,6 +692,41 @@ window.NexusMarketplace = (function() {
                         btn.textContent = 'Ошибка';
                         setTimeout(function() { btn.textContent = 'Отключить'; btn.disabled = false; }, 2000);
                     }
+                };
+            });
+
+            el.querySelectorAll('.mf-btn-validate').forEach(function(btn) {
+                btn.onclick = async function() {
+                    btn.disabled = true;
+                    btn.textContent = 'Проверяю...';
+                    var statusEl = el.querySelector('.mf-server-status[data-name="' + btn.dataset.name + '"]');
+                    try {
+                        var resp = await NexusAPI.post('/api/mcp/factory/validate/' + encodeURIComponent(btn.dataset.name));
+                        if (statusEl) statusEl.innerHTML = resp.ok
+                            ? '<span style="color:#4ade80">&#10003; ' + _escHtml(resp.message) + '</span>'
+                            : '<span style="color:#f87171">&#10007; ' + _escHtml(resp.message) + '</span>';
+                    } catch(e) {
+                        if (statusEl) statusEl.innerHTML = '<span style="color:#f87171">&#10007; ' + _escHtml(e.message || String(e)) + '</span>';
+                    }
+                    btn.textContent = 'Проверить';
+                    btn.disabled = false;
+                };
+            });
+
+            el.querySelectorAll('.mf-btn-redeploy').forEach(function(btn) {
+                btn.onclick = async function() {
+                    btn.disabled = true;
+                    btn.textContent = 'Переподключаю...';
+                    var statusEl = el.querySelector('.mf-server-status[data-name="' + btn.dataset.name + '"]');
+                    try {
+                        await NexusAPI.post('/api/mcp/factory/redeploy/' + encodeURIComponent(btn.dataset.name));
+                        if (statusEl) statusEl.innerHTML = '<span style="color:#4ade80">&#10003; Переподключено</span>';
+                        setTimeout(function() { if (statusEl) statusEl.innerHTML = ''; }, 3000);
+                    } catch(e) {
+                        if (statusEl) statusEl.innerHTML = '<span style="color:#f87171">&#10007; ' + _escHtml(e.message || String(e)) + '</span>';
+                    }
+                    btn.textContent = 'Переподключить';
+                    btn.disabled = false;
                 };
             });
 

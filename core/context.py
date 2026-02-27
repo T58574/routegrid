@@ -44,6 +44,11 @@ class ConversationContext:
         self._custom_prompts: list[dict] = []  # [{role, content}, ...]
         self._nexus_md: str = ""  # cached NEXUS.md project knowledge
         self._project_root: str = ""  # project root for NEXUS.md reloading
+        # Strategic compaction tracking
+        self._tool_call_count: int = 0
+        self._edit_call_count: int = 0
+        self._compaction_threshold: int = 20
+        self._needs_compaction: bool = False
 
     def load_nexus_md(self, project_root: str) -> None:
         """Load NEXUS.md from project root, cache for system prompt injection."""
@@ -291,6 +296,47 @@ class ConversationContext:
         except Exception as e:
             logger.warning(f"Failed to refresh symbiont context: {e}")
 
+    def track_tool_call(self, tool_name: str) -> None:
+        """Track tool usage. Sets _needs_compaction flag when threshold reached."""
+        self._tool_call_count += 1
+        if tool_name in ("edit_file", "create_file"):
+            self._edit_call_count += 1
+        if self._tool_call_count >= self._compaction_threshold:
+            self._needs_compaction = True
+
+    async def strategic_compact(self) -> str:
+        """Proactive compaction: keep recent edit context, summarize or mask the rest."""
+        KEEP_RECENT = 5
+        masked_count = 0
+
+        # Mask old tool results, keeping KEEP_RECENT most recent ones intact
+        tool_indices = [i for i, m in enumerate(self.messages) if m.role == "tool"]
+        mask_until = len(tool_indices) - KEEP_RECENT
+
+        for idx, i in enumerate(tool_indices):
+            if idx >= mask_until:
+                break
+            msg = self.messages[i]
+            if isinstance(msg.content, str) and len(msg.content) > 200:
+                original_len = len(msg.content)
+                msg.content = f"[Tool result — {original_len} chars, compacted]"
+                masked_count += 1
+
+        compacted_info = f"strategic_compact: masked {masked_count} tool results ({self._tool_call_count} tool calls, {self._edit_call_count} edits)"
+        logger.info(compacted_info)
+
+        # If still over threshold, run LLM summarization
+        token_estimate = self.get_context_token_estimate()
+        if len(self.messages) > self.max_messages or token_estimate >= 12000:
+            await self.maybe_summarize()
+
+        # Reset counters
+        self._tool_call_count = 0
+        self._edit_call_count = 0
+        self._needs_compaction = False
+
+        return compacted_info
+
     def clear(self) -> None:
         self.messages.clear()
         self._summaries.clear()
@@ -298,3 +344,6 @@ class ConversationContext:
         self._habits_context = ""
         self.plan_context = ""
         self.task_brief = ""
+        self._tool_call_count = 0
+        self._edit_call_count = 0
+        self._needs_compaction = False

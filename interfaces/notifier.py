@@ -1,9 +1,12 @@
 import asyncio
 import json
 import logging
+import time
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+_DASHBOARD_THROTTLE_SEC = 30
 
 
 class NotificationService:
@@ -14,6 +17,7 @@ class NotificationService:
         self._chat_id: Optional[int] = None
         self._ws_connections: set = set()
         self._lock = asyncio.Lock()
+        self._dashboard_last_push: dict[str, float] = {}
 
     def set_bot(self, bot, chat_id: int) -> None:
         """Attach Telegram bot instance and target chat_id."""
@@ -58,6 +62,14 @@ class NotificationService:
                 except Exception:
                     dead.add(ws)
             self._ws_connections -= dead
+
+    async def send_dashboard_update(self, section: str, data: dict) -> None:
+        """Push a dashboard_update event, throttled to once per section per 30s."""
+        now = time.monotonic()
+        if now - self._dashboard_last_push.get(section, 0.0) < _DASHBOARD_THROTTLE_SEC:
+            return
+        self._dashboard_last_push[section] = now
+        await self.send_event("dashboard_update", {"section": section, "data": data})
 
     async def _send_telegram(self, text: str, parse_mode: Optional[str]) -> None:
         if not self._bot or not self._chat_id:

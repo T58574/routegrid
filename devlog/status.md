@@ -3,24 +3,27 @@
 **Обновлено:** 2026-02-27
 
 ## Состояние
-Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~35 моделей), 50+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy без рестарта.
+Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~35 моделей), 50+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy + AI code generation + validation pipeline. Claude Code ecosystem: 5 hooks (syntax, ruff, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 5 MCP серверов.
 
 ## Статистика
 - Python-файлов: ~49 | Тулов: 50+ (31 native) | LLM моделей: ~35 (9 провайдеров)
-- SQLite таблиц: 15 | REST endpoints: 28+ | ENV: 27 | Фидов: 9
+- SQLite таблиц: 15 | REST endpoints: 30+ | ENV: 27 | Фидов: 9
 
-## Последние изменения (session 36)
-- MCP Factory: mcp_factory/ модуль — scaffold + deploy + remove кастомных MCP серверов
-- LLM tool `mcp_factory` (create, list, deploy, remove) + tool group "factory"
-- Web UI визард: 3 шага (имя/описание → инструменты с шаблонами → ревью)
-- Код-редактор в модалке, "Мои серверы" с DRAFT/LIVE бейджами
-- 6 REST endpoints: /api/mcp/factory/*
-- Hot-deploy через MCPManager.install_server() без рестарта
+## Последние изменения (session 38)
+- MCP Factory: LLM code generation (AI пишет реализацию вместо заглушек), validation pipeline (syntax + import check), hot-redeploy
+- Web UI: AI toggle в визарде, кнопки "Проверить" и "Переподключить" на карточках серверов
+- factory_tools: +2 действия (validate, redeploy), create_server→async
+- web_server: +2 endpoints (validate, redeploy), create endpoint с use_llm
+- main.py: wiring set_router_ref для LLM генерации
 
 ## Активные TODO
 
 ### Высокий
 - [ ] End-to-end тест (запуск, фиды, брифинг, mood check)
+
+### Средний
+- [ ] MCP Factory: авто-установка pip зависимостей для сгенерированных серверов
+- [ ] MCP Factory: полная валидация (start server + list_tools + shutdown)
 
 ### Низкий / идеи
 - [ ] `openai_provider.py`: "rate" in error_str false-positive

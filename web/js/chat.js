@@ -264,6 +264,20 @@ window.NexusChat = (function() {
         });
         _inputEl.addEventListener('input', _autoResize);
 
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && _isStreaming) {
+                e.preventDefault();
+                NexusAPI.cancelMessage();
+                _isStreaming = false;
+                _currentBotText = '';
+                _agentResponseEl = null;
+                _activeToolCards = [];
+                _removeTyping();
+                _updateSendButton();
+                _showActions();
+            }
+        });
+
         _loadSessions();
         _inputEl.focus();
     }
@@ -848,6 +862,24 @@ window.NexusChat = (function() {
         errSpan.className = 'text-red';
         errSpan.textContent = 'Error: ' + (msg || 'Connection lost');
         errEl.appendChild(errSpan);
+        if (_lastUserMessage) {
+            var retryBtn = document.createElement('button');
+            retryBtn.className = 'retry-btn';
+            retryBtn.textContent = 'Повторить';
+            retryBtn.addEventListener('click', function() {
+                errEl.remove();
+                var lastMsg = _lastUserMessage;
+                var lastSession = _currentSessionId;
+                _showTyping();
+                _isStreaming = true;
+                _currentBotText = '';
+                _agentResponseEl = null;
+                _activeToolCards = [];
+                _updateSendButton();
+                NexusAPI.sendMessage(lastMsg, lastSession);
+            });
+            errEl.appendChild(retryBtn);
+        }
         _messagesEl.appendChild(errEl);
         _updateSendButton();
         _showActions();
@@ -1089,6 +1121,13 @@ window.NexusChat = (function() {
     }
 
     function _stopCurrentAudio() {
+        // Stop stream queue if active
+        if (_ttsQueue && _ttsQueue.length) {
+            _ttsQueue.forEach(function(url) { URL.revokeObjectURL(url); });
+            _ttsQueue = [];
+            _ttsPlaying = false;
+            _ttsBtn = null;
+        }
         if (_currentAudio) {
             _currentAudio.pause();
             if (_currentTtsBtn) { _setTtsBtnState(_currentTtsBtn, 'idle'); _currentTtsBtn = null; }
@@ -1119,6 +1158,12 @@ window.NexusChat = (function() {
         if (btn.classList.contains('playing')) { _stopCurrentAudio(); _setTtsBtnState(btn, 'idle'); return; }
         _stopCurrentAudio();
         _setTtsBtnState(btn, 'loading');
+
+        if (text.length >= 100) {
+            _playTtsStream(text, btn);
+            return;
+        }
+
         var headers = {};
         var token = NexusAPI.getToken();
         if (token) headers['Authorization'] = 'Bearer ' + token;
@@ -1149,6 +1194,93 @@ window.NexusChat = (function() {
                 });
             })
             .catch(function() { _currentAudio = null; _setTtsBtnState(btn, 'idle'); });
+    }
+
+    var _ttsQueue = [];
+    var _ttsPlaying = false;
+    var _ttsBtn = null;
+
+    function _playTtsStream(text, btn) {
+        _ttsQueue = [];
+        _ttsPlaying = false;
+        _ttsBtn = btn;
+
+        var headers = { 'Content-Type': 'application/json' };
+        var token = NexusAPI.getToken();
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+
+        fetch('/api/tts/stream', { method: 'POST', headers: headers, body: JSON.stringify({ text: text }) })
+            .then(function(resp) {
+                if (!resp.ok) throw new Error('TTS stream failed');
+                var reader = resp.body.getReader();
+                var decoder = new TextDecoder();
+                var buffer = '';
+
+                function read() {
+                    reader.read().then(function(result) {
+                        if (result.done) return;
+                        buffer += decoder.decode(result.value, { stream: true });
+                        var lines = buffer.split('\n');
+                        buffer = lines.pop();
+                        lines.forEach(function(line) {
+                            if (!line.startsWith('data: ')) return;
+                            var data = line.substring(6);
+                            if (data === '[DONE]') return;
+                            try {
+                                var parsed = JSON.parse(data);
+                                if (parsed.audio) {
+                                    var bytes = atob(parsed.audio);
+                                    var arr = new Uint8Array(bytes.length);
+                                    for (var i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+                                    var blob = new Blob([arr], { type: 'audio/mpeg' });
+                                    _ttsQueue.push(URL.createObjectURL(blob));
+                                    if (!_ttsPlaying) _playNextTtsChunk();
+                                }
+                            } catch(e) {}
+                        });
+                        read();
+                    }).catch(function() { _finishTtsStream(); });
+                }
+                _setTtsBtnState(btn, 'playing');
+                read();
+            })
+            .catch(function() { _setTtsBtnState(btn, 'idle'); });
+    }
+
+    function _playNextTtsChunk() {
+        if (!_ttsQueue.length) { _finishTtsStream(); return; }
+        if (_currentTtsBtn && !_currentTtsBtn.classList.contains('playing')) { _finishTtsStream(); return; }
+
+        var url = _ttsQueue.shift();
+        _ttsPlaying = true;
+        var audio = new Audio(url);
+        _currentAudio = audio;
+        _currentTtsBtn = _ttsBtn;
+
+        audio.addEventListener('ended', function() {
+            URL.revokeObjectURL(url);
+            _ttsPlaying = false;
+            if (_ttsBtn && _ttsBtn.classList.contains('playing')) {
+                _playNextTtsChunk();
+            } else {
+                _finishTtsStream();
+            }
+        });
+        audio.addEventListener('error', function() {
+            URL.revokeObjectURL(url);
+            _ttsPlaying = false;
+            _playNextTtsChunk();
+        });
+        audio.play().catch(function() { URL.revokeObjectURL(url); _playNextTtsChunk(); });
+    }
+
+    function _finishTtsStream() {
+        _ttsQueue.forEach(function(url) { URL.revokeObjectURL(url); });
+        _ttsQueue = [];
+        _ttsPlaying = false;
+        _currentAudio = null;
+        if (_ttsBtn) { _setTtsBtnState(_ttsBtn, 'idle'); _ttsBtn = null; }
+        _currentTtsBtn = null;
     }
 
     // ── Quick actions & clear ─────────────────────────────────────

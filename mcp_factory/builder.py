@@ -1,14 +1,24 @@
 """MCP Factory — scaffold, deploy, and manage custom MCP servers for NEXUS."""
 
+import asyncio
 import json
 import logging
 import os
 import re
+import subprocess
 import sys
 
 from mcp_client.installer import add_server_to_yaml, remove_server_from_yaml
+from providers.base import TaskType, Message
 
 logger = logging.getLogger(__name__)
+
+_router = None
+
+
+def set_router_ref(router) -> None:
+    global _router
+    _router = router
 
 SERVERS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "mcp_servers")
 REGISTRY_PATH = os.path.join(SERVERS_DIR, "_registry.json")
@@ -69,11 +79,68 @@ def _generate_server_code(name: str, description: str, tool_names: list[str]) ->
     )
 
 
+async def _generate_code_with_llm(name: str, description: str, tool_names: list[str]) -> str | None:
+    if _router is None:
+        return None
+    selection = _router.select_provider(TaskType.CODING, prefer_light=True)
+    if selection is None:
+        return None
+    provider, model = selection
+
+    prompt = (
+        f"Generate a complete Python MCP server using FastMCP.\n\n"
+        f"Server name: {name}\n"
+        f"Description: {description}\n"
+        f"Tools to implement: {', '.join(tool_names)}\n\n"
+        f"Requirements:\n"
+        f"- Start with: from mcp.server.fastmcp import FastMCP\n"
+        f"- Create: mcp = FastMCP(\"{name}\")\n"
+        f"- Each tool is a function decorated with @mcp.tool()\n"
+        f"- Each tool must have a clear docstring describing what it does\n"
+        f"- Implement real logic where possible (file I/O, HTTP requests, data processing)\n"
+        f"- For external APIs, use httpx or requests\n"
+        f"- Handle errors gracefully, return informative error messages\n"
+        f"- End with: if __name__ == \"__main__\": mcp.run()\n"
+        f"- Output ONLY the Python code, no explanations\n\n"
+        f"Return the complete server.py file."
+    )
+
+    try:
+        result = await provider.complete(
+            messages=[Message(role="user", content=prompt)],
+            model=model,
+        )
+    except Exception as e:
+        logger.warning("LLM code generation failed: %s", e)
+        return None
+
+    code = result.content.strip()
+
+    # Strip markdown fences if present
+    if code.startswith("```"):
+        lines = code.splitlines()
+        # Remove first line (```python or ```) and last line (```)
+        start = 1
+        end = len(lines)
+        if lines[-1].strip() == "```":
+            end -= 1
+        code = "\n".join(lines[start:end]).strip()
+
+    # Compile-check
+    try:
+        compile(code, "<llm>", "exec")
+    except SyntaxError as e:
+        logger.warning("LLM-generated code has syntax error: %s", e)
+        return None
+
+    return code
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
-def create_server(name: str, description: str, tools_csv: str) -> str:
+async def create_server(name: str, description: str, tools_csv: str, use_llm: bool = False) -> str:
     """Scaffold a new custom MCP server.
 
     Args:
@@ -98,7 +165,17 @@ def create_server(name: str, description: str, tools_csv: str) -> str:
 
     os.makedirs(server_dir, exist_ok=True)
 
-    code = _generate_server_code(name, description, tool_names)
+    code = None
+    llm_used = False
+    if use_llm:
+        code = await _generate_code_with_llm(name, description, tool_names)
+        if code:
+            llm_used = True
+        else:
+            logger.info("create_server: LLM generation unavailable, falling back to stubs")
+    if code is None:
+        code = _generate_server_code(name, description, tool_names)
+
     server_py = os.path.join(server_dir, "server.py")
     with open(server_py, "w", encoding="utf-8") as f:
         f.write(code)
@@ -112,8 +189,9 @@ def create_server(name: str, description: str, tools_csv: str) -> str:
     }
     _save_registry(registry)
 
+    source = "AI-generated" if llm_used else "stub (LLM unavailable)"
     return (
-        f"Server '{name}' created at {server_py}\n"
+        f"Server '{name}' created at {server_py} [{source}]\n"
         f"Tools: {', '.join(tool_names)}\n"
         f"Next: use read_file + edit_file to implement tool logic in server.py, "
         f"then mcp_factory(action='deploy', name='{name}') to connect."
@@ -171,6 +249,73 @@ async def deploy_server(name: str, mcp_manager) -> str:
     _save_registry(registry)
 
     return f"Server '{name}' deployed as 'custom-{name}' and connected to NEXUS."
+
+
+async def validate_server(name: str) -> str:
+    """Validate a custom MCP server: syntax check + import check."""
+    registry = _load_registry()
+    if name not in registry:
+        return f"Validation failed: server '{name}' not found."
+
+    server_py = os.path.join(SERVERS_DIR, name, "server.py")
+    if not os.path.exists(server_py):
+        return f"Validation failed: server.py not found at {server_py}"
+
+    # Syntax check via compile()
+    try:
+        with open(server_py, "r", encoding="utf-8") as f:
+            code = f.read()
+        compile(code, server_py, "exec")
+    except SyntaxError as e:
+        return f"Validation failed: syntax error — {e}"
+
+    # Import check via subprocess
+    import_script = (
+        "import importlib.util; "
+        f"spec = importlib.util.spec_from_file_location('test', r'{server_py}'); "
+        "mod = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(mod)"
+    )
+
+    def _run_import():
+        result = subprocess.run(
+            [sys.executable, "-c", import_script],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result
+
+    try:
+        result = await asyncio.to_thread(_run_import)
+        if result.returncode != 0:
+            error = result.stderr.strip() or result.stdout.strip()
+            return f"Validation failed: import error — {error}"
+    except Exception as e:
+        return f"Validation failed: could not run import check — {e}"
+
+    logger.info("validate_server: '%s' passed", name)
+    return "Validation passed: syntax OK, imports OK"
+
+
+async def redeploy_server(name: str, mcp_manager) -> str:
+    """Hot-reload a deployed custom MCP server."""
+    registry = _load_registry()
+    if name not in registry:
+        return f"Error: server '{name}' not found."
+
+    if not registry[name].get("deployed"):
+        return f"Error: server '{name}' is not deployed. Deploy it first."
+
+    yaml_name = f"custom-{name}"
+    if mcp_manager:
+        try:
+            await mcp_manager.reload_server(yaml_name)
+        except Exception as e:
+            return f"Redeploy failed: {e}"
+
+    logger.info("redeploy_server: '%s' reloaded", name)
+    return f"Server '{name}' redeployed: hot-reload complete."
 
 
 async def remove_server(name: str, mcp_manager) -> str:

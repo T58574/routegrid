@@ -1,0 +1,23 @@
+# NEXUS Hook Configuration
+# Built-in hooks: dangerous_command, file_protection, syntax_check, session_notify, session_start
+# enabled: false to disable without removing
+
+hooks:
+  pre_tool_use:
+    - name: dangerous_command
+      enabled: true
+
+    - name: file_protection
+      enabled: true
+
+  post_tool_use:
+    - name: syntax_check
+      enabled: true
+
+  session_start:
+    - name: session_start
+      enabled: true
+
+  session_end:
+    - name: session_notify
+      enabled: true

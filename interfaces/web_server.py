@@ -10,7 +10,7 @@ import webbrowser
 import psutil
 import httpx
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query, UploadFile, File
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.requests import Request
@@ -44,7 +44,7 @@ def _make_auth_dependency(auth_token: str):
     return _check_auth
 
 
-def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None) -> FastAPI:
+def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None, hook_manager=None, pipeline_engine=None) -> FastAPI:
     app = FastAPI(title="NEXUS Web UI")
     app.state.orchestrator = orchestrator
     app.state.memory = memory
@@ -58,6 +58,8 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     app.state.notifier = notifier
     app.state.mcp_manager = mcp_manager
     app.state.session_manager = session_manager
+    app.state.hook_manager = hook_manager
+    app.state.pipeline_engine = pipeline_engine
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -331,6 +333,86 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             return {"habits": [dict(zip(cols, row)) for row in rows]}
         finally:
             await db.close()
+
+    # ── Habit Rules CRUD ────────────────────────────────────────────────────
+
+    @app.get("/api/habits/rules")
+    async def get_habit_rules(_=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT * FROM custom_habit_rules ORDER BY created_at DESC")
+            rows = await cursor.fetchall()
+            cols = [d[0] for d in cursor.description]
+            rules = []
+            for row in rows:
+                r = dict(zip(cols, row))
+                r["active"] = bool(r.get("active", 1))
+                rules.append(r)
+            return {"rules": rules}
+        finally:
+            await db.close()
+
+    @app.post("/api/habits/rules")
+    async def post_habit_rule(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        name = str(body.get("name", "")).strip()
+        pattern = str(body.get("pattern", "")).strip()
+        topic = str(body.get("topic", "")).strip()
+        if not name or not pattern or not topic:
+            raise HTTPException(status_code=400, detail="name, pattern, and topic are required")
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "INSERT INTO custom_habit_rules (name, pattern, topic, active) VALUES (?, ?, ?, 1)",
+                (name, pattern, topic),
+            )
+            await db.commit()
+            rule_id = cursor.lastrowid
+        finally:
+            await db.close()
+        if symbiont_engine and symbiont_engine.habit_tracker:
+            await symbiont_engine.habit_tracker.reload_custom_rules()
+        return {"ok": True, "id": rule_id}
+
+    @app.patch("/api/habits/rules/{rule_id}")
+    async def patch_habit_rule(rule_id: int, request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT id FROM custom_habit_rules WHERE id = ?", (rule_id,))
+            if not await cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Rule not found")
+            fields, values = [], []
+            for field in ("name", "pattern", "topic"):
+                if field in body:
+                    fields.append(f"{field} = ?")
+                    values.append(str(body[field]).strip())
+            if "active" in body:
+                fields.append("active = ?")
+                values.append(1 if body["active"] else 0)
+            if fields:
+                values.append(rule_id)
+                await db.execute(f"UPDATE custom_habit_rules SET {', '.join(fields)} WHERE id = ?", values)
+                await db.commit()
+        finally:
+            await db.close()
+        if symbiont_engine and symbiont_engine.habit_tracker:
+            await symbiont_engine.habit_tracker.reload_custom_rules()
+        return {"ok": True}
+
+    @app.delete("/api/habits/rules/{rule_id}")
+    async def delete_habit_rule(rule_id: int, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute("DELETE FROM custom_habit_rules WHERE id = ?", (rule_id,))
+            await db.commit()
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Rule not found")
+        finally:
+            await db.close()
+        if symbiont_engine and symbiont_engine.habit_tracker:
+            await symbiont_engine.habit_tracker.reload_custom_rules()
+        return {"ok": True}
 
     @app.get("/api/mood")
     async def get_mood(days: int = Query(30, le=365), _=Depends(auth_dep)):
@@ -608,6 +690,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if not content_manager.has_feed(name):
             raise HTTPException(status_code=404, detail=f"Feed '{name}' not found")
         await content_manager.check_feed(name)
+        if app.state.notifier:
+            feed_status = await content_manager.get_feed_status()
+            await app.state.notifier.send_dashboard_update("feeds", {"feeds": feed_status})
         return {"ok": True}
 
     @app.post("/api/mood")
@@ -1132,7 +1217,8 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         tools_csv = body.get("tools", "").strip()
         if not name or not description or not tools_csv:
             raise HTTPException(status_code=400, detail="name, description, and tools are required")
-        result = create_server(name, description, tools_csv)
+        use_llm = body.get("use_llm", False)
+        result = await create_server(name, description, tools_csv, use_llm=use_llm)
         if result.startswith("Error:"):
             raise HTTPException(status_code=400, detail=result)
         return {"ok": True, "message": result, "name": name}
@@ -1182,6 +1268,25 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         with open(server_py, "w", encoding="utf-8") as f:
             f.write(code)
         return {"ok": True, "name": name}
+
+    @app.post("/api/mcp/factory/validate/{name}")
+    async def factory_validate(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import validate_server
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        result = await validate_server(name)
+        is_ok = not result.startswith("Validation failed")
+        return {"ok": is_ok, "message": result, "name": name}
+
+    @app.post("/api/mcp/factory/redeploy/{name}")
+    async def factory_redeploy(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import redeploy_server
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        result = await redeploy_server(name, app.state.mcp_manager)
+        if result.startswith("Error:"):
+            raise HTTPException(status_code=400, detail=result)
+        return {"ok": True, "message": result, "name": name}
 
     # ── Monitors ──────────────────────────────────────────────────────────────
 
@@ -1283,19 +1388,51 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         audio_bytes = await app.state.tts.synthesize(text)
         return Response(content=audio_bytes, media_type="audio/mpeg")
 
+    @app.post("/api/tts/stream")
+    async def post_tts_stream(request: Request, _=Depends(auth_dep)):
+        if not app.state.tts:
+            raise HTTPException(status_code=503, detail="TTS not available")
+        body = await request.json()
+        text = str(body.get("text", "")).strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required")
+
+        import base64
+
+        async def generate():
+            chunk_index = 0
+            async for audio_chunk in app.state.tts.stream_tts(text):
+                payload = json.dumps({"index": chunk_index, "audio": base64.b64encode(audio_chunk).decode()})
+                yield f"data: {payload}\n\n"
+                chunk_index += 1
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(generate(), media_type="text/event-stream")
+
     # ── Image analysis ────────────────────────────────────────────────────────
 
     @app.post("/api/chat/image")
-    async def post_chat_image(file: UploadFile = File(...), caption: str = "", _=Depends(auth_dep)):
+    async def post_chat_image(file: UploadFile = File(...), caption: str = Form(""), _=Depends(auth_dep)):
+        allowed_mime = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+        if file.content_type not in allowed_mime:
+            raise HTTPException(status_code=415, detail=f"Unsupported image type: {file.content_type}")
         image_bytes = await file.read()
-        if len(image_bytes) > 20 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="File too large")
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="File too large (max 10MB)")
         b64 = base64.b64encode(image_bytes).decode()
+        mime = file.content_type
         content = [
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
             {"type": "text", "text": caption or "What's in this image?"},
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
         ]
+        sm = app.state.session_manager
+        session_id = None
+        if sm:
+            session_id = await sm.create_session()
+            await sm.add_message(session_id, "user", caption or "What's in this image?")
         response = await orchestrator.process_message(content)
+        if sm and session_id:
+            await sm.add_message(session_id, "assistant", response)
         return {"response": response}
 
     # ── Architecture ──────────────────────────────────────────────────────────
@@ -1809,9 +1946,14 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             await asyncio.sleep(300)
             try:
                 alerts = await budget_module.check_budget_alerts()
+                has_alert = False
                 for alert in alerts:
                     if app.state.notifier:
                         await app.state.notifier.send_event("budget_alert", alert)
+                        has_alert = True
+                if has_alert and app.state.notifier:
+                    stats = await budget_module.get_budget_stats()
+                    await app.state.notifier.send_dashboard_update("budget", stats)
             except Exception as e:
                 logger.warning(f"Budget monitor error: {e}")
 
@@ -1890,6 +2032,109 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
         return StreamingResponse(generate(), media_type="text/event-stream")
+
+    @app.get("/api/copilot/suggestions")
+    async def copilot_suggestions(_=Depends(auth_dep)):
+        se = app.state.symbiont_engine
+        if not se or not hasattr(se, "habit_tracker") or not se.habit_tracker:
+            return {"suggestions": []}
+
+        hour = datetime.now().hour
+
+        def _time_slot(h):
+            if 5 <= h < 12: return "morning"
+            if 12 <= h < 17: return "afternoon"
+            if 17 <= h < 22: return "evening"
+            return "night"
+
+        slot = _time_slot(hour)
+        cache = se.habit_tracker._cache
+
+        SLOT_SUGGESTIONS = {
+            "morning": [
+                ("morning_crypto", "Ты часто проверяешь крипту по утрам", "send_message", "Покажи курс BTC"),
+                ("morning_weather", "Ты часто смотришь погоду по утрам", "send_message", "Какая сегодня погода?"),
+                ("morning_notes", "Ты часто проверяешь задачи по утрам", "send_message", "Покажи мои задачи"),
+            ],
+            "afternoon": [
+                ("afternoon_code", "Ты часто работаешь с кодом днём", "send_message", "Помоги с кодом"),
+                ("afternoon_web", "Ты часто ищешь информацию днём", "send_message", "Найди что-нибудь"),
+            ],
+            "evening": [
+                ("evening_news", "Ты часто читаешь новости вечером", "send_message", "Что нового в мире?"),
+                ("evening_crypto", "Ты часто проверяешь крипту вечером", "send_message", "Покажи курс крипты"),
+            ],
+            "night": [
+                ("night_notes", "Ты часто делаешь заметки ночью", "send_message", "Добавь заметку"),
+            ],
+        }
+
+        results = []
+        for pattern_key, text, action_type, action_payload in SLOT_SUGGESTIONS.get(slot, []):
+            entry = cache.get(f"{slot}_{pattern_key.split('_', 1)[1]}")
+            if entry and entry["confidence"] >= 0.3:
+                results.append({"text": text, "action_type": action_type, "action_payload": action_payload})
+            if len(results) >= 2:
+                break
+
+        return {"suggestions": results}
+
+    @app.get("/api/copilot/quick-actions")
+    async def copilot_quick_actions(_=Depends(auth_dep)):
+        hour = datetime.now().hour
+
+        def _time_slot(h):
+            if 5 <= h < 12: return "morning"
+            if 12 <= h < 17: return "afternoon"
+            if 17 <= h < 22: return "evening"
+            return "night"
+
+        slot = _time_slot(hour)
+
+        BASE_ACTIONS = {
+            "morning": [
+                {"label": "Погода", "message": "Какая сегодня погода?", "icon": ""},
+                {"label": "Задачи", "message": "Покажи мои задачи на сегодня", "icon": ""},
+                {"label": "Крипто", "message": "Покажи курс BTC и ETH", "icon": ""},
+            ],
+            "afternoon": [
+                {"label": "Погода", "message": "Какая сейчас погода?", "icon": ""},
+                {"label": "Новости", "message": "Последние новости", "icon": ""},
+                {"label": "Система", "message": "Как чувствует себя система?", "icon": ""},
+            ],
+            "evening": [
+                {"label": "Новости", "message": "Что нового за сегодня?", "icon": ""},
+                {"label": "Крипто", "message": "Покажи курс крипты", "icon": ""},
+                {"label": "Заметки", "message": "Покажи мои заметки", "icon": ""},
+            ],
+            "night": [
+                {"label": "Заметки", "message": "Покажи последние заметки", "icon": ""},
+                {"label": "Система", "message": "Статус системы", "icon": ""},
+            ],
+        }
+
+        se = app.state.symbiont_engine
+        actions = list(BASE_ACTIONS.get(slot, BASE_ACTIONS["afternoon"]))
+
+        if se and hasattr(se, "habit_tracker") and se.habit_tracker:
+            cache = se.habit_tracker._cache
+            topic_map = {
+                "crypto": {"label": "Крипто", "message": "Покажи курс BTC и ETH", "icon": ""},
+                "weather": {"label": "Погода", "message": "Какая погода?", "icon": ""},
+                "news": {"label": "Новости", "message": "Последние новости", "icon": ""},
+                "code": {"label": "Код", "message": "Помоги с кодом", "icon": ""},
+                "notes": {"label": "Заметки", "message": "Покажи мои заметки", "icon": ""},
+            }
+            existing_labels = {a["label"] for a in actions}
+            for topic, btn in topic_map.items():
+                entry = cache.get(f"{slot}_{topic}")
+                if entry and entry["confidence"] >= 0.4 and btn["label"] not in existing_labels:
+                    actions.insert(0, btn)
+                    existing_labels.add(btn["label"])
+                    if len(actions) >= 4:
+                        break
+
+        return {"actions": actions[:4]}
 
     # ── Knowledge graph endpoints ─────────────────────────────────────────────
 
@@ -1982,6 +2227,37 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if ok:
             return {"status": "ok", "length": len(ctx._nexus_md)}
         return {"status": "error", "message": "NEXUS.md not found or project root not set"}
+
+    # ── Hooks API ─────────────────────────────────────────────────────────────
+
+    @app.get("/api/hooks", dependencies=[Depends(auth_dep)])
+    async def get_hooks():
+        hm = app.state.hook_manager
+        if not hm:
+            return {"hooks": []}
+        return {"hooks": hm.get_hooks_info()}
+
+    @app.post("/api/hooks/{name}/toggle", dependencies=[Depends(auth_dep)])
+    async def toggle_hook(name: str, body: dict = None):
+        hm = app.state.hook_manager
+        if not hm:
+            raise HTTPException(status_code=404, detail="Hook manager not available")
+        enabled = (body or {}).get("enabled")
+        if enabled is None:
+            raise HTTPException(status_code=400, detail="'enabled' field required")
+        ok = hm.set_enabled(name, enabled)
+        if not ok:
+            raise HTTPException(status_code=404, detail=f"Hook '{name}' not found")
+        return {"name": name, "enabled": enabled}
+
+    # ── Pipelines API ─────────────────────────────────────────────────────────
+
+    @app.get("/api/pipelines", dependencies=[Depends(auth_dep)])
+    async def get_pipelines():
+        pe = app.state.pipeline_engine
+        if not pe:
+            return {"pipelines": []}
+        return {"pipelines": pe.list_pipelines()}
 
     # ── Static files (must be last) ───────────────────────────────────────────
 

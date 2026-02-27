@@ -1,6 +1,6 @@
 window.NexusApp = (function() {
     let currentSection = 'home';
-    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture'];
+    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules'];
     function init() {
         // Footer nav tabs
         document.querySelectorAll('.footer-tab').forEach(function(tab) {
@@ -62,6 +62,7 @@ window.NexusApp = (function() {
             onSubagentEvent: function(data) { NexusChat.onSubagentEvent(data); },
             onToolDone: function(data) { NexusChat.onToolDone(data); },
         onBudgetAlert: function(data) { NexusBudget.onBudgetAlert(data); },
+        onDashboardUpdate: function(section, data) { NexusDashboard.handleDashboardUpdate(section, data); },
         });
 
         // Notification toasts
@@ -72,6 +73,14 @@ window.NexusApp = (function() {
 
         // Budget widget
         NexusBudget.init();
+
+        // Proactive copilot suggestions + quick actions
+        if (window.NexusCopilot) {
+            NexusCopilot.initProactive(function(msg) {
+                if (currentSection !== 'chat') navigate('chat');
+                setTimeout(function() { NexusChat.sendQuickAction(msg); }, 150);
+            });
+        }
 
         // Hash routing
         window.addEventListener('hashchange', function() {
@@ -133,6 +142,8 @@ window.NexusApp = (function() {
             case 'models':       NexusDashboard.renderModels(content); break;
             case 'prompts':      NexusPrompts.render(content); break;
             case 'architecture': NexusArchitecture.render(content); break;
+            case 'mood':         NexusDashboard.renderMood(content); break;
+            case 'habit-rules':  NexusDashboard.renderHabitRules(content); break;
         }
     }
 

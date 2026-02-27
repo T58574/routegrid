@@ -1,9 +1,12 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
+
+import yaml
 
 from providers.base import Message, CompletionResult, TaskType
 from core.router import ProviderRouter
@@ -11,14 +14,13 @@ from tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
-# Sub-agent personas: different system prompts + tool whitelists
-_PERSONAS: dict[str, dict] = {
+_PERSONAS_FALLBACK: dict[str, dict] = {
     "default": {
         "prompt": (
             "You are a focused sub-agent. Complete ONLY this specific task.\n"
             "Use tools as needed. Be concise. Return the final answer as plain text."
         ),
-        "tools": None,  # None = all tools
+        "tools": None,
     },
     "researcher": {
         "prompt": (
@@ -34,7 +36,7 @@ _PERSONAS: dict[str, dict] = {
             "Use edit_file to modify code, execute_shell for commands. Be precise and careful.\n"
             "Return a summary of what you changed."
         ),
-        "tools": None,  # All tools including edit_file
+        "tools": None,
     },
     "verifier": {
         "prompt": (
@@ -45,6 +47,33 @@ _PERSONAS: dict[str, dict] = {
         "tools": {"read_file", "list_project", "execute_shell", "list_directory"},
     },
 }
+
+
+def load_personas(path: str) -> dict[str, dict]:
+    """Load agent personas from YAML file. Falls back to hardcoded defaults on any error."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        raw: dict = data.get("personas", {})
+        personas: dict[str, dict] = {}
+        for name, cfg in raw.items():
+            tools = cfg.get("tools")
+            personas[name] = {
+                "prompt": cfg.get("prompt", "").strip(),
+                "tools": set(tools) if tools is not None else None,
+                "max_rounds": cfg.get("max_rounds"),
+            }
+        if not personas:
+            raise ValueError("Empty personas config")
+        logger.debug("Loaded %d personas from %s", len(personas), path)
+        return personas
+    except Exception as e:
+        logger.warning("Failed to load personas from %s: %s — using defaults", path, e)
+        return _PERSONAS_FALLBACK
+
+
+_AGENTS_YAML = os.path.join(os.path.dirname(__file__), "..", "data", "agents.yaml")
+_PERSONAS: dict[str, dict] = load_personas(_AGENTS_YAML)
 
 
 @dataclass
@@ -83,6 +112,10 @@ class SubAgent:
         self.timeout = timeout
         self.on_event = on_event
         self.persona = persona if persona in _PERSONAS else "default"
+        # Apply persona-level max_rounds override if caller didn't specify one explicitly
+        persona_max_rounds = _PERSONAS[self.persona].get("max_rounds")
+        if persona_max_rounds is not None and max_rounds == 5:  # 5 is the default
+            self.max_rounds = persona_max_rounds
         self.messages: list[Message] = []
         self._tools_used: list[str] = []
         self._tokens = 0

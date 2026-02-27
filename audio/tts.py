@@ -1,6 +1,8 @@
 import asyncio
 import io
 import logging
+import re
+from typing import AsyncIterator
 import edge_tts
 from config import settings
 from utils.formatting import strip_for_tts
@@ -68,6 +70,36 @@ class TextToSpeech:
             logger.info(f"TTS (elevenlabs) synthesized {len(text)} chars -> {len(audio_bytes)} bytes")
 
         return audio_bytes
+
+    def _split_sentences(self, text: str) -> list[str]:
+        """Split text into sentences for streaming."""
+        parts = re.split(r'(?<=[.!?])\s+', text.strip())
+        return [p.strip() for p in parts if p.strip()]
+
+    async def stream_tts(self, text: str) -> AsyncIterator[bytes]:
+        """Yield audio bytes per sentence. Falls back to full synthesis for short text."""
+        text = strip_for_tts(text)
+        if not text.strip():
+            return
+
+        if len(text) < 100:
+            audio = await self.synthesize(text)
+            if audio:
+                yield audio
+            return
+
+        lang = self._detect_language(text)
+        sentences = self._split_sentences(text)
+        # Batch into groups of up to 3 sentences to avoid too many requests
+        batch_size = 3
+        for i in range(0, len(sentences), batch_size):
+            batch = " ".join(sentences[i:i + batch_size])
+            try:
+                audio = await self._synthesize_edge(batch, lang)
+                if audio:
+                    yield audio
+            except Exception as e:
+                logger.error(f"TTS stream chunk failed: {e}")
 
     async def synthesize(self, text: str, lang: str = "") -> bytes:
         """Convert text to speech audio bytes (MP3)."""

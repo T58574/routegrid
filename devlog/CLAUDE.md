@@ -49,6 +49,8 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 - `session-34` — Suggestion Chips + Architecture Discussion: "Что это?" на 5 вкладках (граф, архитектура, память, фиды, инструменты), интерактивное обсуждение компонентов архитектуры с Нексусом
 - `session-35` — Code-Aware Self-Modifying: edit_file + list_project тулы, NEXUS.md injection в промпт, sub-agent персоны (researcher/executor/verifier), /api/nexus-md/refresh
 - `session-36` — MCP Factory: кастомные MCP серверы — scaffold + hot-deploy + Web UI визард (3 шага) + код-редактор + LLM tool
+- `session-37` — Claude Code Ecosystem: hooks (syntax check, ruff format, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 3 MCP сервера, session scripts
+- `session-38` — MCP Factory Enhancement: LLM code generation (вместо заглушек), validate pipeline (syntax+import check), hot-redeploy, AI toggle в Web UI визарде, 2 новых REST endpoints, 2 новых tool actions
 
 ### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)

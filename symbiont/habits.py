@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 from memory.db import get_connection
@@ -16,9 +17,10 @@ class HabitTracker:
     def __init__(self, db_factory=None):
         self._db_factory = db_factory or get_connection
         self._cache: dict[str, dict] = {}  # pattern_key -> row dict
+        self._custom_rules: list[dict] = []  # [{pattern, topic}]
 
     async def initialize(self):
-        """Load existing patterns from DB into cache."""
+        """Load existing patterns and custom rules from DB into cache."""
         db = await self._db_factory()
         try:
             cursor = await db.execute(
@@ -35,9 +37,26 @@ class HabitTracker:
                     "confidence": row[4],
                     "last_seen": row[5],
                 }
+            cursor2 = await db.execute(
+                "SELECT pattern, topic FROM custom_habit_rules WHERE active = 1"
+            )
+            rows2 = await cursor2.fetchall()
+            self._custom_rules = [{"pattern": r[0], "topic": r[1]} for r in rows2]
         finally:
             await db.close()
-        logger.info("HabitTracker loaded %d patterns", len(self._cache))
+        logger.info("HabitTracker loaded %d patterns, %d custom rules", len(self._cache), len(self._custom_rules))
+
+    async def reload_custom_rules(self):
+        """Reload custom rules from DB (called after CRUD operations)."""
+        db = await self._db_factory()
+        try:
+            cursor = await db.execute(
+                "SELECT pattern, topic FROM custom_habit_rules WHERE active = 1"
+            )
+            rows = await cursor.fetchall()
+            self._custom_rules = [{"pattern": r[0], "topic": r[1]} for r in rows]
+        finally:
+            await db.close()
 
     async def track_interaction(self, text: str, tool_calls: list[str]):
         """Called on every user message. Extracts and stores patterns."""
@@ -146,7 +165,27 @@ class HabitTracker:
         for topic, keywords in topic_keywords.items():
             if any(kw in text_lower for kw in keywords):
                 topics.append(topic)
+        for rule in self._custom_rules:
+            try:
+                if re.search(rule["pattern"], text, re.IGNORECASE) and rule["topic"] not in topics:
+                    topics.append(rule["topic"])
+            except re.error:
+                pass
         return topics or ["general"]
+
+    async def track_tool_chain(self, tool_sequence: list[str]):
+        """Called at end of orchestrator turn with tools used in order."""
+        if len(tool_sequence) < 2:
+            return
+        chain_key = " → ".join(tool_sequence[:5])
+        await self._update_pattern("tool_chain", f"chain_{chain_key}", {"tools": tool_sequence[:5]})
+
+    async def track_task_outcome(self, task_type: str, tools_used: list[str], success: bool):
+        """Called after task completion to record successful tool combos."""
+        if not success or not tools_used:
+            return
+        key = f"success_{task_type}_{'_'.join(sorted(set(tools_used[:3])))}"
+        await self._update_pattern("task_pattern", key, {"task_type": task_type, "tools": tools_used[:5]})
 
     async def get_confirmed_habits(self) -> list[dict]:
         """Return patterns with confidence > 0.7."""
@@ -174,6 +213,15 @@ class HabitTracker:
             elif ptype == "tool_usage":
                 tool = key.replace("frequent_", "")
                 lines.append(f"User frequently uses the {tool} tool.")
+            elif ptype == "tool_chain":
+                chain = key.replace("chain_", "")
+                lines.append(f"User frequently uses tool chain: {chain}.")
+            elif ptype == "task_pattern":
+                data = h.get("pattern_data", {})
+                task = data.get("task_type", "")
+                tools = ", ".join(data.get("tools", [])[:3])
+                if task and tools:
+                    lines.append(f"For {task} tasks, user succeeds with: {tools}.")
 
         if not lines:
             return ""

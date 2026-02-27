@@ -354,5 +354,122 @@ window.NexusCopilot = (function() {
         _runCopilot(textarea, textarea._copilot.contextType, instruction);
     }
 
-    return { attach: attach, run: run };
+    // ── Proactive features ────────────────────────────────────────────────────
+
+    var _suggestionEl = null;
+    var _quickActionsEl = null;
+    var _proactiveRefreshTimer = null;
+
+    function initProactive(sendMessageFn) {
+        _createSuggestionCard(sendMessageFn);
+        _createQuickActionsBar(sendMessageFn);
+        _loadProactive(sendMessageFn);
+
+        // Refresh every 30 min
+        _proactiveRefreshTimer = setInterval(function() {
+            _loadProactive(sendMessageFn);
+        }, 30 * 60 * 1000);
+
+        // Refresh on page focus
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) _loadProactive(sendMessageFn);
+        });
+    }
+
+    function _createSuggestionCard(sendMessageFn) {
+        _suggestionEl = document.createElement('div');
+        _suggestionEl.className = 'copilot-suggestion-card';
+        _suggestionEl.style.display = 'none';
+        document.body.appendChild(_suggestionEl);
+    }
+
+    function _createQuickActionsBar(sendMessageFn) {
+        _quickActionsEl = document.createElement('div');
+        _quickActionsEl.className = 'copilot-quick-actions';
+        // Insertion is deferred until chat renders; _mountQuickActions() does it
+    }
+
+    function _mountQuickActions() {
+        if (!_quickActionsEl || _quickActionsEl.parentNode) return;
+        var chatInput = document.querySelector('.input-area');
+        if (!chatInput || !chatInput.parentNode) return;
+        chatInput.parentNode.insertBefore(_quickActionsEl, chatInput);
+    }
+
+    function _loadProactive(sendMessageFn) {
+        var headers = {};
+        if (typeof NexusAPI !== 'undefined') {
+            var token = NexusAPI.getToken();
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+        }
+
+        fetch('/api/copilot/suggestions', { headers: headers })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data || !data.suggestions || !data.suggestions.length) {
+                    if (_suggestionEl) _suggestionEl.style.display = 'none';
+                    return;
+                }
+                _showSuggestion(data.suggestions[0], sendMessageFn);
+            })
+            .catch(function() {});
+
+        fetch('/api/copilot/quick-actions', { headers: headers })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data || !data.actions || !_quickActionsEl) return;
+                _mountQuickActions();
+                _renderQuickActions(data.actions, sendMessageFn);
+            })
+            .catch(function() {});
+    }
+
+    function _showSuggestion(suggestion, sendMessageFn) {
+        if (!_suggestionEl) return;
+
+        _suggestionEl.innerHTML = '';
+
+        var text = document.createElement('span');
+        text.className = 'copilot-suggestion-text';
+        text.textContent = suggestion.text;
+
+        var actBtn = document.createElement('button');
+        actBtn.className = 'copilot-suggestion-act';
+        actBtn.textContent = 'Выполнить';
+        actBtn.addEventListener('click', function() {
+            _suggestionEl.style.display = 'none';
+            if (sendMessageFn && suggestion.action_payload) sendMessageFn(suggestion.action_payload);
+        });
+
+        var closeBtn = document.createElement('button');
+        closeBtn.className = 'copilot-suggestion-close';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', 'Закрыть');
+        closeBtn.addEventListener('click', function() {
+            _suggestionEl.style.display = 'none';
+        });
+
+        _suggestionEl.appendChild(text);
+        _suggestionEl.appendChild(actBtn);
+        _suggestionEl.appendChild(closeBtn);
+        _suggestionEl.style.display = 'flex';
+    }
+
+    function _renderQuickActions(actions, sendMessageFn) {
+        if (!_quickActionsEl) return;
+        _quickActionsEl.innerHTML = '';
+
+        actions.forEach(function(action) {
+            var pill = document.createElement('button');
+            pill.className = 'copilot-quick-pill';
+            pill.textContent = (action.icon ? action.icon + ' ' : '') + action.label;
+            pill.title = action.message;
+            pill.addEventListener('click', function() {
+                if (sendMessageFn) sendMessageFn(action.message);
+            });
+            _quickActionsEl.appendChild(pill);
+        });
+    }
+
+    return { attach: attach, run: run, initProactive: initProactive };
 })();

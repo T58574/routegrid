@@ -14,6 +14,7 @@ from core.planner import AgentPlanner
 from core.subagent import SubAgentCoordinator, ResultAggregator
 from utils.translator import Translator
 from memory.timeline import log_activity
+from core.hooks import HookEvent
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,10 @@ class Orchestrator:
         context: Optional[ConversationContext] = None,
         skill_router: "SkillRouter | None" = None,
         translator: "Translator | None" = None,
+        hook_manager=None,
+        session_manager=None,
+        habit_tracker=None,
+        instinct_engine=None,
     ):
         self.router = router
         self.tools = tool_registry
@@ -92,6 +97,10 @@ class Orchestrator:
         self._lock = asyncio.Lock()
         self.skill_router = skill_router
         self.translator = translator
+        self.hooks = hook_manager
+        self.session_manager = session_manager
+        self.habit_tracker = habit_tracker
+        self.instinct_engine = instinct_engine
         self._planner = AgentPlanner()
         self._total_input_tokens = 0
         self._total_output_tokens = 0
@@ -105,6 +114,17 @@ class Orchestrator:
         self._last_input_tokens = 0
         self._last_context_window = 0
         self._session_id: str = "default"
+        self._session_start_time: float = 0.0
+
+    async def start(self) -> None:
+        """Initialize session manager and inject last session summary into context."""
+        if not self.session_manager:
+            return
+        session_id = await self.session_manager.start_session()
+        self.set_session_id(session_id)
+        last_summary = await self.session_manager.get_last_session_summary()
+        if last_summary:
+            self.context.task_brief = f"Previous session summary: {last_summary}"
 
     def set_session_id(self, session_id: str) -> None:
         self._session_id = session_id
@@ -263,23 +283,45 @@ class Orchestrator:
         )
         if is_rate_limit:
             is_tpm = "tokens" in error_str and ("per minute" in error_str or "tpm" in error_str)
-            cooldown = COOLDOWN_TPM if is_tpm else COOLDOWN_RATE_LIMIT
-            logger.warning(f"Rate limited by {provider_name} ({'TPM' if is_tpm else 'RPM/RPD'}), cooldown {cooldown}s")
-            self.router.set_cooldown(provider_name, cooldown)
+            self.router.report_rate_limit(provider_name, is_tpm)
         else:
             logger.error(f"Provider {provider_name} failed: {error}")
             self.router.report_failure(provider_name)
 
-    async def _get_completion(self, provider, model, messages, tools_schema, task_type, prefer_light=False, max_tier: int = 3):
+    async def _get_completion(self, provider, model, messages, tools_schema, task_type, prefer_light=False, max_tier: int = 3, cancel_check=None):
         """Single completion attempt with one fallback on provider failure."""
         needs_tools = bool(tools_schema)
+
+        async def _do_complete(prov, mod):
+            return await prov.complete(messages=messages, model=mod, tools=tools_schema if tools_schema else None)
+
+        async def _with_cancel(prov, mod):
+            if not cancel_check:
+                return await _do_complete(prov, mod)
+            task = asyncio.create_task(_do_complete(prov, mod))
+            try:
+                while not task.done():
+                    if cancel_check():
+                        task.cancel()
+                        try:
+                            await task
+                        except (asyncio.CancelledError, Exception):
+                            pass
+                        raise asyncio.CancelledError("User cancelled")
+                    done, _ = await asyncio.wait({task}, timeout=0.5)
+                    if done:
+                        return task.result()
+                return task.result()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                if not task.done():
+                    task.cancel()
+                raise
+
         try:
             t0 = time.monotonic()
-            result = await provider.complete(
-                messages=messages,
-                model=model,
-                tools=tools_schema if tools_schema else None,
-            )
+            result = await _with_cancel(provider, model)
             elapsed = time.monotonic() - t0
             self.router.report_success(provider.name)
             self.router.report_latency(provider.name, elapsed)
@@ -293,6 +335,8 @@ class Orchestrator:
             self._last_context_window = provider.get_model_context_window(model)
             asyncio.ensure_future(self._record_usage(result))
             return result, provider, model
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             self._classify_and_set_cooldown(provider.name, e)
             route = self.router.select_provider(task_type, prefer_light=prefer_light, needs_tools=needs_tools, max_tier=max_tier)
@@ -305,11 +349,7 @@ class Orchestrator:
                 {"from_provider": provider.name, "to_provider": fallback_provider.name, "to_model": fallback_model},
             ))
             t0 = time.monotonic()
-            result = await fallback_provider.complete(
-                messages=messages,
-                model=fallback_model,
-                tools=tools_schema if tools_schema else None,
-            )
+            result = await _with_cancel(fallback_provider, fallback_model)
             elapsed = time.monotonic() - t0
             self.router.report_success(fallback_provider.name)
             self.router.report_latency(fallback_provider.name, elapsed)
@@ -397,6 +437,13 @@ class Orchestrator:
 
         async def _run_one(tool_id: str, func_name: str, args: dict) -> tuple[str, str, dict, str]:
             logger.info(f"Tool call: {func_name}({args})")
+            if self.hooks:
+                pre_results = await self.hooks.fire(HookEvent.PRE_TOOL_USE, {
+                    "tool_name": func_name, "tool_args": args,
+                })
+                if any(r.block for r in pre_results):
+                    blocked_msg = next((r.message for r in pre_results if r.block), "Blocked by hook")
+                    return tool_id, func_name, args, f"Error: {blocked_msg}"
             try:
                 result = await asyncio.wait_for(
                     self.tools.execute(func_name, args), timeout=TOOL_TIMEOUT
@@ -407,18 +454,32 @@ class Orchestrator:
             except Exception as e:
                 logger.error(f"Tool {func_name} failed: {e}")
                 result = f"Error executing {func_name}: {e}"
-            return tool_id, func_name, args, str(result)
+            result = str(result)
+            if self.hooks:
+                post_results = await self.hooks.fire(HookEvent.POST_TOOL_USE, {
+                    "tool_name": func_name, "tool_args": args, "tool_result": result,
+                })
+                for pr in post_results:
+                    if pr.message:
+                        result += f"\n[Hook: {pr.message}]"
+            return tool_id, func_name, args, result
 
         tasks = [_run_one(tid, fn, a) for tid, fn, a in valid_calls]
         results = await asyncio.gather(*tasks)
 
         for tool_id, func_name, args, tool_result in results:
             self.context.add_tool_result(tool_id, tool_result)
+            self.context.track_tool_call(func_name)
             tool_calls_log.append(f"{func_name}({list(args.keys())})")
+            if self.session_manager:
+                self.session_manager.record_tool(func_name)
             asyncio.ensure_future(log_activity(
                 "tool_call", func_name,
                 {"args": list(args.keys()), "provider": self._last_provider, "model": self._last_model},
             ))
+
+        if self.context._needs_compaction:
+            await self.context.strategic_compact()
 
     def _check_tool_errors(self, tool_calls_log: list[str]) -> str | None:
         """Check recent tool results for errors, return correction hint if needed."""
@@ -482,7 +543,13 @@ class Orchestrator:
         """
         self._error_tracker.clear()
         self._correction_count = 0
+        self._session_start_time = time.monotonic()
         asyncio.ensure_future(log_activity("session_start", "Chat session started"))
+        if self.hooks:
+            await self.hooks.fire(HookEvent.SESSION_START, {
+                "user_message": content if isinstance(content, str) else "multimodal",
+                "session_id": self._session_id,
+            })
 
         # --- Setup: translate, skill check, context ---
         context_content = content
@@ -579,6 +646,23 @@ class Orchestrator:
         model_tiers = getattr(provider, 'model_tiers', {})
         original_tier = model_tiers.get(model, 2)
 
+        # --- Budget enforcement (once per message, not per round) ---
+        try:
+            from memory.budget import is_over_budget
+            if await is_over_budget(provider.name):
+                logger.warning(f"Provider {provider.name} over budget, attempting re-route")
+                route = self.router.select_provider(task_type, prefer_light=True, needs_tools=bool(tools_schema))
+                if route:
+                    provider, model = route
+                    if await is_over_budget(provider.name):
+                        yield ("error", "All providers have exceeded their budget limits. Please adjust limits or try later.")
+                        return
+                else:
+                    yield ("error", "All providers have exceeded their budget limits. Please adjust limits or try later.")
+                    return
+        except ImportError:
+            pass
+
         # --- Agent loop ---
         plan_extra = len(plan.steps) * 3 if plan else 0
         max_rounds = min(MAX_TOOL_ROUNDS + plan_extra, 30)
@@ -600,9 +684,15 @@ class Orchestrator:
             try:
                 result, provider, model = await self._get_completion(
                     provider, model, messages, tools_schema, task_type, prefer_light,
-                    max_tier=original_tier,
+                    max_tier=original_tier, cancel_check=cancel_check,
                 )
+            except asyncio.CancelledError:
+                self.context.task_brief = ""
+                self.context.plan_context = ""
+                return
             except Exception as e:
+                if self.hooks:
+                    await self.hooks.fire(HookEvent.ON_ERROR, {"error": str(e), "stage": "llm_completion"})
                 yield ("error", f"Error: {e}")
                 return
 
@@ -712,6 +802,22 @@ class Orchestrator:
                 self.context.plan_context = ""
                 await self.context.maybe_summarize()
                 await self.memory.auto_save(query, full_response)
+                if self.session_manager:
+                    msg_count = self.session_manager.increment_messages()
+                    asyncio.ensure_future(self.session_manager.save_state({
+                        "tools_used": list(self.session_manager.state.get("tools_used", [])),
+                        "message_count": msg_count,
+                        "plan_state": self.context.plan_context,
+                    }))
+                # Track tool chains and task outcome for continuous learning
+                if self.habit_tracker and tool_calls_log:
+                    tool_names = [t.split("(")[0] for t in tool_calls_log]
+                    asyncio.ensure_future(self.habit_tracker.track_tool_chain(tool_names))
+                    asyncio.ensure_future(self.habit_tracker.track_task_outcome(
+                        task_type=str(task_type.value) if task_type else "chat",
+                        tools_used=tool_names,
+                        success=not full_response.startswith("Error"),
+                    ))
                 stats = self.get_session_stats()
                 asyncio.ensure_future(log_activity(
                     "session_end", "Chat session ended",
@@ -719,6 +825,14 @@ class Orchestrator:
                     tokens_used=stats.get("total_tokens", 0),
                 ))
                 logger.info(f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests")
+                if self.hooks:
+                    stats["elapsed"] = time.monotonic() - self._session_start_time
+                    await self.hooks.fire(HookEvent.SESSION_END, {
+                        "user_message": query,
+                        "response": full_response,
+                        "session_id": self._session_id,
+                        "stats": stats,
+                    })
                 return
 
             # --- Tool calls: yield markers then execute in parallel ---
@@ -749,6 +863,14 @@ class Orchestrator:
         await self.memory.auto_save(query, fallback_msg)
         stats = self.get_session_stats()
         logger.info(f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests")
+        if self.hooks:
+            stats["elapsed"] = time.monotonic() - self._session_start_time
+            await self.hooks.fire(HookEvent.SESSION_END, {
+                "user_message": query,
+                "response": fallback_msg,
+                "session_id": self._session_id,
+                "stats": stats,
+            })
         yield ("text", fallback_msg)
 
     # --- Parallel execution ---
@@ -858,6 +980,14 @@ class Orchestrator:
             f"Parallel session: {stats['total_tokens']} orchestrator tokens + "
             f"{total_subagent_tokens} subagent tokens across {len(results)} sub-tasks"
         )
+        if self.hooks:
+            stats["elapsed"] = time.monotonic() - self._session_start_time
+            await self.hooks.fire(HookEvent.SESSION_END, {
+                "user_message": content if isinstance(content, str) else "multimodal",
+                "response": full_response,
+                "session_id": self._session_id,
+                "stats": stats,
+            })
 
     # --- Public API: thin wrappers over _agent_loop ---
 

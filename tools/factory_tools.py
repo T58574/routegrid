@@ -2,7 +2,7 @@
 
 import logging
 
-from mcp_factory.builder import create_server, list_servers, deploy_server, remove_server
+from mcp_factory.builder import create_server, list_servers, deploy_server, remove_server, validate_server, redeploy_server
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ async def mcp_factory(
             return "Error: 'description' required for create"
         if not tools:
             return "Error: 'tools' required — comma-separated function names (e.g. 'add_item,list_items,search')"
-        return create_server(name, description, tools)
+        return await create_server(name, description, tools)
 
     if action == "list":
         return list_servers()
@@ -44,7 +44,17 @@ async def mcp_factory(
             return "Error: 'name' required for remove"
         return await remove_server(name, _mcp_manager)
 
-    return f"Unknown action '{action}'. Use: create, list, deploy, remove"
+    if action == "validate":
+        if not name:
+            return "Error: 'name' required for validate"
+        return await validate_server(name)
+
+    if action == "redeploy":
+        if not name:
+            return "Error: 'name' required for redeploy"
+        return await redeploy_server(name, _mcp_manager)
+
+    return f"Unknown action '{action}'. Use: create, list, deploy, remove, validate, redeploy"
 
 
 def get_tool_definitions() -> list[dict]:
@@ -56,14 +66,16 @@ def get_tool_definitions() -> list[dict]:
                 "- create: Scaffold a new server (requires name, description, tools as comma-separated snake_case names)\n"
                 "- list: Show all custom servers and their status\n"
                 "- deploy: Connect a server to NEXUS (requires name). Use after editing server.py\n"
-                "- remove: Disconnect server from NEXUS, keeps files (requires name)"
+                "- remove: Disconnect server from NEXUS, keeps files (requires name)\n"
+                "- validate: Check server.py for syntax and import errors (requires name)\n"
+                "- redeploy: Hot-reload a running server after code changes (requires name)"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["create", "list", "deploy", "remove"],
+                        "enum": ["create", "list", "deploy", "remove", "validate", "redeploy"],
                         "description": "Action to perform",
                     },
                     "name": {

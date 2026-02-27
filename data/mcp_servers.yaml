@@ -25,3 +25,32 @@ servers:
     - -y
     - '@upstash/context7-mcp'
     enabled: true
+  server-github:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-github'
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_TOKEN}
+    enabled: false
+  server-memory:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-memory'
+    enabled: true
+  sequential-thinking:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-sequential-thinking'
+    enabled: false

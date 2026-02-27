@@ -181,6 +181,15 @@ async def init_db() -> None:
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS custom_habit_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                active INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE TABLE IF NOT EXISTS app_state (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL,
@@ -326,5 +335,52 @@ async def delete_session_links(session_id: str):
                 (session_id, session_id)
             )
             await db.commit()
+        finally:
+            await db.close()
+
+
+async def cleanup_old_data(days_conversations: int = 90, days_content: int = 30, days_timeline: int = 60) -> dict:
+    """Archive old data to keep the database lean. Returns counts of deleted rows."""
+    async with _db_lock:
+        db = await get_connection()
+        try:
+            counts = {}
+
+            # Delete old session messages (keep sessions themselves)
+            cur = await db.execute(
+                "DELETE FROM session_messages WHERE session_id IN "
+                "(SELECT id FROM sessions WHERE created_at < datetime('now', ?))",
+                (f'-{days_conversations} days',),
+            )
+            counts['session_messages'] = cur.rowcount
+
+            # Delete old content items (feed cache)
+            cur = await db.execute(
+                "DELETE FROM content_items WHERE created_at < datetime('now', ?)",
+                (f'-{days_content} days',),
+            )
+            counts['content_items'] = cur.rowcount
+
+            # Delete old activity log entries
+            cur = await db.execute(
+                "DELETE FROM activity_log WHERE created_at < datetime('now', ?)",
+                (f'-{days_timeline} days',),
+            )
+            counts['activity_log'] = cur.rowcount
+
+            # Delete old token usage records (keep 90 days)
+            cur = await db.execute(
+                "DELETE FROM token_usage WHERE created_at < datetime('now', '-90 days')"
+            )
+            counts['token_usage'] = cur.rowcount
+
+            # Delete old monitor alerts
+            cur = await db.execute(
+                "DELETE FROM monitor_alerts WHERE created_at < datetime('now', '-30 days')"
+            )
+            counts['monitor_alerts'] = cur.rowcount
+
+            await db.commit()
+            return counts
         finally:
             await db.close()

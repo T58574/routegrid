@@ -96,6 +96,17 @@ class ProviderRouter:
         self.set_cooldown(provider_name, backoff)
         logger.warning(f"Provider {provider_name} failure #{failures}, health={self._health[provider_name]:.1f}, backoff={backoff}s")
 
+    def report_rate_limit(self, provider_name: str, is_tpm: bool = False) -> None:
+        """Record a rate limit hit with exponential backoff."""
+        failures = self._consec_failures.get(provider_name, 0) + 1
+        self._consec_failures[provider_name] = failures
+        base = COOLDOWN_TPM if is_tpm else COOLDOWN_RATE_LIMIT
+        backoff = base * (2 ** min(failures - 1, 3))  # max 8x multiplier
+        self.set_cooldown(provider_name, backoff)
+        self._health[provider_name] = max(0.0, self._health.get(provider_name, 1.0) - 0.15)
+        logger.warning(f"Rate limited by {provider_name} ({'TPM' if is_tpm else 'RPM/RPD'}), "
+                       f"failure #{failures}, backoff={backoff}s")
+
     def report_latency(self, provider_name: str, seconds: float) -> None:
         """Record a response latency sample (sliding window of last 10)."""
         if provider_name not in self._latency:

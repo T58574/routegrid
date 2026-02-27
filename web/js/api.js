@@ -23,8 +23,10 @@ window.NexusAPI = (function() {
     let _onToolDone = null;
     let _onSessionNamed = null;
     let _onBudgetAlert = null;
+    let _onDashboardUpdate = null;
     let _connectionCallbacks = [];
     let _reconnectTimer = null;
+    let _reconnectAttempt = 0;
 
     function _authHeaders() {
         const h = { 'Content-Type': 'application/json' };
@@ -46,6 +48,7 @@ window.NexusAPI = (function() {
         _onToolDone = opts.onToolDone || null;
         _onSessionNamed = opts.onSessionNamed || null;
         _onBudgetAlert = opts.onBudgetAlert || null;
+        _onDashboardUpdate = opts.onDashboardUpdate || null;
         _connect();
     }
 
@@ -56,6 +59,7 @@ window.NexusAPI = (function() {
         if (_token) url += '?token=' + encodeURIComponent(_token);
         _ws = new WebSocket(url);
         _ws.onopen = function() {
+            _reconnectAttempt = 0;
             _connectionCallbacks.forEach(function(cb) { cb(true); });
         };
         _ws.onmessage = function(e) {
@@ -75,11 +79,14 @@ window.NexusAPI = (function() {
                 else if (msg.type === 'subagent_event' && _onSubagentEvent) _onSubagentEvent(msg.data);
                 else if (msg.type === 'tool_done' && _onToolDone) _onToolDone(msg.data);
                 else if (msg.type === 'budget_alert' && _onBudgetAlert) _onBudgetAlert(msg);
+                else if (msg.type === 'dashboard_update' && _onDashboardUpdate) _onDashboardUpdate(msg.section, msg.data);
             } catch(err) { console.error('WS parse error:', err); }
         };
         _ws.onclose = function() {
             _connectionCallbacks.forEach(function(cb) { cb(false); });
-            _reconnectTimer = setTimeout(_connect, 3000);
+            _reconnectAttempt++;
+            var delay = Math.min(1000 * Math.pow(2, _reconnectAttempt - 1), 30000);
+            _reconnectTimer = setTimeout(_connect, delay);
         };
         _ws.onerror = function(err) { console.error('WS error:', err); };
     }
@@ -105,6 +112,8 @@ window.NexusAPI = (function() {
     function onNotification(cb) { _onNotification = cb; }
 
     function onBudgetAlert(cb) { _onBudgetAlert = cb; }
+
+    function onDashboardUpdate(cb) { _onDashboardUpdate = cb; }
 
     async function postForm(endpoint, formData) {
         const headers = {};
@@ -161,6 +170,6 @@ window.NexusAPI = (function() {
 
     return {
         connectChat, sendMessage, cancelMessage, isConnected, onConnectionChange,
-        get, post, put, patch, postForm, httpDelete, delete: httpDelete, getToken, onNotification, onBudgetAlert,
+        get, post, put, patch, postForm, httpDelete, delete: httpDelete, getToken, onNotification, onBudgetAlert, onDashboardUpdate,
     };
 })();

@@ -64,8 +64,9 @@ _TOOL_GROUPS: dict[str, set[str]] = {
     },
     "symbiont": {"manage_monitor", "get_my_habits", "set_briefing_preference"},
     "feeds": {"manage_feed", "check_feed_now"},
-    "code": {"edit_file", "list_project"},
+    "code": {"edit_file", "list_project", "verify_code", "run_pipeline", "list_pipelines"},
     "factory": {"mcp_factory"},
+    "ssh": {"ssh_setup"},
 }
 
 _GROUP_DESCRIPTIONS: dict[str, str] = {
@@ -77,6 +78,7 @@ _GROUP_DESCRIPTIONS: dict[str, str] = {
     "feeds": "Управление контент-фидами",
     "code": "Редактирование кода, структура проекта",
     "factory": "Создание и деплой кастомных MCP серверов",
+    "ssh": "Настройка SSH доступа к серверам",
 }
 
 
@@ -206,7 +208,7 @@ class ToolRegistry:
             file_management, window_management,
             web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
-            factory_tools,
+            factory_tools, ssh_setup, verify, pipeline_tool,
         )
 
         modules = [
@@ -214,7 +216,7 @@ class ToolRegistry:
             file_management, window_management,
             web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
-            factory_tools,
+            factory_tools, ssh_setup, verify, pipeline_tool,
         ]
         for module in modules:
             if hasattr(module, "get_tool_definitions"):

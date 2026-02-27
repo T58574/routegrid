@@ -24,6 +24,7 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - `mcp_factory/` — MCP server factory — scaffold, deploy, remove custom MCP servers; `mcp_servers/` stores generated code
 - `cli/` — Rich-based CLI output, startup display, setup commands
 - `devlog/` — session logs, status snapshot
+- `.claude/` — hooks, agents, commands, scripts (Claude Code ecosystem config)
 
 ## Key Rules
 
@@ -92,6 +93,13 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 ### CLI
 - `cli/setup.py` — command router. Adding command: add to `COMMANDS` dict, implement function.
 - `python main.py setup anthropic` for API key setup
+
+### Claude Code Ecosystem (`.claude/`)
+- **Hooks** (`settings.json`): SessionStart (load status.md), Stop (Telegram notify + devlog reminder), PostToolUse Edit|Write (syntax check + ruff format), PreToolUse Bash (LLM gate for destructive cmds), PreToolUse Edit|Write (main branch warning)
+- **Hook scripts** (`hooks/`): `check_branch.sh`, `check_syntax.py`, `notify_telegram.py`, `ruff_format.py`
+- **Agents** (`agents/`): `reviewer.md` (read-only, sonnet — security/quality/conventions), `explorer.md` (read-only, haiku — fast navigation), `debugger.md` (full tools, sonnet — REPRODUCE→DIAGNOSE→FIX→VERIFY)
+- **Commands** (`commands/`): `verify.md` — 5-phase quality gate (syntax → imports → lint → diff review → summary)
+- **MCP servers** (`data/mcp_servers.yaml`): 5 servers — filesystem, context7, server-github (disabled), server-memory, sequential-thinking (disabled)
 
 ## DevLog — ОБЯЗАТЕЛЬНО
 

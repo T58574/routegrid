@@ -36,6 +36,12 @@ from symbiont.sources.rss_feed import RSS_FEEDS
 from tools.symbiont_tools import set_engine_ref
 from tools.feed_tools import set_content_manager
 from tools.factory_tools import set_mcp_manager_ref
+from mcp_factory.builder import set_router_ref
+from core.hooks import HookManager
+from core.pipelines import PipelineEngine
+from core.session import StateTracker
+from symbiont.learning import InstinctEngine
+from tools.pipeline_tool import set_pipeline_engine
 
 logger = logging.getLogger("NEXUS")
 
@@ -136,6 +142,9 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     else:
         startup.step("Providers", detail=", ".join(provider_names) if provider_names else "none")
 
+    # Wire router to MCP factory builder (for LLM code generation)
+    set_router_ref(router)
+
     # Configure summarizer with cheapest/fastest provider
     summary_route = router.select_provider(TaskType.CHAT)
     if summary_route:
@@ -148,6 +157,17 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Translator (input token optimization)
     translator = Translator()
 
+    # Create NotificationService early (needed by hooks)
+    notifier = NotificationService()
+
+    # Hook system — config-driven from data/hooks.yaml
+    _hooks_yaml = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "hooks.yaml")
+    hook_manager = HookManager.from_yaml(_hooks_yaml, notifier=notifier)
+    startup.step("Hooks", detail=f"{len(hook_manager.get_hooks_info())} hooks")
+
+    # State tracker — lightweight session state persistence (separate from chat history)
+    state_tracker = StateTracker()
+
     # Orchestrator (pass the pre-configured context)
     orchestrator = Orchestrator(
         router=router,
@@ -156,8 +176,13 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         context=context,
         skill_router=skill_router,
         translator=translator,
+        hook_manager=hook_manager,
+        session_manager=state_tracker,
     )
     startup.step("Orchestrator")
+
+    # Start orchestrator session (loads previous session summary)
+    await orchestrator.start()
 
     # Refresh session context (notes/reminders for system prompt)
     await context.refresh_session_context()
@@ -165,9 +190,6 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Import here to access scheduler for cleanup
     from scheduler.jobs import get_scheduler
     scheduler_ref = get_scheduler()
-
-    # Create NotificationService (Web UI only, no Telegram)
-    notifier = NotificationService()
 
     # Build SymbiontEngine
     symbiont_engine = SymbiontEngine(
@@ -203,9 +225,24 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         if symbiont_engine.habit_tracker:
             await symbiont_engine.habit_tracker.initialize()
         await orchestrator.context.refresh_symbiont_context(symbiont_engine)
+        # Wire habit tracker into orchestrator for continuous learning
+        orchestrator.habit_tracker = symbiont_engine.habit_tracker
         startup.step("Symbiont")
     except Exception as e:
         startup.step("Symbiont", status="warn", detail=str(e))
+
+    # Pipeline engine — sequential sub-agent chains from data/pipelines.yaml
+    _pipelines_yaml = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pipelines.yaml")
+    pipeline_engine = PipelineEngine(router=router, tool_registry=tools, config_path=_pipelines_yaml)
+    set_pipeline_engine(pipeline_engine)
+    startup.step("Pipelines", detail=f"{len(pipeline_engine.list_pipelines())} pipelines")
+
+    # Instinct engine — learns from HabitTracker patterns, wired into orchestrator
+    instinct_engine = None
+    if symbiont_engine.habit_tracker:
+        instinct_engine = InstinctEngine(symbiont_engine.habit_tracker)
+        orchestrator.instinct_engine = instinct_engine
+        startup.step("Instincts")
 
     # Initialize ContentFeedManager
     try:
@@ -242,6 +279,8 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         notifier=notifier,
         mcp_manager=mcp_manager,
         session_manager=session_manager,
+        hook_manager=hook_manager,
+        pipeline_engine=pipeline_engine,
     )
     web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
     startup.step("Web UI")

@@ -397,3 +397,21 @@
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
+
+.retry-btn {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 6px 16px;
+    background: rgba(255, 107, 107, 0.15);
+    color: #ff6b6b;
+    border: 1px solid rgba(255, 107, 107, 0.3);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.2s;
+}
+
+.retry-btn:hover {
+    background: rgba(255, 107, 107, 0.25);
+    border-color: rgba(255, 107, 107, 0.5);
+}

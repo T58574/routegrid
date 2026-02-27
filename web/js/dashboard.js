@@ -89,25 +89,32 @@ window.NexusDashboard = (function() {
         try {
             const data = await NexusAPI.get('/api/status');
             sys.body.innerHTML = '';
+            sys.card.dataset.section = 'system';
 
             // CPU
             const cpuRow = document.createElement('div');
             cpuRow.style.marginBottom = '12px';
-            cpuRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>CPU</span><span>' + Number(data.cpu_percent) + '%</span></div>';
-            cpuRow.appendChild(createProgressBar(data.cpu_percent, true));
+            cpuRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>CPU</span><span id="sys-cpu-val">' + Number(data.cpu_percent) + '%</span></div>';
+            const cpuBar = createProgressBar(data.cpu_percent, true);
+            cpuBar.querySelector('.progress-fill').id = 'sys-cpu-fill';
+            cpuRow.appendChild(cpuBar);
             sys.body.appendChild(cpuRow);
 
             // RAM
             const ramRow = document.createElement('div');
             ramRow.style.marginBottom = '12px';
-            ramRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>RAM</span><span>' + Number(data.ram_used_gb) + ' / ' + Number(data.ram_total_gb) + ' ГБ</span></div>';
-            ramRow.appendChild(createProgressBar(data.ram_percent, true));
+            ramRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>RAM</span><span id="sys-ram-val">' + Number(data.ram_used_gb) + ' / ' + Number(data.ram_total_gb) + ' ГБ</span></div>';
+            const ramBar = createProgressBar(data.ram_percent, true);
+            ramBar.querySelector('.progress-fill').id = 'sys-ram-fill';
+            ramRow.appendChild(ramBar);
             sys.body.appendChild(ramRow);
 
             // Disk
             const diskRow = document.createElement('div');
-            diskRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>Диск</span><span>' + Number(data.disk_percent) + '%</span></div>';
-            diskRow.appendChild(createProgressBar(data.disk_percent, true));
+            diskRow.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>Диск</span><span id="sys-disk-val">' + Number(data.disk_percent) + '%</span></div>';
+            const diskBar = createProgressBar(data.disk_percent, true);
+            diskBar.querySelector('.progress-fill').id = 'sys-disk-fill';
+            diskRow.appendChild(diskBar);
             sys.body.appendChild(diskRow);
 
             // Providers
@@ -685,6 +692,7 @@ window.NexusDashboard = (function() {
         grid.appendChild(controls.card);
 
         const recent = createCard('📰 Последний контент');
+        recent.card.id = 'feeds-recent-card';
         showLoading(recent.body);
         grid.appendChild(recent.card);
 
@@ -1469,6 +1477,416 @@ window.NexusDashboard = (function() {
         reloadModels();
     }
 
+    // ── Mood chart ──────────────────────────────────────────────────
+    async function renderMood(container) {
+        container.innerHTML = '<h2 class="section-title">😊 Настроение</h2><div class="cards-grid" id="mood-grid"></div>';
+        const grid = container.querySelector('#mood-grid');
+
+        const chartCard = createCard('📈 График настроения (30 дней)');
+        showLoading(chartCard.body);
+        grid.appendChild(chartCard.card);
+
+        const statsCard = createCard('📊 Статистика');
+        showLoading(statsCard.body);
+        grid.appendChild(statsCard.card);
+
+        // Log mood card
+        const logCard = createCard('✏️ Записать настроение');
+        const logBody = logCard.body;
+        logBody.innerHTML = '';
+        const scoreWrap = document.createElement('div');
+        scoreWrap.style.cssText = 'display:flex;gap:8px;justify-content:center;margin-bottom:12px';
+        [1, 2, 3, 4, 5].forEach(function(s) {
+            const btn = document.createElement('button');
+            btn.className = 'mood-score-btn';
+            btn.textContent = ['😞','😟','😐','😊','😄'][s - 1];
+            btn.title = ['Очень плохо','Плохо','Нейтрально','Хорошо','Отлично'][s - 1];
+            btn.dataset.score = s;
+            btn.style.cssText = 'font-size:24px;background:none;border:2px solid var(--border);border-radius:8px;padding:8px;cursor:pointer;transition:border-color 0.15s';
+            btn.addEventListener('click', function() {
+                scoreWrap.querySelectorAll('.mood-score-btn').forEach(function(b) {
+                    b.style.borderColor = 'var(--border)';
+                });
+                btn.style.borderColor = 'var(--cyan)';
+                scoreWrap.dataset.selected = s;
+            });
+            scoreWrap.appendChild(btn);
+        });
+        logBody.appendChild(scoreWrap);
+
+        const noteInput = document.createElement('input');
+        noteInput.type = 'text';
+        noteInput.placeholder = 'Заметка (необязательно)';
+        noteInput.style.cssText = 'width:100%;box-sizing:border-box;padding:8px;background:var(--bg-input,#1a1a2e);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;margin-bottom:10px';
+        logBody.appendChild(noteInput);
+
+        const saveBtn = document.createElement('button');
+        saveBtn.textContent = 'Сохранить';
+        saveBtn.style.cssText = 'background:var(--cyan);color:#000;border:none;border-radius:6px;padding:8px 20px;cursor:pointer;font-size:13px;font-weight:600';
+        saveBtn.addEventListener('click', async function() {
+            const score = parseInt(scoreWrap.dataset.selected || '0');
+            if (!score) { NexusApp.showToast('Выберите настроение'); return; }
+            try {
+                await NexusAPI.post('/api/mood', { score, note: noteInput.value });
+                noteInput.value = '';
+                scoreWrap.dataset.selected = '';
+                scoreWrap.querySelectorAll('.mood-score-btn').forEach(function(b) {
+                    b.style.borderColor = 'var(--border)';
+                });
+                // Reload chart
+                renderMood(container);
+            } catch(e) {
+                NexusApp.showToast('Ошибка сохранения');
+            }
+        });
+        logBody.appendChild(saveBtn);
+        grid.appendChild(logCard.card);
+
+        // Fetch data
+        try {
+            const data = await NexusAPI.get('/api/mood?days=30');
+            const entries = (data.entries || []).slice().reverse(); // oldest first
+
+            if (entries.length === 0) {
+                showEmpty(chartCard.body, 'Нет записей за последние 30 дней');
+                showEmpty(statsCard.body, 'Нет данных');
+                return;
+            }
+
+            // ── SVG chart ──
+            chartCard.body.innerHTML = '';
+            const W = 600, H = 160, PL = 28, PR = 12, PT = 12, PB = 24;
+            const IW = W - PL - PR, IH = H - PT - PB;
+
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+            svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            svg.style.cssText = 'width:100%;height:auto;display:block';
+
+            function xPos(i) { return PL + (entries.length === 1 ? IW / 2 : (i / (entries.length - 1)) * IW); }
+            function yPos(score) { return PT + IH - ((score - 1) / 4) * IH; }
+            function scoreColor(score) {
+                if (score <= 2) return 'var(--red)';
+                if (score === 3) return 'var(--yellow)';
+                return 'var(--green)';
+            }
+
+            // Y-axis grid lines + labels
+            [1, 2, 3, 4, 5].forEach(function(s) {
+                const y = yPos(s);
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', PL);
+                line.setAttribute('y1', y);
+                line.setAttribute('x2', W - PR);
+                line.setAttribute('y2', y);
+                line.setAttribute('stroke', 'rgba(255,255,255,0.06)');
+                line.setAttribute('stroke-width', '1');
+                svg.appendChild(line);
+
+                const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                label.setAttribute('x', PL - 4);
+                label.setAttribute('y', y + 4);
+                label.setAttribute('text-anchor', 'end');
+                label.setAttribute('font-size', '9');
+                label.setAttribute('fill', 'var(--text-muted)');
+                label.textContent = s;
+                svg.appendChild(label);
+            });
+
+            // Polyline path
+            const points = entries.map(function(e, i) { return xPos(i) + ',' + yPos(e.score); }).join(' ');
+            const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+            poly.setAttribute('points', points);
+            poly.setAttribute('fill', 'none');
+            poly.setAttribute('stroke', 'var(--cyan)');
+            poly.setAttribute('stroke-width', '1.5');
+            poly.setAttribute('stroke-opacity', '0.5');
+            svg.appendChild(poly);
+
+            // Dots + tooltips
+            entries.forEach(function(entry, i) {
+                const cx = xPos(i), cy = yPos(entry.score);
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', cx);
+                circle.setAttribute('cy', cy);
+                circle.setAttribute('r', '5');
+                circle.setAttribute('fill', scoreColor(entry.score));
+                circle.setAttribute('stroke', 'var(--bg-card)');
+                circle.setAttribute('stroke-width', '1.5');
+                circle.style.cursor = 'pointer';
+
+                const dateStr = new Date(entry.created_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+                const labelMap = ['', 'Очень плохо', 'Плохо', 'Нейтрально', 'Хорошо', 'Отлично'];
+                const tipText = dateStr + ': ' + entry.score + ' — ' + labelMap[entry.score] + (entry.note ? ' (' + entry.note + ')' : '');
+
+                const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+                title.textContent = tipText;
+                circle.appendChild(title);
+                svg.appendChild(circle);
+            });
+
+            chartCard.body.appendChild(svg);
+
+            // ── Stats ──
+            statsCard.body.innerHTML = '';
+            const scores = entries.map(function(e) { return e.score; });
+            const avg = scores.reduce(function(a, b) { return a + b; }, 0) / scores.length;
+
+            // Trend: compare last 7 vs previous 7
+            const last7 = scores.slice(-7);
+            const prev7 = scores.slice(-14, -7);
+            const avgLast7 = last7.length ? last7.reduce(function(a, b) { return a + b; }, 0) / last7.length : 0;
+            const avgPrev7 = prev7.length ? prev7.reduce(function(a, b) { return a + b; }, 0) / prev7.length : 0;
+            const trendUp = prev7.length && avgLast7 > avgPrev7 + 0.2;
+            const trendDown = prev7.length && avgLast7 < avgPrev7 - 0.2;
+            const trendArrow = trendUp ? '↑' : trendDown ? '↓' : '→';
+            const trendColor = trendUp ? 'var(--green)' : trendDown ? 'var(--red)' : 'var(--yellow)';
+
+            // Streak: consecutive days with score >= 4
+            let streak = 0;
+            for (let i = scores.length - 1; i >= 0; i--) {
+                if (scores[i] >= 4) streak++;
+                else break;
+            }
+
+            const statItems = [
+                { label: 'Среднее', value: avg.toFixed(1), color: scoreColor(Math.round(avg)) },
+                { label: 'Тренд (7д)', value: trendArrow, color: trendColor },
+                { label: 'Записей', value: entries.length, color: 'var(--cyan)' },
+                { label: 'Хороших подряд', value: streak, color: 'var(--green)' }
+            ];
+
+            const statRow = document.createElement('div');
+            statRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px';
+            statItems.forEach(function(item) {
+                const cell = document.createElement('div');
+                cell.style.cssText = 'text-align:center;padding:8px;background:var(--bg-input,rgba(255,255,255,0.04));border-radius:8px';
+                cell.innerHTML = '<div style="font-size:20px;font-weight:700;color:' + item.color + '">' + item.value + '</div>' +
+                                 '<div style="font-size:11px;color:var(--text-muted);margin-top:2px">' + item.label + '</div>';
+                statRow.appendChild(cell);
+            });
+            statsCard.body.appendChild(statRow);
+
+        } catch(e) {
+            showError(chartCard.body, e.message);
+            showError(statsCard.body, e.message);
+        }
+    }
+
+    // ── Habit Rules ──────────────────────────────────────────────────
+    function _renderHabitRulesList(container, rules) {
+        container.innerHTML = '';
+
+        var toolbar = document.createElement('div');
+        toolbar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 20px;margin-bottom:16px';
+
+        var title = document.createElement('h2');
+        title.className = 'section-title';
+        title.style.margin = '0';
+        title.textContent = 'Правила привычек';
+        toolbar.appendChild(title);
+
+        var addBtn = document.createElement('button');
+        addBtn.className = 'crud-add-btn';
+        addBtn.textContent = '+ Новое правило';
+        addBtn.addEventListener('click', function() { _renderHabitRuleEditor(container, null); });
+        toolbar.appendChild(addBtn);
+        container.appendChild(toolbar);
+
+        if (!rules || !rules.length) {
+            var empty = document.createElement('div');
+            empty.style.cssText = 'padding:20px;color:var(--text-muted)';
+            empty.textContent = 'Нет правил. Создайте первое!';
+            container.appendChild(empty);
+            return;
+        }
+
+        var grid = document.createElement('div');
+        grid.className = 'cards-grid';
+
+        rules.forEach(function(rule) {
+            var card = document.createElement('div');
+            card.className = 'card';
+
+            var cardHeader = document.createElement('div');
+            cardHeader.className = 'card-header';
+
+            var nameEl = document.createElement('h3');
+            nameEl.textContent = rule.name;
+            cardHeader.appendChild(nameEl);
+
+            var actions = document.createElement('div');
+            actions.style.cssText = 'display:flex;align-items:center;gap:6px';
+
+            var activeWrap = document.createElement('label');
+            activeWrap.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer';
+            var activeCheck = document.createElement('input');
+            activeCheck.type = 'checkbox';
+            activeCheck.checked = rule.active !== false;
+            activeCheck.addEventListener('change', function() {
+                NexusAPI.patch('/api/habits/rules/' + rule.id, { active: activeCheck.checked }).catch(function(e) {
+                    console.error(e);
+                    activeCheck.checked = !activeCheck.checked;
+                });
+            });
+            var activeText = document.createElement('span');
+            activeText.className = 'text-muted';
+            activeText.style.fontSize = '0.78rem';
+            activeText.textContent = 'вкл';
+            activeWrap.appendChild(activeCheck);
+            activeWrap.appendChild(activeText);
+            actions.appendChild(activeWrap);
+
+            var editBtn = document.createElement('button');
+            editBtn.className = 'macro-edit-btn';
+            editBtn.title = 'Редактировать';
+            editBtn.textContent = '✏';
+            editBtn.addEventListener('click', function() { _renderHabitRuleEditor(container, rule); });
+            actions.appendChild(editBtn);
+
+            var delBtn = document.createElement('button');
+            delBtn.className = 'crud-del-btn';
+            delBtn.title = 'Удалить';
+            delBtn.textContent = '×';
+            delBtn.addEventListener('click', async function() {
+                if (!confirm('Удалить правило "' + rule.name + '"?')) return;
+                try {
+                    await NexusAPI.httpDelete('/api/habits/rules/' + rule.id);
+                    _reloadHabitRules(container);
+                } catch(e) {
+                    alert('Ошибка: ' + (e.message || String(e)));
+                }
+            });
+            actions.appendChild(delBtn);
+
+            cardHeader.appendChild(actions);
+            card.appendChild(cardHeader);
+
+            var cardBody = document.createElement('div');
+            cardBody.className = 'card-body';
+            cardBody.innerHTML =
+                '<div style="margin-bottom:6px"><span class="text-muted" style="font-size:11px">Паттерн:&nbsp;</span>' +
+                '<code style="font-size:12px;color:var(--cyan)">' + _escHtml(rule.pattern) + '</code></div>' +
+                '<div><span class="text-muted" style="font-size:11px">Топик:&nbsp;</span>' +
+                '<span class="badge">' + _escHtml(rule.topic) + '</span></div>';
+            card.appendChild(cardBody);
+            grid.appendChild(card);
+        });
+
+        container.appendChild(grid);
+    }
+
+    function _renderHabitRuleEditor(container, rule) {
+        var isEdit = !!rule;
+        container.innerHTML = '';
+
+        var wrap = document.createElement('div');
+        wrap.className = 'macro-editor-wrap';
+
+        var heading = document.createElement('h2');
+        heading.className = 'section-title';
+        heading.textContent = isEdit ? 'Редактировать правило' : 'Новое правило';
+        wrap.appendChild(heading);
+
+        var form = document.createElement('div');
+        form.className = 'crud-form';
+
+        function _field(labelText, placeholder, value, fieldName) {
+            var label = document.createElement('label');
+            label.className = 'macro-form-label';
+            var span = document.createElement('span');
+            span.className = 'macro-form-label-text';
+            span.textContent = labelText;
+            var input = document.createElement('input');
+            input.className = 'crud-input macro-form-input';
+            input.placeholder = placeholder;
+            input.dataset.field = fieldName;
+            if (value) input.value = value;
+            label.appendChild(span);
+            label.appendChild(input);
+            form.appendChild(label);
+        }
+
+        _field('Название *', 'Моё правило', isEdit ? rule.name : '', 'name');
+        _field('Regex паттерн *', 'например: гитар|музык|music', isEdit ? rule.pattern : '', 'pattern');
+        _field('Топик *', 'например: music', isEdit ? rule.topic : '', 'topic');
+
+        var activeLabel = document.createElement('label');
+        activeLabel.className = 'macro-form-toggle';
+        var activeCheck = document.createElement('input');
+        activeCheck.type = 'checkbox';
+        activeCheck.dataset.field = 'active';
+        activeCheck.checked = isEdit ? (rule.active !== false) : true;
+        var activeText = document.createElement('span');
+        activeText.className = 'macro-form-toggle-text';
+        activeText.textContent = 'Активно';
+        activeLabel.appendChild(activeCheck);
+        activeLabel.appendChild(activeText);
+        form.appendChild(activeLabel);
+
+        var errorEl = document.createElement('div');
+        errorEl.className = 'macro-form-error';
+        errorEl.style.display = 'none';
+        form.appendChild(errorEl);
+
+        var btnRow = document.createElement('div');
+        btnRow.className = 'crud-form-actions';
+
+        var cancelBtn = document.createElement('button');
+        cancelBtn.className = 'crud-btn-cancel';
+        cancelBtn.textContent = 'Отмена';
+        cancelBtn.addEventListener('click', function() { _reloadHabitRules(container); });
+
+        var submitBtn = document.createElement('button');
+        submitBtn.className = 'crud-btn-submit';
+        submitBtn.textContent = isEdit ? 'Сохранить' : 'Создать';
+        submitBtn.addEventListener('click', async function() {
+            var name = form.querySelector('[data-field="name"]').value.trim();
+            var pattern = form.querySelector('[data-field="pattern"]').value.trim();
+            var topic = form.querySelector('[data-field="topic"]').value.trim();
+            var active = form.querySelector('[data-field="active"]').checked;
+            if (!name || !pattern || !topic) {
+                errorEl.textContent = 'Заполните все обязательные поля.';
+                errorEl.style.display = '';
+                return;
+            }
+            errorEl.style.display = 'none';
+            submitBtn.disabled = true;
+            try {
+                if (isEdit) {
+                    await NexusAPI.patch('/api/habits/rules/' + rule.id, { name, pattern, topic, active });
+                } else {
+                    await NexusAPI.post('/api/habits/rules', { name, pattern, topic });
+                }
+                _reloadHabitRules(container);
+            } catch(e) {
+                errorEl.textContent = 'Ошибка: ' + (e.message || String(e));
+                errorEl.style.display = '';
+                submitBtn.disabled = false;
+            }
+        });
+
+        btnRow.appendChild(cancelBtn);
+        btnRow.appendChild(submitBtn);
+        form.appendChild(btnRow);
+        wrap.appendChild(form);
+        container.appendChild(wrap);
+    }
+
+    async function _reloadHabitRules(container) {
+        try {
+            var data = await NexusAPI.get('/api/habits/rules');
+            _renderHabitRulesList(container, data.rules || []);
+        } catch(e) {
+            container.innerHTML = '<div style="color:var(--red);padding:20px">Ошибка загрузки: ' + (e.message || String(e)) + '</div>';
+        }
+    }
+
+    async function renderHabitRules(container) {
+        container.innerHTML = '<div style="padding:20px;color:var(--text-muted)">Загрузка...</div>';
+        await _reloadHabitRules(container);
+    }
+
     // ── Home screen ─────────────────────────────────────────────────
     async function renderHome(container) {
         var home = document.createElement('div');
@@ -1555,5 +1973,102 @@ window.NexusDashboard = (function() {
         container.appendChild(home);
     }
 
-    return { renderHome, renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels };
+    function _highlightCard(el) {
+        if (!el) return;
+        el.style.transition = 'box-shadow 0.3s ease';
+        el.style.boxShadow = '0 0 0 2px rgba(0,229,200,0.5)';
+        setTimeout(function() { el.style.boxShadow = ''; }, 1500);
+    }
+
+    function _updateProgressFill(fillId, pct) {
+        var fill = document.getElementById(fillId);
+        if (!fill) return;
+        fill.style.width = Math.min(pct, 100) + '%';
+        fill.className = 'progress-fill ' + (pct >= 85 ? 'red' : pct >= 60 ? 'yellow' : 'green');
+    }
+
+    function handleDashboardUpdate(section, data) {
+        if (section === 'system') {
+            var cpuFill = document.getElementById('sys-cpu-fill');
+            if (!cpuFill) return;
+            if (data.cpu_percent !== undefined) {
+                _updateProgressFill('sys-cpu-fill', data.cpu_percent);
+                var cpuVal = document.getElementById('sys-cpu-val');
+                if (cpuVal) cpuVal.textContent = Number(data.cpu_percent) + '%';
+            }
+            if (data.ram_percent !== undefined) {
+                _updateProgressFill('sys-ram-fill', data.ram_percent);
+                var ramVal = document.getElementById('sys-ram-val');
+                if (ramVal) ramVal.textContent = Number(data.ram_used_gb) + ' / ' + Number(data.ram_total_gb) + ' ГБ';
+            }
+            if (data.disk_percent !== undefined) {
+                _updateProgressFill('sys-disk-fill', data.disk_percent);
+                var diskVal = document.getElementById('sys-disk-val');
+                if (diskVal) diskVal.textContent = Number(data.disk_percent) + '%';
+            }
+            _highlightCard(cpuFill.closest && cpuFill.closest('.card'));
+        } else if (section === 'feeds') {
+            var feedsCard = document.getElementById('feeds-recent-card');
+            if (!feedsCard) return;
+            _highlightCard(feedsCard);
+        } else if (section === 'budget') {
+            var statusGrid = document.getElementById('status-grid');
+            if (statusGrid) _highlightCard(statusGrid.querySelector('.card'));
+        }
+    }
+
+    async function renderHooks(container) {
+        container.innerHTML = '';
+        var c = createCard('Хуки');
+        container.appendChild(c.card);
+        try {
+            var data = await NexusAPI.get('/api/hooks');
+            var hooks = data.hooks || [];
+            if (!hooks.length) { c.body.textContent = 'Нет хуков'; return; }
+            hooks.forEach(function(h) {
+                var row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)';
+                var info = document.createElement('div');
+                var name = document.createElement('strong');
+                name.textContent = h.name;
+                var evt = document.createElement('span');
+                evt.style.cssText = 'margin-left:8px;color:var(--text-dim);font-size:0.85em';
+                evt.textContent = h.event;
+                info.appendChild(name);
+                info.appendChild(evt);
+                var toggle = createToggle(h.enabled, function(enabled) {
+                    NexusAPI.post('/api/hooks/' + h.name + '/toggle', { enabled: enabled })
+                        .catch(function() { renderHooks(container); });
+                });
+                row.appendChild(info);
+                row.appendChild(toggle);
+                c.body.appendChild(row);
+            });
+        } catch(e) { c.body.textContent = 'Ошибка загрузки хуков'; }
+    }
+
+    async function renderPipelines(container) {
+        container.innerHTML = '';
+        var c = createCard('Пайплайны');
+        container.appendChild(c.card);
+        try {
+            var data = await NexusAPI.get('/api/pipelines');
+            var pipelines = data.pipelines || [];
+            if (!pipelines.length) { c.body.textContent = 'Нет пайплайнов'; return; }
+            pipelines.forEach(function(p) {
+                var row = document.createElement('div');
+                row.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+                var name = document.createElement('strong');
+                name.textContent = p.name;
+                var desc = document.createElement('div');
+                desc.style.cssText = 'color:var(--text-dim);font-size:0.9em;margin-top:2px';
+                desc.textContent = p.description + ' (' + p.stages + ' этапа)';
+                row.appendChild(name);
+                row.appendChild(desc);
+                c.body.appendChild(row);
+            });
+        } catch(e) { c.body.textContent = 'Ошибка загрузки пайплайнов'; }
+    }
+
+    return { renderHome, renderStatus, renderNotes, renderFeeds, renderSymbiont, renderMemory, renderApps, renderTools, renderModels, renderMood, renderHabitRules, handleDashboardUpdate, renderHooks, renderPipelines };
 })();
