@@ -5,34 +5,70 @@ import logging
 import re
 import os
 import subprocess
+import time
 import uuid
 import webbrowser
 import psutil
 import httpx
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query, UploadFile, File, Form
+from fastapi import (
+    FastAPI,
+    WebSocket,
+    WebSocketDisconnect,
+    HTTPException,
+    Depends,
+    Query,
+    UploadFile,
+    File,
+    Form,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.requests import Request
 import uvicorn
 from memory.db import get_connection, get_graph_data, get_node_links
 from memory.graph_builder import build_session_links
+from scheduler.metrics import scheduler_metrics
 from core.orchestrator import TOOL_MARKER, ACTIVITY_MARKER
-from providers.loader import reload_config, create_providers, get_routing_table, validate_config, save_config, _DEFAULT_CONFIG_PATH
+from providers.loader import (
+    reload_config,
+    create_providers,
+    get_routing_table,
+    validate_config,
+    save_config,
+    _DEFAULT_CONFIG_PATH,
+)
 from providers.base import TaskType, Message
 from tools.notes import create_note, toggle_note, delete_note, update_note, archive_note
 from tools.reminders import create_reminder, delete_reminder
 from memory.timeline import get_timeline, get_timeline_stats
 from memory import budget as budget_module
+from core.claude_bridge import ClaudeBridge
 
 logger = logging.getLogger(__name__)
 
 _TOOL_MARKER_RE = re.compile(r"\ue000TOOL:(.+?)\ue000")
-_PLAN_EVENT_RE = re.compile(r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE|TOOL_RESULT):(.*?)\ue000", re.DOTALL)
-_SUBAGENT_EVENT_RE = re.compile(r"\ue000(PARALLEL_PLAN|PARALLEL_PLAN_COMPLETE|SUBAGENT_EVENT):(.*?)\ue000", re.DOTALL)
+_PLAN_EVENT_RE = re.compile(
+    r"\ue000(PLAN|PLAN_STEP|PLAN_COMPLETE|TOOL_DONE|TOOL_RESULT):(.*?)\ue000", re.DOTALL
+)
+_SUBAGENT_EVENT_RE = re.compile(
+    r"\ue000(PARALLEL_PLAN|PARALLEL_PLAN_COMPLETE|SUBAGENT_EVENT):(.*?)\ue000",
+    re.DOTALL,
+)
 _ACTIVITY_LOG_RE = re.compile(r"\ue000ACTIVITY_LOG:(.*?)\ue000", re.DOTALL)
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
+
+_core_memory = None
+_soul_engine = None
+_fact_store = None
+
+
+def set_soul_refs(core_memory, soul_engine, fact_store):
+    global _core_memory, _soul_engine, _fact_store
+    _core_memory = core_memory
+    _soul_engine = soul_engine
+    _fact_store = fact_store
 
 
 def _make_auth_dependency(auth_token: str):
@@ -42,10 +78,59 @@ def _make_auth_dependency(auth_token: str):
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer ") or header[7:] != auth_token:
             raise HTTPException(status_code=401, detail="Unauthorized")
+
     return _check_auth
 
 
-def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=None, tts=None, app_db=None, auth_token: str = "", notifier=None, mcp_manager=None, session_manager=None, hook_manager=None, pipeline_engine=None, gamification_engine=None) -> FastAPI:
+# ── Scheduler runtime metrics helpers ────────────────────────────
+
+def _get_scheduler_runtime_metrics() -> dict:
+    """Return scheduler runtime metrics dict to merge into module metrics."""
+    try:
+        summary = scheduler_metrics.get_summary()
+        return {
+            "jobs_executed": summary["executed"],
+            "jobs_failed": summary["failed"],
+            "jobs_missed": summary["missed"],
+            "uptime_s": summary["uptime_s"],
+        }
+    except Exception:
+        return {"jobs_executed": 0, "jobs_failed": 0, "jobs_missed": 0}
+
+
+def _get_scheduler_status() -> str:
+    """Derive scheduler health status from metrics."""
+    try:
+        summary = scheduler_metrics.get_summary()
+        total = summary["executed"] + summary["failed"]
+        if total == 0:
+            return "healthy"  # no jobs ran yet
+        error_rate = summary["failed"] / total if total else 0
+        if summary["missed"] > 5 or error_rate > 0.1:
+            return "degraded"
+        if summary["missed"] > 0 or summary["failed"] > 0:
+            return "warning"
+        return "healthy"
+    except Exception:
+        return "healthy"
+
+
+def create_web_app(
+    orchestrator,
+    memory,
+    symbiont_engine,
+    content_manager,
+    stt=None,
+    tts=None,
+    app_db=None,
+    auth_token: str = "",
+    notifier=None,
+    mcp_manager=None,
+    session_manager=None,
+    hook_manager=None,
+    pipeline_engine=None,
+    gamification_engine=None,
+) -> FastAPI:
     app = FastAPI(title="NEXUS Web UI")
     app.state.orchestrator = orchestrator
     app.state.memory = memory
@@ -63,6 +148,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     app.state.pipeline_engine = pipeline_engine
     app.state.gamification_engine = gamification_engine
     app.state.last_health_check: dict | None = None
+    app.state.claude_bridge: ClaudeBridge | None = None
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -89,7 +175,15 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 await sm.rename_session(session_id, name)
                 asyncio.ensure_future(build_session_links(session_id, sm, router))
                 try:
-                    await ws.send_text(json.dumps({"type": "session_named", "session_id": session_id, "name": name}))
+                    await ws.send_text(
+                        json.dumps(
+                            {
+                                "type": "session_named",
+                                "session_id": session_id,
+                                "name": name,
+                            }
+                        )
+                    )
                 except Exception:
                     pass  # WS may have closed
         except Exception as e:
@@ -110,7 +204,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         last_hc = app.state.last_health_check
         if last_hc and any(not v.get("ok") for v in last_hc.values()):
             try:
-                await websocket.send_text(json.dumps({"type": "health_alert", "providers": last_hc}))
+                await websocket.send_text(
+                    json.dumps({"type": "health_alert", "providers": last_hc})
+                )
             except Exception:
                 pass
 
@@ -122,7 +218,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 try:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
-                    await websocket.send_text(json.dumps({"type": "error", "message": "Invalid JSON"}))
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "message": "Invalid JSON"})
+                    )
                     continue
 
                 if msg.get("type") == "cancel":
@@ -144,101 +242,210 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                             await orchestrator.load_session(session_id, history)
                         await sm.add_message(session_id, "user", content)
 
-                    # Map user mode to force_light param
                     mode = app.state.user_mode
-                    force_light = True if mode == "light" else (False if mode == "heavy" else None)
                     full_response_parts = []
                     try:
-                        async for chunk in orchestrator.process_message_stream(
-                            content,
-                            cancel_check=lambda: cancel_event.is_set(),
-                            force_light=force_light,
-                        ):
-                            # Activity log events
-                            activity_events = _ACTIVITY_LOG_RE.findall(chunk)
-                            if activity_events:
-                                for raw in activity_events:
-                                    try:
-                                        parsed = json.loads(raw)
-                                    except Exception:
-                                        parsed = {"raw": raw}
-                                    await websocket.send_text(json.dumps({"type": "activity_log", "data": parsed}))
-                                chunk = _ACTIVITY_LOG_RE.sub("", chunk)
-                                if not chunk.strip():
-                                    continue
-
-                            # Sub-agent events (parallel execution)
-                            subagent_events = _SUBAGENT_EVENT_RE.findall(chunk)
-                            if subagent_events:
-                                for event_type, event_data in subagent_events:
-                                    await websocket.send_text(json.dumps({"type": event_type.lower(), "data": event_data}))
-                                clean = _SUBAGENT_EVENT_RE.sub("", chunk).strip()
-                                if not clean:
-                                    continue
-                                chunk = clean
-
-                            # Plan events
-                            plan_events = _PLAN_EVENT_RE.findall(chunk)
-                            if plan_events:
-                                for event_type, event_data in plan_events:
-                                    await websocket.send_text(json.dumps({"type": event_type.lower(), "data": event_data}))
-                                clean = _PLAN_EVENT_RE.sub("", chunk).strip()
-                                if clean:
-                                    tool_names = _TOOL_MARKER_RE.findall(clean)
-                                    if tool_names:
-                                        for name in tool_names:
-                                            await websocket.send_text(json.dumps({"type": "tool", "name": name}))
-                                    else:
-                                        full_response_parts.append(clean)
-                                        await websocket.send_text(json.dumps({"type": "chunk", "data": clean}))
-                                continue
-                            tool_names = _TOOL_MARKER_RE.findall(chunk)
-                            if tool_names:
-                                for name in tool_names:
-                                    await websocket.send_text(json.dumps({"type": "tool", "name": name}))
-                            else:
-                                full_response_parts.append(chunk)
-                                await websocket.send_text(json.dumps({"type": "chunk", "data": chunk}))
-
-                        if sm and session_id:
-                            full_response = "".join(full_response_parts)
-                            await sm.add_message(session_id, "assistant", full_response)
-                            session_info = await sm.get_session(session_id)
-                            is_first = session_info and session_info["message_count"] <= 2
-                            if is_first:
-                                asyncio.ensure_future(
-                                    _generate_session_name(websocket, sm, session_id, content, orchestrator.router)
+                        # ── Claude mode ──────────────────────────────────
+                        if mode == "claude":
+                            bridge = app.state.claude_bridge
+                            if bridge is None:
+                                cs = await _load_claude_settings()
+                                bridge = ClaudeBridge(
+                                    system_prompt=cs["system_prompt"],
+                                    model=cs["model"],
+                                    allowed_tools=cs["allowed_tools"],
                                 )
+                                app.state.claude_bridge = bridge
 
-                        stats = orchestrator.get_session_stats()
-                        ctx_win = getattr(orchestrator, '_last_context_window', 0)
-                        last_in = getattr(orchestrator, '_last_input_tokens', 0)
-                        ctx_pct = min(round(last_in / ctx_win * 100), 100) if ctx_win else 0
-                        done_payload = {
-                            "type": "done",
-                            "session_id": session_id,
-                            "model": stats.get("last_model", ""),
-                            "provider": stats.get("last_provider", ""),
-                            "total_tokens": stats.get("total_tokens", 0),
-                            "input_tokens": stats.get("input_tokens", 0),
-                            "output_tokens": stats.get("output_tokens", 0),
-                            "context_pct": ctx_pct,
-                        }
-                        # Include working project info (always send to prevent UI flicker)
-                        wp_root = getattr(orchestrator.context, '_working_project_root', '')
-                        wp_md = getattr(orchestrator.context, '_working_project_md', '')
-                        if wp_root and wp_md:
-                            done_payload["working_project"] = {
-                                "path": os.path.normpath(wp_root),
-                                "name": os.path.basename(os.path.normpath(wp_root)),
-                                "has_docs": True,
-                            }
+                            async for event in bridge.stream_response(content):
+                                etype = event.get("type")
+                                if etype == "chunk":
+                                    full_response_parts.append(event["data"])
+                                    await websocket.send_text(json.dumps(event))
+                                elif etype == "tool":
+                                    await websocket.send_text(
+                                        json.dumps(
+                                            {
+                                                "type": "claude_tool",
+                                                "name": event["name"],
+                                            }
+                                        )
+                                    )
+                                elif etype == "done":
+                                    # Save to session manager
+                                    if sm and session_id:
+                                        full_response = "".join(full_response_parts)
+                                        await sm.add_message(
+                                            session_id, "assistant", full_response
+                                        )
+                                        session_info = await sm.get_session(session_id)
+                                        is_first = (
+                                            session_info
+                                            and session_info["message_count"] <= 2
+                                        )
+                                        if is_first:
+                                            asyncio.ensure_future(
+                                                _generate_session_name(
+                                                    websocket,
+                                                    sm,
+                                                    session_id,
+                                                    content,
+                                                    orchestrator.router,
+                                                )
+                                            )
+                                    event["session_id"] = session_id
+                                    event["working_project"] = None
+                                    await websocket.send_text(json.dumps(event))
+                                elif etype == "error":
+                                    await websocket.send_text(json.dumps(event))
+
+                        # ── NEXUS mode (auto/light/heavy) ────────────────
                         else:
-                            done_payload["working_project"] = None
-                        await websocket.send_text(json.dumps(done_payload))
+                            force_light = (
+                                True
+                                if mode == "light"
+                                else (False if mode == "heavy" else None)
+                            )
+                            async for chunk in orchestrator.process_message_stream(
+                                content,
+                                cancel_check=lambda: cancel_event.is_set(),
+                                force_light=force_light,
+                            ):
+                                # Activity log events
+                                activity_events = _ACTIVITY_LOG_RE.findall(chunk)
+                                if activity_events:
+                                    for raw in activity_events:
+                                        try:
+                                            parsed = json.loads(raw)
+                                        except Exception:
+                                            parsed = {"raw": raw}
+                                        await websocket.send_text(
+                                            json.dumps(
+                                                {"type": "activity_log", "data": parsed}
+                                            )
+                                        )
+                                    chunk = _ACTIVITY_LOG_RE.sub("", chunk)
+                                    if not chunk.strip():
+                                        continue
+
+                                # Sub-agent events (parallel execution)
+                                subagent_events = _SUBAGENT_EVENT_RE.findall(chunk)
+                                if subagent_events:
+                                    for event_type, event_data in subagent_events:
+                                        await websocket.send_text(
+                                            json.dumps(
+                                                {
+                                                    "type": event_type.lower(),
+                                                    "data": event_data,
+                                                }
+                                            )
+                                        )
+                                    clean = _SUBAGENT_EVENT_RE.sub("", chunk).strip()
+                                    if not clean:
+                                        continue
+                                    chunk = clean
+
+                                # Plan events
+                                plan_events = _PLAN_EVENT_RE.findall(chunk)
+                                if plan_events:
+                                    for event_type, event_data in plan_events:
+                                        await websocket.send_text(
+                                            json.dumps(
+                                                {
+                                                    "type": event_type.lower(),
+                                                    "data": event_data,
+                                                }
+                                            )
+                                        )
+                                    clean = _PLAN_EVENT_RE.sub("", chunk).strip()
+                                    if clean:
+                                        tool_names = _TOOL_MARKER_RE.findall(clean)
+                                        if tool_names:
+                                            for name in tool_names:
+                                                await websocket.send_text(
+                                                    json.dumps(
+                                                        {"type": "tool", "name": name}
+                                                    )
+                                                )
+                                        else:
+                                            full_response_parts.append(clean)
+                                            await websocket.send_text(
+                                                json.dumps(
+                                                    {"type": "chunk", "data": clean}
+                                                )
+                                            )
+                                    continue
+                                tool_names = _TOOL_MARKER_RE.findall(chunk)
+                                if tool_names:
+                                    for name in tool_names:
+                                        await websocket.send_text(
+                                            json.dumps({"type": "tool", "name": name})
+                                        )
+                                else:
+                                    full_response_parts.append(chunk)
+                                    await websocket.send_text(
+                                        json.dumps({"type": "chunk", "data": chunk})
+                                    )
+
+                            if sm and session_id:
+                                full_response = "".join(full_response_parts)
+                                await sm.add_message(
+                                    session_id, "assistant", full_response
+                                )
+                                session_info = await sm.get_session(session_id)
+                                is_first = (
+                                    session_info and session_info["message_count"] <= 2
+                                )
+                                if is_first:
+                                    asyncio.ensure_future(
+                                        _generate_session_name(
+                                            websocket,
+                                            sm,
+                                            session_id,
+                                            content,
+                                            orchestrator.router,
+                                        )
+                                    )
+
+                            stats = orchestrator.get_session_stats()
+                            ctx_win = getattr(orchestrator, "_last_context_window", 0)
+                            last_in = getattr(orchestrator, "_last_input_tokens", 0)
+                            ctx_pct = (
+                                min(round(last_in / ctx_win * 100), 100)
+                                if ctx_win
+                                else 0
+                            )
+                            done_payload = {
+                                "type": "done",
+                                "session_id": session_id,
+                                "model": stats.get("last_model", ""),
+                                "provider": stats.get("last_provider", ""),
+                                "total_tokens": stats.get("total_tokens", 0),
+                                "input_tokens": stats.get("input_tokens", 0),
+                                "output_tokens": stats.get("output_tokens", 0),
+                                "context_pct": ctx_pct,
+                            }
+                            wp_root = getattr(
+                                orchestrator.context, "_working_project_root", ""
+                            )
+                            wp_md = getattr(
+                                orchestrator.context, "_working_project_md", ""
+                            )
+                            if wp_root and wp_md:
+                                done_payload["working_project"] = {
+                                    "path": os.path.normpath(wp_root),
+                                    "name": os.path.basename(os.path.normpath(wp_root)),
+                                    "has_docs": True,
+                                }
+                            else:
+                                done_payload["working_project"] = None
+                            await websocket.send_text(json.dumps(done_payload))
+
                     except Exception as e:
                         logger.error(f"ws_chat stream error: {e}", exc_info=True)
-                        await websocket.send_text(json.dumps({"type": "error", "message": "Internal error"}))
+                        await websocket.send_text(
+                            json.dumps({"type": "error", "message": "Internal error"})
+                        )
 
         except WebSocketDisconnect:
             pass
@@ -257,11 +464,13 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         router = orchestrator.router
         providers = []
         for name, provider in router.providers.items():
-            providers.append({
-                "name": name,
-                "available": provider.is_available(),
-                "on_cooldown": router._is_on_cooldown(name),
-            })
+            providers.append(
+                {
+                    "name": name,
+                    "available": provider.is_available(),
+                    "on_cooldown": router._is_on_cooldown(name),
+                }
+            )
 
         return {
             "cpu_percent": cpu,
@@ -282,13 +491,104 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         for name, provider in router.providers.items():
             try:
                 result = await asyncio.wait_for(provider.health_check(), timeout=15)
+                models = []
+                for chain in getattr(provider, "MODEL_CHAINS", {}).values():
+                    for m in chain:
+                        if m not in models:
+                            models.append(m)
+                for chain in getattr(provider, "MODEL_CHAINS_LIGHT", {}).values():
+                    for m in chain:
+                        if m not in models:
+                            models.append(m)
+                result["models"] = models
                 results[name] = result
             except asyncio.TimeoutError:
-                results[name] = {"ok": False, "latency_ms": 15000, "error": "Timeout (15s)"}
+                results[name] = {
+                    "ok": False,
+                    "latency_ms": 15000,
+                    "error": "Timeout (15s)",
+                    "models": [],
+                }
             except Exception as e:
-                results[name] = {"ok": False, "latency_ms": 0, "error": str(e)[:200]}
+                results[name] = {
+                    "ok": False,
+                    "latency_ms": 0,
+                    "error": str(e)[:200],
+                    "models": [],
+                }
         app.state.last_health_check = results
         return {"providers": results}
+
+    @app.get("/api/scheduler/metrics")
+    async def api_scheduler_metrics(_=Depends(auth_dep)):
+        """Return detailed scheduler metrics: summary + per-job breakdown + recent errors."""
+        return {
+            "summary": scheduler_metrics.get_summary(),
+            "status_line": scheduler_metrics.format_status_line(),
+            "per_job": scheduler_metrics.get_per_job(),
+            "recent_errors": scheduler_metrics.get_recent_errors(limit=20),
+            "status": _get_scheduler_status(),
+        }
+
+    @app.post("/api/models/test")
+    async def api_models_test(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        provider_name = body.get("provider")
+        model = body.get("model")
+        if not provider_name or not model:
+            raise HTTPException(
+                status_code=400, detail="provider and model are required"
+            )
+
+        router = orchestrator.router
+        provider = router.providers.get(provider_name)
+        if not provider:
+            raise HTTPException(
+                status_code=400, detail=f"Provider '{provider_name}' not found"
+            )
+
+        t0 = time.time()
+        try:
+            result = await asyncio.wait_for(
+                provider.complete(
+                    [Message(role="user", content="Say hi")],
+                    model,
+                    tools=None,
+                    stream=False,
+                ),
+                timeout=20,
+            )
+            latency_ms = int((time.time() - t0) * 1000)
+            return {
+                "ok": True,
+                "provider": provider_name,
+                "model": model,
+                "latency_ms": latency_ms,
+                "error": None,
+                "tokens": {
+                    "input": result.input_tokens,
+                    "output": result.output_tokens,
+                },
+            }
+        except asyncio.TimeoutError:
+            return {
+                "ok": False,
+                "provider": provider_name,
+                "model": model,
+                "latency_ms": 20000,
+                "error": "Timeout (20s)",
+                "tokens": {"input": 0, "output": 0},
+            }
+        except Exception as e:
+            latency_ms = int((time.time() - t0) * 1000)
+            return {
+                "ok": False,
+                "provider": provider_name,
+                "model": model,
+                "latency_ms": latency_ms,
+                "error": str(e)[:500],
+                "tokens": {"input": 0, "output": 0},
+            }
 
     @app.get("/api/notes")
     async def get_notes(request: Request, _=Depends(auth_dep)):
@@ -349,16 +649,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         try:
             for name, monitor in symbiont_engine.monitors.items():
                 cursor = await db.execute(
-                    "SELECT enabled FROM monitor_configs WHERE monitor_type = ?", (name,)
+                    "SELECT enabled FROM monitor_configs WHERE monitor_type = ?",
+                    (name,),
                 )
                 row = await cursor.fetchone()
                 enabled = bool(row[0]) if row else True
-                result.append({
-                    "name": name,
-                    "enabled": enabled,
-                    "interval": getattr(monitor, "default_interval", None),
-                    "config": getattr(monitor, "_config", {}),
-                })
+                result.append(
+                    {
+                        "name": name,
+                        "enabled": enabled,
+                        "interval": getattr(monitor, "default_interval", None),
+                        "config": getattr(monitor, "_config", {}),
+                    }
+                )
         finally:
             await db.close()
         return {"monitors": result}
@@ -396,7 +699,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def get_habit_rules(_=Depends(auth_dep)):
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT * FROM custom_habit_rules ORDER BY created_at DESC")
+            cursor = await db.execute(
+                "SELECT * FROM custom_habit_rules ORDER BY created_at DESC"
+            )
             rows = await cursor.fetchall()
             cols = [d[0] for d in cursor.description]
             rules = []
@@ -415,7 +720,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         pattern = str(body.get("pattern", "")).strip()
         topic = str(body.get("topic", "")).strip()
         if not name or not pattern or not topic:
-            raise HTTPException(status_code=400, detail="name, pattern, and topic are required")
+            raise HTTPException(
+                status_code=400, detail="name, pattern, and topic are required"
+            )
         db = await get_connection()
         try:
             cursor = await db.execute(
@@ -435,7 +742,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         body = await request.json()
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT id FROM custom_habit_rules WHERE id = ?", (rule_id,))
+            cursor = await db.execute(
+                "SELECT id FROM custom_habit_rules WHERE id = ?", (rule_id,)
+            )
             if not await cursor.fetchone():
                 raise HTTPException(status_code=404, detail="Rule not found")
             fields, values = [], []
@@ -448,7 +757,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 values.append(1 if body["active"] else 0)
             if fields:
                 values.append(rule_id)
-                await db.execute(f"UPDATE custom_habit_rules SET {', '.join(fields)} WHERE id = ?", values)
+                await db.execute(
+                    f"UPDATE custom_habit_rules SET {', '.join(fields)} WHERE id = ?",
+                    values,
+                )
                 await db.commit()
         finally:
             await db.close()
@@ -460,7 +772,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def delete_habit_rule(rule_id: int, _=Depends(auth_dep)):
         db = await get_connection()
         try:
-            cursor = await db.execute("DELETE FROM custom_habit_rules WHERE id = ?", (rule_id,))
+            cursor = await db.execute(
+                "DELETE FROM custom_habit_rules WHERE id = ?", (rule_id,)
+            )
             await db.commit()
             if cursor.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Rule not found")
@@ -548,7 +862,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
 
     @app.get("/api/mode")
     async def get_mode(_=Depends(auth_dep)):
-        if not hasattr(app.state, '_mode_loaded') or not app.state._mode_loaded:
+        if not hasattr(app.state, "_mode_loaded") or not app.state._mode_loaded:
             db = await get_connection()
             try:
                 cursor = await db.execute(
@@ -566,8 +880,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def post_mode(request: Request, _=Depends(auth_dep)):
         body = await request.json()
         mode = body.get("mode", "auto")
-        if mode not in ("light", "heavy", "auto"):
-            raise HTTPException(status_code=400, detail="mode must be light|heavy|auto")
+        if mode not in ("light", "heavy", "auto", "claude"):
+            raise HTTPException(
+                status_code=400, detail="mode must be light|heavy|auto|claude"
+            )
         app.state.user_mode = mode
         db = await get_connection()
         try:
@@ -581,11 +897,117 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             await db.close()
         return {"ok": True, "mode": mode}
 
+    # ── Claude settings ──────────────────────────────────────────────────────
+
+    _CLAUDE_DEFAULT_TOOLS = [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "WebSearch",
+        "WebFetch",
+        "Glob",
+        "Grep",
+    ]
+
+    async def _load_claude_settings():
+        from config import settings as cfg
+
+        defaults = {
+            "model": cfg.claude_model or "",
+            "system_prompt": cfg.claude_system_prompt or "",
+            "allowed_tools": list(_CLAUDE_DEFAULT_TOOLS),
+        }
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT config FROM monitor_configs WHERE monitor_type = '__claude_settings'"
+            )
+            row = await cursor.fetchone()
+        finally:
+            await db.close()
+        if row:
+            saved = json.loads(row[0])
+            defaults.update({k: v for k, v in saved.items() if v is not None})
+        return defaults
+
+    @app.get("/api/claude/settings")
+    async def get_claude_settings(_=Depends(auth_dep)):
+        data = await _load_claude_settings()
+        bridge = app.state.claude_bridge
+        data["connected"] = bridge.is_connected if bridge else False
+        return data
+
+    @app.put("/api/claude/settings")
+    async def put_claude_settings(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        current = await _load_claude_settings()
+
+        if "model" in body:
+            current["model"] = body["model"]
+        if "system_prompt" in body:
+            current["system_prompt"] = body["system_prompt"]
+        if "allowed_tools" in body:
+            tools = body["allowed_tools"]
+            if isinstance(tools, list):
+                current["allowed_tools"] = [
+                    t for t in tools if t in _CLAUDE_DEFAULT_TOOLS
+                ]
+
+        db = await get_connection()
+        try:
+            await db.execute(
+                "INSERT INTO monitor_configs (monitor_type, enabled, config) "
+                "VALUES ('__claude_settings', 1, ?) "
+                "ON CONFLICT(monitor_type) DO UPDATE SET config = excluded.config",
+                (json.dumps(current),),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        # Reconnect bridge with new settings
+        bridge = app.state.claude_bridge
+        if bridge is not None:
+            await bridge.disconnect()
+            app.state.claude_bridge = None
+
+        return {"ok": True, **current}
+
+    @app.post("/api/claude/test")
+    async def test_claude(_=Depends(auth_dep)):
+        cs = await _load_claude_settings()
+        bridge = ClaudeBridge(
+            system_prompt=cs["system_prompt"],
+            model=cs["model"] or "",
+            allowed_tools=cs["allowed_tools"],
+        )
+        try:
+            t0 = time.monotonic()
+            await bridge.ensure_connected()
+            latency = round((time.monotonic() - t0) * 1000)
+            await bridge.disconnect()
+            return {"ok": True, "latency_ms": latency}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    @app.post("/api/claude/reconnect")
+    async def reconnect_claude(_=Depends(auth_dep)):
+        bridge = app.state.claude_bridge
+        if bridge:
+            await bridge.disconnect()
+        app.state.claude_bridge = None
+        return {"ok": True}
+
     # ── Weather widget ────────────────────────────────────────────────────────
     _wttr_cache: dict = {}
 
     @app.get("/api/weather")
-    async def get_weather_widget(city: str | None = Query(default=None), request: Request = None, _=Depends(auth_dep)):
+    async def get_weather_widget(
+        city: str | None = Query(default=None),
+        request: Request = None,
+        _=Depends(auth_dep),
+    ):
         target_city = city
         if not target_city:
             try:
@@ -594,7 +1016,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                     target_city = getattr(orchestrator.config, "default_city", "Moscow")
                 else:
                     async with httpx.AsyncClient(timeout=5) as hc:
-                        geo = await hc.get(f"http://ip-api.com/json/{client_ip}?fields=city")
+                        geo = await hc.get(
+                            f"http://ip-api.com/json/{client_ip}?fields=city"
+                        )
                         target_city = geo.json().get("city") or "Moscow"
             except Exception:
                 target_city = "Moscow"
@@ -605,7 +1029,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             return cached["data"]
 
         try:
-            async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "NEXUS/2.0"}) as hc:
+            async with httpx.AsyncClient(
+                timeout=10, headers={"User-Agent": "NEXUS/2.0"}
+            ) as hc:
                 resp = await hc.get(f"https://wttr.in/{target_city}?format=j1")
                 resp.raise_for_status()
                 raw = resp.json()
@@ -651,8 +1077,18 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
 
         # Current time & day
         now = datetime.now()
-        weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-        data_parts.append(f"Current time: {now.strftime('%H:%M')}, {weekdays_ru[now.weekday()]}, {now.strftime('%d.%m.%Y')}")
+        weekdays_ru = [
+            "понедельник",
+            "вторник",
+            "среда",
+            "четверг",
+            "пятница",
+            "суббота",
+            "воскресенье",
+        ]
+        data_parts.append(
+            f"Current time: {now.strftime('%H:%M')}, {weekdays_ru[now.weekday()]}, {now.strftime('%d.%m.%Y')}"
+        )
 
         # Recent sessions (last 5)
         if session_manager:
@@ -690,7 +1126,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             cached = _wttr_cache.get(cache_key)
             if cached and (datetime.now() - cached["ts"]).total_seconds() < 1800:
                 w = cached["data"]
-                data_parts.append(f"Weather: {w['temp_c']}°C, feels like {w['feels_like_c']}°C, {w['description']}, {w['city']}")
+                data_parts.append(
+                    f"Weather: {w['temp_c']}°C, feels like {w['feels_like_c']}°C, {w['description']}, {w['city']}"
+                )
         except Exception:
             pass
 
@@ -701,7 +1139,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         # Call lightest LLM
         try:
             from providers.base import TaskType, Message
-            provider, model = orchestrator.router.select_provider(TaskType.CHAT, prefer_light=True)
+
+            provider, model = orchestrator.router.select_provider(
+                TaskType.CHAT, prefer_light=True
+            )
             prompt = (
                 "You are a personal assistant. Compose a short morning briefing in Russian (3-5 sentences) "
                 "based on this data: " + " | ".join(data_parts) + ". "
@@ -749,7 +1190,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         await content_manager.check_feed(name)
         if app.state.notifier:
             feed_status = await content_manager.get_feed_status()
-            await app.state.notifier.send_dashboard_update("feeds", {"feeds": feed_status})
+            await app.state.notifier.send_dashboard_update(
+                "feeds", {"feeds": feed_status}
+            )
         return {"ok": True}
 
     @app.post("/api/mood")
@@ -780,7 +1223,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         audio_bytes = await file.read()
         if len(audio_bytes) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="File too large")
-        text = await app.state.stt.transcribe(audio_bytes, filename=file.filename or "voice.webm")
+        text = await app.state.stt.transcribe(
+            audio_bytes, filename=file.filename or "voice.webm"
+        )
         if text.startswith("[STT Error"):
             raise HTTPException(status_code=500, detail=text)
         return {"text": text}
@@ -825,15 +1270,174 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def delete_memory_endpoint(memory_id: int, _=Depends(auth_dep)):
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT id FROM memories WHERE id = ?", (memory_id,))
+            cursor = await db.execute(
+                "SELECT id FROM memories WHERE id = ?", (memory_id,)
+            )
             row = await cursor.fetchone()
             if not row:
-                raise HTTPException(status_code=404, detail=f"Memory {memory_id} not found")
+                raise HTTPException(
+                    status_code=404, detail=f"Memory {memory_id} not found"
+                )
             await db.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
             await db.commit()
         finally:
             await db.close()
         return {"ok": True}
+
+    @app.get("/api/memory/metrics")
+    async def get_memory_metrics(_=Depends(auth_dep)):
+        """Return memory system observability metrics."""
+        metrics = await memory.get_metrics()
+        # Add summarizer metrics if available
+        if hasattr(orchestrator, "context") and hasattr(
+            orchestrator.context, "summarizer"
+        ):
+            summarizer = orchestrator.context.summarizer
+            if summarizer and hasattr(summarizer, "get_metrics"):
+                metrics["summarizer"] = summarizer.get_metrics()
+        return metrics
+
+    # ── Core Memory API ───────────────────────────────────────────────────────
+
+    @app.get("/api/core-memory")
+    async def get_core_memory(_=Depends(auth_dep)):
+        if not _core_memory:
+            return JSONResponse(
+                {"error": "Core memory not initialized"}, status_code=503
+            )
+        data = await _core_memory.get_all()
+        return JSONResponse(data)
+
+    @app.put("/api/core-memory/{section}/{key}")
+    async def upsert_core_memory(
+        section: str, key: str, request: Request, _=Depends(auth_dep)
+    ):
+        if not _core_memory:
+            return JSONResponse(
+                {"error": "Core memory not initialized"}, status_code=503
+            )
+        if len(key) > 200:
+            return JSONResponse({"error": "key too long (max 200)"}, status_code=400)
+        body = await request.json()
+        value = body.get("value", "")
+        if not value:
+            return JSONResponse({"error": "value is required"}, status_code=400)
+        if len(value) > 2000:
+            return JSONResponse({"error": "value too long (max 2000)"}, status_code=400)
+        result = await _core_memory.upsert(section, key, value, source="user_explicit")
+        return JSONResponse({"status": "ok", "message": result})
+
+    @app.delete("/api/core-memory/{section}/{key}")
+    async def delete_core_memory(section: str, key: str, _=Depends(auth_dep)):
+        if not _core_memory:
+            return JSONResponse(
+                {"error": "Core memory not initialized"}, status_code=503
+            )
+        result = await _core_memory.delete(section, key)
+        return JSONResponse({"status": "ok", "message": result})
+
+    @app.post("/api/core-memory/{section}/{key}/pin")
+    async def pin_core_memory(
+        section: str, key: str, request: Request, _=Depends(auth_dep)
+    ):
+        if not _core_memory:
+            return JSONResponse(
+                {"error": "Core memory not initialized"}, status_code=503
+            )
+        body = await request.json()
+        pinned = body.get("pinned", True)
+        result = await _core_memory.pin(section, key, pinned)
+        return JSONResponse({"status": "ok", "message": result})
+
+    # ── Semantic Facts API ────────────────────────────────────────────────────
+
+    @app.get("/api/semantic-facts")
+    async def search_semantic_facts(q: str = "", _=Depends(auth_dep)):
+        if not _fact_store:
+            return JSONResponse(
+                {"error": "Fact store not initialized"}, status_code=503
+            )
+        if q:
+            facts = await _fact_store.search_facts(q, limit=20)
+        else:
+            db = await get_connection()
+            try:
+                cursor = await db.execute(
+                    "SELECT id, subject, predicate, object, confidence, access_count, created_at "
+                    "FROM semantic_facts ORDER BY created_at DESC LIMIT 50"
+                )
+                rows = await cursor.fetchall()
+                facts = [
+                    {
+                        "id": r[0],
+                        "subject": r[1],
+                        "predicate": r[2],
+                        "object": r[3],
+                        "confidence": r[4],
+                        "access_count": r[5],
+                        "created_at": r[6],
+                    }
+                    for r in rows
+                ]
+            finally:
+                await db.close()
+        return JSONResponse({"facts": facts})
+
+    # ── Soul API ──────────────────────────────────────────────────────────────
+
+    @app.get("/api/soul")
+    async def get_soul(_=Depends(auth_dep)):
+        if not _soul_engine:
+            return JSONResponse(
+                {"error": "Soul engine not initialized"}, status_code=503
+            )
+        data = {
+            "config": _soul_engine._soul_config,
+            "relationship": _soul_engine._relationship,
+            "mood_trend": _soul_engine._mood_trend,
+        }
+        return JSONResponse(data)
+
+    @app.get("/api/soul/reflections")
+    async def get_soul_reflections(_=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT id, reflection_type, content, applied_changes, created_at "
+                "FROM soul_reflections ORDER BY created_at DESC LIMIT 20"
+            )
+            rows = await cursor.fetchall()
+            reflections = [
+                {
+                    "id": r[0],
+                    "type": r[1],
+                    "content": r[2],
+                    "changes": r[3],
+                    "created_at": r[4],
+                }
+                for r in rows
+            ]
+            return JSONResponse({"reflections": reflections})
+        finally:
+            await db.close()
+
+    @app.post("/api/soul/reflect")
+    async def trigger_soul_reflection(_=Depends(auth_dep)):
+        if not _soul_engine:
+            return JSONResponse(
+                {"error": "Soul engine not initialized"}, status_code=503
+            )
+        try:
+            from memory.timeline import get_timeline_stats
+
+            stats = await get_timeline_stats("day")
+            router = getattr(_soul_engine, "_router", None)
+            observations = await _soul_engine.reflect(router, stats)
+            if observations:
+                await _soul_engine.apply_reflections(observations)
+            return JSONResponse({"observations": observations})
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=500)
 
     # ── Notes CRUD ────────────────────────────────────────────────────────────
 
@@ -901,7 +1505,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         content = str(body.get("content", "")).strip()
         role = str(body.get("role", "system")).strip()
         if role not in ("system", "user", "assistant"):
-            raise HTTPException(status_code=400, detail="role must be system|user|assistant")
+            raise HTTPException(
+                status_code=400, detail="role must be system|user|assistant"
+            )
         prompt_id = str(uuid.uuid4())
         db = await get_connection()
         try:
@@ -920,7 +1526,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         body = await request.json()
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT id FROM prompts WHERE id = ?", (prompt_id,))
+            cursor = await db.execute(
+                "SELECT id FROM prompts WHERE id = ?", (prompt_id,)
+            )
             if not await cursor.fetchone():
                 raise HTTPException(status_code=404, detail="Prompt not found")
             updates = []
@@ -937,13 +1545,17 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             if "role" in body:
                 role = str(body["role"]).strip()
                 if role not in ("system", "user", "assistant"):
-                    raise HTTPException(status_code=400, detail="role must be system|user|assistant")
+                    raise HTTPException(
+                        status_code=400, detail="role must be system|user|assistant"
+                    )
                 updates.append("role = ?")
                 params.append(role)
             if not updates:
                 raise HTTPException(status_code=400, detail="No valid fields to update")
             params.append(prompt_id)
-            await db.execute(f"UPDATE prompts SET {', '.join(updates)} WHERE id = ?", params)
+            await db.execute(
+                f"UPDATE prompts SET {', '.join(updates)} WHERE id = ?", params
+            )
             await db.commit()
         finally:
             await db.close()
@@ -954,7 +1566,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def delete_prompt_endpoint(prompt_id: str, _=Depends(auth_dep)):
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT id FROM prompts WHERE id = ?", (prompt_id,))
+            cursor = await db.execute(
+                "SELECT id FROM prompts WHERE id = ?", (prompt_id,)
+            )
             if not await cursor.fetchone():
                 raise HTTPException(status_code=404, detail="Prompt not found")
             await db.execute("DELETE FROM prompts WHERE id = ?", (prompt_id,))
@@ -972,7 +1586,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         text = str(body.get("text", "")).strip()
         remind_at = str(body.get("remind_at", "")).strip()
         if not text or not remind_at:
-            raise HTTPException(status_code=400, detail="text and remind_at are required")
+            raise HTTPException(
+                status_code=400, detail="text and remind_at are required"
+            )
         cron = str(body.get("cron", ""))
         result = await create_reminder(text=text, remind_at=remind_at, repeat_cron=cron)
         if "Invalid" in result or "past" in result:
@@ -1084,13 +1700,20 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.put("/api/models/config")
     async def put_models_config(request: Request, _=Depends(auth_dep)):
         import shutil
+
         body = await request.json()
 
         if "yaml" in body:
             raw_yaml = body["yaml"]
         elif "config" in body:
             import yaml as _yaml
-            raw_yaml = _yaml.dump(body["config"], default_flow_style=False, allow_unicode=True, sort_keys=False)
+
+            raw_yaml = _yaml.dump(
+                body["config"],
+                default_flow_style=False,
+                allow_unicode=True,
+                sort_keys=False,
+            )
         else:
             raise HTTPException(status_code=400, detail="Provide 'yaml' or 'config'")
 
@@ -1131,12 +1754,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             try:
                 shutil.copy2(backup_path, _DEFAULT_CONFIG_PATH)
                 logger.error(f"Config save failed, restored backup: {e}")
-                raise HTTPException(status_code=500, detail=f"Reload failed, config restored: {e}")
+                raise HTTPException(
+                    status_code=500, detail=f"Reload failed, config restored: {e}"
+                )
             except HTTPException:
                 raise
             except Exception as restore_err:
-                logger.error(f"Config save failed AND backup restore failed: {restore_err}")
-                raise HTTPException(status_code=500, detail=f"Reload failed, backup restore also failed: {e}")
+                logger.error(
+                    f"Config save failed AND backup restore failed: {restore_err}"
+                )
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Reload failed, backup restore also failed: {e}",
+                )
 
     # ── Apps ──────────────────────────────────────────────────────────────────
 
@@ -1150,13 +1780,15 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             cat = a.category
             if cat not in categories:
                 categories[cat] = []
-            categories[cat].append({
-                "id": a.id,
-                "name": a.name,
-                "category": a.category,
-                "installed": a.installed,
-                "executable": a.executable,
-            })
+            categories[cat].append(
+                {
+                    "id": a.id,
+                    "name": a.name,
+                    "category": a.category,
+                    "installed": a.installed,
+                    "executable": a.executable,
+                }
+            )
         return {"categories": categories}
 
     @app.post("/api/apps/{app_id}/launch")
@@ -1169,7 +1801,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if app_info.installed and app_info.installed_path:
             exe_path = app_info.installed_path
             if not os.path.isfile(exe_path):
-                raise HTTPException(status_code=404, detail=f"Executable not found: {exe_path}")
+                raise HTTPException(
+                    status_code=404, detail=f"Executable not found: {exe_path}"
+                )
             try:
                 await asyncio.to_thread(subprocess.Popen, [exe_path])
             except (FileNotFoundError, OSError) as e:
@@ -1177,7 +1811,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         elif app_info.launch_cmd:
             # launch_cmd is a trusted string from apps.json, use shell
             try:
-                await asyncio.to_thread(subprocess.Popen, app_info.launch_cmd, shell=True)
+                await asyncio.to_thread(
+                    subprocess.Popen, app_info.launch_cmd, shell=True
+                )
             except (FileNotFoundError, OSError) as e:
                 raise HTTPException(status_code=500, detail=f"Failed to launch: {e}")
         else:
@@ -1200,7 +1836,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         enabled = bool(body.get("enabled", True))
         registry = app.state.orchestrator.tools
         if not registry.set_group_enabled(group, enabled):
-            raise HTTPException(status_code=404, detail=f"Tool group '{group}' not found")
+            raise HTTPException(
+                status_code=404, detail=f"Tool group '{group}' not found"
+            )
         return {"ok": True, "group": group, "enabled": enabled}
 
     # ── MCP Servers ────────────────────────────────────────────────────────
@@ -1221,7 +1859,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         enabled = bool(body.get("enabled", True))
         registry = app.state.orchestrator.tools
         if not registry.set_group_enabled(f"mcp_{name}", enabled):
-            raise HTTPException(status_code=404, detail=f"MCP server '{name}' not found")
+            raise HTTPException(
+                status_code=404, detail=f"MCP server '{name}' not found"
+            )
         return {"ok": True, "name": name, "enabled": enabled}
 
     @app.get("/api/mcp/servers/{name}/logs")
@@ -1240,7 +1880,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if not app.state.mcp_manager:
             raise HTTPException(status_code=503, detail="MCP not available")
         if name not in app.state.mcp_manager._servers:
-            raise HTTPException(status_code=404, detail=f"MCP server '{name}' not found")
+            raise HTTPException(
+                status_code=404, detail=f"MCP server '{name}' not found"
+            )
         ok = await app.state.mcp_manager.reload_server(name)
         if not ok:
             raise HTTPException(status_code=500, detail=f"Failed to reload '{name}'")
@@ -1249,23 +1891,34 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     # ── Marketplace ────────────────────────────────────────────────────────────
 
     @app.get("/api/marketplace/search")
-    async def marketplace_search(q: str = Query("", min_length=0), limit: int = Query(20, ge=1, le=50), _=Depends(auth_dep)):
+    async def marketplace_search(
+        q: str = Query("", min_length=0),
+        limit: int = Query(20, ge=1, le=50),
+        _=Depends(auth_dep),
+    ):
         try:
             if not hasattr(app.state, "mcp_registry") or not app.state.mcp_registry:
                 from mcp_client.registry import MCPRegistryClient
+
                 app.state.mcp_registry = MCPRegistryClient()
             from mcp_client.installer import _sanitize_name
+
             installed = set()
             if app.state.mcp_manager:
                 installed = set(app.state.mcp_manager._servers.keys())
 
             def _pkg_to_dict(r):
                 return {
-                    "name": r.name, "description": r.description,
-                    "registry_type": r.registry_type, "package_id": r.package_id,
-                    "version": r.version, "transport": r.transport,
-                    "env_vars": r.env_vars, "repo_url": r.repo_url,
-                    "source": r.source, "server_name": _sanitize_name(r.package_id),
+                    "name": r.name,
+                    "description": r.description,
+                    "registry_type": r.registry_type,
+                    "package_id": r.package_id,
+                    "version": r.version,
+                    "transport": r.transport,
+                    "env_vars": r.env_vars,
+                    "repo_url": r.repo_url,
+                    "source": r.source,
+                    "server_name": _sanitize_name(r.package_id),
                 }
 
             if not q.strip():
@@ -1290,8 +1943,14 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/marketplace/install")
     async def marketplace_install(request: Request, _=Depends(auth_dep)):
         try:
-            from mcp_client.installer import generate_server_config, add_server_to_yaml, write_env_vars, _sanitize_name
+            from mcp_client.installer import (
+                generate_server_config,
+                add_server_to_yaml,
+                write_env_vars,
+                _sanitize_name,
+            )
             from mcp_client.registry import MCPPackageInfo
+
             body = await request.json()
             pkg_data = body.get("package_info", {})
             env_values = body.get("env_values", {})
@@ -1319,7 +1978,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             tools = []
             error = ""
             if app.state.mcp_manager:
-                connected, error = await app.state.mcp_manager.install_server(name, config)
+                connected, error = await app.state.mcp_manager.install_server(
+                    name, config
+                )
                 if connected:
                     server = app.state.mcp_manager._servers.get(name)
                     if server:
@@ -1327,8 +1988,16 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                         for tn in server.tools:
                             tool = registry._tools.get(tn)
                             if tool:
-                                tools.append({"name": tn, "description": tool.description})
-            return {"ok": True, "name": name, "connected": connected, "tools": tools, "error": error}
+                                tools.append(
+                                    {"name": tn, "description": tool.description}
+                                )
+            return {
+                "ok": True,
+                "name": name,
+                "connected": connected,
+                "tools": tools,
+                "error": error,
+            }
         except HTTPException:
             raise
         except Exception as e:
@@ -1338,13 +2007,16 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/marketplace/uninstall/{name}")
     async def marketplace_uninstall(name: str, _=Depends(auth_dep)):
         from mcp_client.installer import remove_server_from_yaml
+
         if not re.match(r"^[a-z0-9_-]+$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         if app.state.mcp_manager:
             await app.state.mcp_manager.uninstall_server(name)
         removed = remove_server_from_yaml(name)
         if not removed:
-            raise HTTPException(status_code=404, detail=f"Server '{name}' not found in config")
+            raise HTTPException(
+                status_code=404, detail=f"Server '{name}' not found in config"
+            )
         return {"ok": True, "name": name}
 
     # ── MCP Factory (custom server builder) ──────────────────────────────────
@@ -1352,26 +2024,32 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.get("/api/mcp/factory/servers")
     async def get_factory_servers(_=Depends(auth_dep)):
         from mcp_factory.builder import _load_registry
+
         registry = _load_registry()
         servers = []
         for name, info in registry.items():
-            servers.append({
-                "name": name,
-                "description": info.get("description", ""),
-                "tools": info.get("tools", []),
-                "deployed": info.get("deployed", False),
-            })
+            servers.append(
+                {
+                    "name": name,
+                    "description": info.get("description", ""),
+                    "tools": info.get("tools", []),
+                    "deployed": info.get("deployed", False),
+                }
+            )
         return {"servers": servers}
 
     @app.post("/api/mcp/factory/create")
     async def factory_create(request: Request, _=Depends(auth_dep)):
         from mcp_factory.builder import create_server
+
         body = await request.json()
         name = body.get("name", "").strip()
         description = body.get("description", "").strip()
         tools_csv = body.get("tools", "").strip()
         if not name or not description or not tools_csv:
-            raise HTTPException(status_code=400, detail="name, description, and tools are required")
+            raise HTTPException(
+                status_code=400, detail="name, description, and tools are required"
+            )
         use_llm = body.get("use_llm", False)
         result = await create_server(name, description, tools_csv, use_llm=use_llm)
         if result.startswith("Error:"):
@@ -1381,6 +2059,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/mcp/factory/deploy/{name}")
     async def factory_deploy(name: str, _=Depends(auth_dep)):
         from mcp_factory.builder import deploy_server
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         result = await deploy_server(name, app.state.mcp_manager)
@@ -1391,6 +2070,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/mcp/factory/remove/{name}")
     async def factory_remove(name: str, _=Depends(auth_dep)):
         from mcp_factory.builder import remove_server
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         result = await remove_server(name, app.state.mcp_manager)
@@ -1399,6 +2079,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.get("/api/mcp/factory/code/{name}")
     async def factory_get_code(name: str, _=Depends(auth_dep)):
         from mcp_factory.builder import SERVERS_DIR
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         server_py = os.path.join(SERVERS_DIR, name, "server.py")
@@ -1411,6 +2092,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.put("/api/mcp/factory/code/{name}")
     async def factory_save_code(name: str, request: Request, _=Depends(auth_dep)):
         from mcp_factory.builder import SERVERS_DIR
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         body = await request.json()
@@ -1427,6 +2109,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/mcp/factory/validate/{name}")
     async def factory_validate(name: str, _=Depends(auth_dep)):
         from mcp_factory.builder import validate_server
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         result = await validate_server(name)
@@ -1436,6 +2119,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/mcp/factory/redeploy/{name}")
     async def factory_redeploy(name: str, _=Depends(auth_dep)):
         from mcp_factory.builder import redeploy_server
+
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
         result = await redeploy_server(name, app.state.mcp_manager)
@@ -1465,10 +2149,14 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     async def delete_alert_endpoint(alert_id: int, _=Depends(auth_dep)):
         db = await get_connection()
         try:
-            cursor = await db.execute("SELECT id FROM monitor_alerts WHERE id = ?", (alert_id,))
+            cursor = await db.execute(
+                "SELECT id FROM monitor_alerts WHERE id = ?", (alert_id,)
+            )
             row = await cursor.fetchone()
             if not row:
-                raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+                raise HTTPException(
+                    status_code=404, detail=f"Alert {alert_id} not found"
+                )
             await db.execute("DELETE FROM monitor_alerts WHERE id = ?", (alert_id,))
             await db.commit()
         finally:
@@ -1480,6 +2168,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.get("/api/volume")
     async def get_volume_endpoint(_=Depends(auth_dep)):
         from tools.volume_control import get_volume
+
         result = await get_volume()
         # Parse "Volume: 50%, Muted: no"
         parts = result.split(", ")
@@ -1498,6 +2187,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.post("/api/volume")
     async def set_volume_endpoint(request: Request, _=Depends(auth_dep)):
         from tools.volume_control import set_volume, set_mute
+
         body = await request.json()
         level = None
         if "level" in body:
@@ -1521,8 +2211,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         body = await request.json()
         action = body.get("action", "")
         key_map = {
-            "play": "playpause", "pause": "playpause",
-            "next": "nexttrack", "previous": "prevtrack",
+            "play": "playpause",
+            "pause": "playpause",
+            "next": "nexttrack",
+            "previous": "prevtrack",
         }
         key = key_map.get(action)
         if not key:
@@ -1555,7 +2247,12 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         async def generate():
             chunk_index = 0
             async for audio_chunk in app.state.tts.stream_tts(text):
-                payload = json.dumps({"index": chunk_index, "audio": base64.b64encode(audio_chunk).decode()})
+                payload = json.dumps(
+                    {
+                        "index": chunk_index,
+                        "audio": base64.b64encode(audio_chunk).decode(),
+                    }
+                )
                 yield f"data: {payload}\n\n"
                 chunk_index += 1
             yield "data: [DONE]\n\n"
@@ -1565,10 +2262,14 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     # ── Image analysis ────────────────────────────────────────────────────────
 
     @app.post("/api/chat/image")
-    async def post_chat_image(file: UploadFile = File(...), caption: str = Form(""), _=Depends(auth_dep)):
+    async def post_chat_image(
+        file: UploadFile = File(...), caption: str = Form(""), _=Depends(auth_dep)
+    ):
         allowed_mime = {"image/jpeg", "image/png", "image/gif", "image/webp"}
         if file.content_type not in allowed_mime:
-            raise HTTPException(status_code=415, detail=f"Unsupported image type: {file.content_type}")
+            raise HTTPException(
+                status_code=415, detail=f"Unsupported image type: {file.content_type}"
+            )
         image_bytes = await file.read()
         if len(image_bytes) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="File too large (max 10MB)")
@@ -1592,7 +2293,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
 
     _arch_cache: dict = {"ts": 0.0, "data": None}
 
-    def _count_loc_files(dir_path: str, extensions: tuple = (".py",)) -> tuple[int, int]:
+    def _count_loc_files(
+        dir_path: str, extensions: tuple = (".py",)
+    ) -> tuple[int, int]:
         loc = 0
         files = 0
         if not os.path.isdir(dir_path):
@@ -1602,7 +2305,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 if any(fname.endswith(ext) for ext in extensions):
                     files += 1
                     try:
-                        with open(os.path.join(root, fname), encoding="utf-8", errors="ignore") as f:
+                        with open(
+                            os.path.join(root, fname), encoding="utf-8", errors="ignore"
+                        ) as f:
                             loc += sum(1 for ln in f if ln.strip())
                     except OSError:
                         pass
@@ -1611,6 +2316,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
     @app.get("/api/architecture")
     async def get_architecture(_=Depends(auth_dep)):
         import time
+
         now = time.time()
         if _arch_cache["data"] and now - _arch_cache["ts"] < 60:
             return _arch_cache["data"]
@@ -1644,8 +2350,12 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 for fn in fnames:
                     if fn.endswith(".py"):
                         try:
-                            with open(os.path.join(r, fn), encoding="utf-8", errors="ignore") as f:
-                                count += sum(1 for ln in f if ln.lstrip().startswith("class "))
+                            with open(
+                                os.path.join(r, fn), encoding="utf-8", errors="ignore"
+                            ) as f:
+                                count += sum(
+                                    1 for ln in f if ln.lstrip().startswith("class ")
+                                )
                         except OSError:
                             pass
             return count
@@ -1655,91 +2365,137 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 "id": "core",
                 "label": "Core",
                 "group": "engine",
-                "metrics": {"loc": core_loc, "files": core_files, "classes": count_classes("core")},
+                "metrics": {
+                    "loc": core_loc,
+                    "files": core_files,
+                    "classes": count_classes("core"),
+                },
                 "status": "healthy",
                 "description": "ReAct orchestrator loop, multi-step planner, parallel sub-agents, context management, LLM router",
                 "icon": "⚙️",
-                "x_hint": 0.5, "y_hint": 0.3,
+                "x_hint": 0.5,
+                "y_hint": 0.3,
             },
             {
                 "id": "providers",
                 "label": "Providers",
                 "group": "engine",
-                "metrics": {"loc": prov_loc, "files": prov_files, "classes": count_classes("providers")},
+                "metrics": {
+                    "loc": prov_loc,
+                    "files": prov_files,
+                    "classes": count_classes("providers"),
+                },
                 "status": "healthy",
                 "description": "Multi-provider LLM abstraction: Anthropic, Gemini, OpenAI-compatible (Groq, Cerebras, OpenRouter). Config-driven routing and failover.",
                 "icon": "🤖",
-                "x_hint": 0.7, "y_hint": 0.2,
+                "x_hint": 0.7,
+                "y_hint": 0.2,
             },
             {
                 "id": "tools",
                 "label": "Tools",
                 "group": "capabilities",
-                "metrics": {"loc": tools_loc, "files": tools_files, "classes": count_classes("tools")},
+                "metrics": {
+                    "loc": tools_loc,
+                    "files": tools_files,
+                    "classes": count_classes("tools"),
+                },
                 "status": "healthy",
                 "description": "50+ LLM-callable async tools: PC control, file management, shell, notes, reminders, window management. Group-based filtering.",
                 "icon": "🛠",
-                "x_hint": 0.3, "y_hint": 0.5,
+                "x_hint": 0.3,
+                "y_hint": 0.5,
             },
             {
                 "id": "audio",
                 "label": "Audio",
                 "group": "capabilities",
-                "metrics": {"loc": audio_loc, "files": audio_files, "classes": count_classes("audio")},
+                "metrics": {
+                    "loc": audio_loc,
+                    "files": audio_files,
+                    "classes": count_classes("audio"),
+                },
                 "status": "needs_work",
                 "description": "STT via Groq Whisper / Speechmatics. TTS via edge-tts and ElevenLabs.",
                 "icon": "🎙",
-                "x_hint": 0.2, "y_hint": 0.3,
+                "x_hint": 0.2,
+                "y_hint": 0.3,
             },
             {
                 "id": "memory",
                 "label": "Memory",
                 "group": "data",
-                "metrics": {"loc": mem_loc, "files": mem_files, "classes": count_classes("memory")},
+                "metrics": {
+                    "loc": mem_loc,
+                    "files": mem_files,
+                    "classes": count_classes("memory"),
+                },
                 "status": "healthy",
-                "description": "SQLite + FTS5 semantic memory store. Pluggable backends (sqlite/supabase). Auto-summarization on context overflow.",
+                "description": "SQLite + FTS5 memory store. Non-destructive summarization, TTL/LFU eviction, fact store, observability metrics.",
                 "icon": "🧠",
-                "x_hint": 0.5, "y_hint": 0.7,
+                "x_hint": 0.5,
+                "y_hint": 0.7,
             },
             {
                 "id": "interfaces",
                 "label": "Interfaces",
                 "group": "interface",
-                "metrics": {"loc": iface_loc, "files": iface_files, "classes": count_classes("interfaces")},
+                "metrics": {
+                    "loc": iface_loc,
+                    "files": iface_files,
+                    "classes": count_classes("interfaces"),
+                },
                 "status": "healthy",
                 "description": "FastAPI web server (REST + WebSocket streaming), Telegram alert bot, WebSocket notification broadcaster.",
                 "icon": "🌐",
-                "x_hint": 0.8, "y_hint": 0.5,
+                "x_hint": 0.8,
+                "y_hint": 0.5,
             },
             {
                 "id": "symbiont",
                 "label": "Symbiont",
                 "group": "intelligence",
-                "metrics": {"loc": sym_loc, "files": sym_files, "classes": count_classes("symbiont")},
+                "metrics": {
+                    "loc": sym_loc,
+                    "files": sym_files,
+                    "classes": count_classes("symbiont"),
+                },
                 "status": "healthy",
                 "description": "Background intelligence: 3 monitors (system/crypto/news), habit tracker, LLM morning briefing, 9 content feed sources.",
                 "icon": "🔮",
-                "x_hint": 0.2, "y_hint": 0.7,
+                "x_hint": 0.2,
+                "y_hint": 0.7,
             },
             {
                 "id": "scheduler",
                 "label": "Scheduler",
                 "group": "intelligence",
-                "metrics": {"loc": sched_loc, "files": sched_files, "classes": count_classes("scheduler")},
-                "status": "healthy",
+                "metrics": {
+                    "loc": sched_loc,
+                    "files": sched_files,
+                    "classes": count_classes("scheduler"),
+                    **_get_scheduler_runtime_metrics(),
+                },
+                "status": _get_scheduler_status(),
                 "description": "APScheduler-driven jobs: feed polling, reminder delivery, mood check, morning briefing trigger.",
                 "icon": "⏰",
-                "x_hint": 0.1, "y_hint": 0.5,
+                "x_hint": 0.1,
+                "y_hint": 0.5,
             },
             {
                 "id": "mcp_client",
                 "label": "MCP Client",
                 "group": "capabilities",
-                "metrics": {"loc": mcp_loc, "files": mcp_files, "classes": count_classes("mcp_client")},
+                "metrics": {
+                    "loc": mcp_loc,
+                    "files": mcp_files,
+                    "classes": count_classes("mcp_client"),
+                },
                 "status": "healthy",
                 "description": "Model Context Protocol client — connects to external MCP servers, auto-discovers and registers their tools as toggleable groups.",
                 "icon": "🔌",
-                "x_hint": 0.15, "y_hint": 0.15,
+                "x_hint": 0.15,
+                "y_hint": 0.15,
             },
             {
                 "id": "web",
@@ -1749,17 +2505,23 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 "status": "healthy",
                 "description": "Vanilla JS SPA — dark glassmorphism theme. IIFE modules: NexusChat, NexusDashboard, NexusAPI, NexusApp. Markdown via marked.js + DOMPurify.",
                 "icon": "🖥",
-                "x_hint": 0.95, "y_hint": 0.3,
+                "x_hint": 0.95,
+                "y_hint": 0.3,
             },
             {
                 "id": "cli",
                 "label": "CLI",
                 "group": "interface",
-                "metrics": {"loc": cli_loc, "files": cli_files, "classes": count_classes("cli")},
+                "metrics": {
+                    "loc": cli_loc,
+                    "files": cli_files,
+                    "classes": count_classes("cli"),
+                },
                 "status": "healthy",
                 "description": "Rich-based TUI (Textual), startup display, setup commands for API keys and configuration.",
                 "icon": "💻",
-                "x_hint": 0.95, "y_hint": 0.7,
+                "x_hint": 0.95,
+                "y_hint": 0.7,
             },
             {
                 "id": "data",
@@ -1769,17 +2531,23 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 "status": "healthy",
                 "description": "models.yaml (all LLM routing config), mcp_servers.yaml, apps.json, nexus.db (SQLite). Single source of truth for provider/model config.",
                 "icon": "📊",
-                "x_hint": 0.5, "y_hint": 0.9,
+                "x_hint": 0.5,
+                "y_hint": 0.9,
             },
             {
                 "id": "utils",
                 "label": "Utils",
                 "group": "engine",
-                "metrics": {"loc": utils_loc, "files": utils_files, "classes": count_classes("utils")},
+                "metrics": {
+                    "loc": utils_loc,
+                    "files": utils_files,
+                    "classes": count_classes("utils"),
+                },
                 "status": "healthy",
                 "description": "Shared utilities: output formatting, RU→EN translator (Google Translate) to reduce LLM tokenization cost on Cyrillic input.",
                 "icon": "🧰",
-                "x_hint": 0.65, "y_hint": 0.5,
+                "x_hint": 0.65,
+                "y_hint": 0.5,
             },
         ]
 
@@ -1813,7 +2581,11 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             # symbiont config
             {"source": "symbiont", "target": "data", "label": "feed configs"},
             # mcp config
-            {"source": "mcp_client", "target": "data", "label": "reads mcp_servers.yaml"},
+            {
+                "source": "mcp_client",
+                "target": "data",
+                "label": "reads mcp_servers.yaml",
+            },
             # scheduler triggers
             {"source": "scheduler", "target": "symbiont", "label": "triggers briefing"},
             {"source": "scheduler", "target": "interfaces", "label": "sends alerts"},
@@ -1842,7 +2614,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 grouped[mid] = []
             grouped[mid].append(item)
 
-        improvements = [{"module": mid, "items": items} for mid, items in grouped.items()]
+        improvements = [
+            {"module": mid, "items": items} for mid, items in grouped.items()
+        ]
 
         result = {"nodes": nodes, "edges": edges, "improvements": improvements}
         _arch_cache["ts"] = now
@@ -1883,7 +2657,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             await db.close()
 
     @app.patch("/api/architecture/improvements/{improvement_id}")
-    async def patch_improvement(improvement_id: int, request: Request, _=Depends(auth_dep)):
+    async def patch_improvement(
+        improvement_id: int, request: Request, _=Depends(auth_dep)
+    ):
         body = await request.json()
         allowed = {"status", "priority", "effort"}
         updates = {k: v for k, v in body.items() if k in allowed}
@@ -1964,7 +2740,10 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if os.path.isdir(module_path):
             for dirpath, _, filenames in os.walk(module_path):
                 for fname in filenames:
-                    if any(fname.endswith(ext) for ext in exts) and total_chars < MAX_CHARS:
+                    if (
+                        any(fname.endswith(ext) for ext in exts)
+                        and total_chars < MAX_CHARS
+                    ):
                         fpath = os.path.join(dirpath, fname)
                         rel = os.path.relpath(fpath, arch_root)
                         try:
@@ -1975,7 +2754,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                         except OSError:
                             pass
 
-        source_code = "\n\n".join(source_parts) if source_parts else "(no source files found)"
+        source_code = (
+            "\n\n".join(source_parts) if source_parts else "(no source files found)"
+        )
 
         system_msg = (
             "You are a senior software architect analyzing a Python/JS module. "
@@ -2009,7 +2790,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             return JSONResponse({"error": f"LLM analysis failed: {e}"}, status_code=500)
 
         if not isinstance(items, list):
-            return JSONResponse({"error": "LLM returned unexpected format"}, status_code=500)
+            return JSONResponse(
+                {"error": "LLM returned unexpected format"}, status_code=500
+            )
 
         db = await get_connection()
         try:
@@ -2112,7 +2895,9 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 fields.append("updated_at = ?")
                 values.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
                 values.append(macro_id)
-                await db.execute(f"UPDATE macros SET {', '.join(fields)} WHERE id = ?", values)
+                await db.execute(
+                    f"UPDATE macros SET {', '.join(fields)} WHERE id = ?", values
+                )
                 await db.commit()
             return {"ok": True}
         finally:
@@ -2147,7 +2932,13 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         results = []
         for action in actions:
             atype = action.get("type", "")
-            param = action.get("param", "") or action.get("url", "") or action.get("content", "") or action.get("app", "") or action.get("message", "")
+            param = (
+                action.get("param", "")
+                or action.get("url", "")
+                or action.get("content", "")
+                or action.get("app", "")
+                or action.get("message", "")
+            )
             try:
                 if atype == "open_url":
                     await asyncio.to_thread(webbrowser.open, param)
@@ -2157,32 +2948,72 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                         resp = await orchestrator.process_message(param)
                         results.append({"type": atype, "ok": True, "response": resp})
                     else:
-                        results.append({"type": atype, "ok": False, "error": "empty content"})
+                        results.append(
+                            {"type": atype, "ok": False, "error": "empty content"}
+                        )
                 elif atype == "launch_app":
                     if app.state.app_db:
                         app_info = app.state.app_db.find_app(param)
                         if app_info and app_info.installed and app_info.installed_path:
                             try:
-                                await asyncio.to_thread(subprocess.Popen, [app_info.installed_path])
-                                results.append({"type": atype, "ok": True, "name": app_info.name})
+                                await asyncio.to_thread(
+                                    subprocess.Popen, [app_info.installed_path]
+                                )
+                                results.append(
+                                    {"type": atype, "ok": True, "name": app_info.name}
+                                )
                             except (FileNotFoundError, OSError) as e:
-                                results.append({"type": atype, "ok": False, "error": f"Failed to launch: {e}"})
+                                results.append(
+                                    {
+                                        "type": atype,
+                                        "ok": False,
+                                        "error": f"Failed to launch: {e}",
+                                    }
+                                )
                         elif app_info and app_info.launch_cmd:
                             try:
-                                await asyncio.to_thread(subprocess.Popen, app_info.launch_cmd, shell=True)
-                                results.append({"type": atype, "ok": True, "name": app_info.name})
+                                await asyncio.to_thread(
+                                    subprocess.Popen, app_info.launch_cmd, shell=True
+                                )
+                                results.append(
+                                    {"type": atype, "ok": True, "name": app_info.name}
+                                )
                             except (FileNotFoundError, OSError) as e:
-                                results.append({"type": atype, "ok": False, "error": f"Failed to launch: {e}"})
+                                results.append(
+                                    {
+                                        "type": atype,
+                                        "ok": False,
+                                        "error": f"Failed to launch: {e}",
+                                    }
+                                )
                         else:
-                            results.append({"type": atype, "ok": False, "error": f"App '{param}' not found or not installed"})
+                            results.append(
+                                {
+                                    "type": atype,
+                                    "ok": False,
+                                    "error": f"App '{param}' not found or not installed",
+                                }
+                            )
                     else:
-                        results.append({"type": atype, "ok": False, "error": "App database not available"})
+                        results.append(
+                            {
+                                "type": atype,
+                                "ok": False,
+                                "error": "App database not available",
+                            }
+                        )
                 elif atype == "notify":
                     if notifier and param:
                         await notifier.send_web_only(param)
                     results.append({"type": atype, "ok": True})
                 else:
-                    results.append({"type": atype, "ok": False, "error": f"Unknown action type: {atype}"})
+                    results.append(
+                        {
+                            "type": atype,
+                            "ok": False,
+                            "error": f"Unknown action type: {atype}",
+                        }
+                    )
             except Exception as e:
                 results.append({"type": atype, "ok": False, "error": str(e)})
         return {"ok": True, "results": results, "name": macro.get("name", "")}
@@ -2271,7 +3102,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             if not stripped:
                 system = "You are a writing assistant. The document is empty. Write a short starting paragraph. Keep the language of the context_type hint."
                 user_msg = f"Context: {context_type}"
-            elif stripped[-1] not in '.!?:;»\"\')]\n':
+            elif stripped[-1] not in ".!?:;»\"')]\n":
                 system = "You are a writing assistant. Continue the text naturally from where it left off. Write 1-3 sentences. Return ONLY the continuation, no explanations. Match the language and style."
                 user_msg = text_before
             else:
@@ -2313,9 +3144,12 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         hour = datetime.now().hour
 
         def _time_slot(h):
-            if 5 <= h < 12: return "morning"
-            if 12 <= h < 17: return "afternoon"
-            if 17 <= h < 22: return "evening"
+            if 5 <= h < 12:
+                return "morning"
+            if 12 <= h < 17:
+                return "afternoon"
+            if 17 <= h < 22:
+                return "evening"
             return "night"
 
         slot = _time_slot(hour)
@@ -2323,28 +3157,76 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
 
         SLOT_SUGGESTIONS = {
             "morning": [
-                ("morning_crypto", "Ты часто проверяешь крипту по утрам", "send_message", "Покажи курс BTC"),
-                ("morning_weather", "Ты часто смотришь погоду по утрам", "send_message", "Какая сегодня погода?"),
-                ("morning_notes", "Ты часто проверяешь задачи по утрам", "send_message", "Покажи мои задачи"),
+                (
+                    "morning_crypto",
+                    "Ты часто проверяешь крипту по утрам",
+                    "send_message",
+                    "Покажи курс BTC",
+                ),
+                (
+                    "morning_weather",
+                    "Ты часто смотришь погоду по утрам",
+                    "send_message",
+                    "Какая сегодня погода?",
+                ),
+                (
+                    "morning_notes",
+                    "Ты часто проверяешь задачи по утрам",
+                    "send_message",
+                    "Покажи мои задачи",
+                ),
             ],
             "afternoon": [
-                ("afternoon_code", "Ты часто работаешь с кодом днём", "send_message", "Помоги с кодом"),
-                ("afternoon_web", "Ты часто ищешь информацию днём", "send_message", "Найди что-нибудь"),
+                (
+                    "afternoon_code",
+                    "Ты часто работаешь с кодом днём",
+                    "send_message",
+                    "Помоги с кодом",
+                ),
+                (
+                    "afternoon_web",
+                    "Ты часто ищешь информацию днём",
+                    "send_message",
+                    "Найди что-нибудь",
+                ),
             ],
             "evening": [
-                ("evening_news", "Ты часто читаешь новости вечером", "send_message", "Что нового в мире?"),
-                ("evening_crypto", "Ты часто проверяешь крипту вечером", "send_message", "Покажи курс крипты"),
+                (
+                    "evening_news",
+                    "Ты часто читаешь новости вечером",
+                    "send_message",
+                    "Что нового в мире?",
+                ),
+                (
+                    "evening_crypto",
+                    "Ты часто проверяешь крипту вечером",
+                    "send_message",
+                    "Покажи курс крипты",
+                ),
             ],
             "night": [
-                ("night_notes", "Ты часто делаешь заметки ночью", "send_message", "Добавь заметку"),
+                (
+                    "night_notes",
+                    "Ты часто делаешь заметки ночью",
+                    "send_message",
+                    "Добавь заметку",
+                ),
             ],
         }
 
         results = []
-        for pattern_key, text, action_type, action_payload in SLOT_SUGGESTIONS.get(slot, []):
+        for pattern_key, text, action_type, action_payload in SLOT_SUGGESTIONS.get(
+            slot, []
+        ):
             entry = cache.get(f"{slot}_{pattern_key.split('_', 1)[1]}")
             if entry and entry["confidence"] >= 0.3:
-                results.append({"text": text, "action_type": action_type, "action_payload": action_payload})
+                results.append(
+                    {
+                        "text": text,
+                        "action_type": action_type,
+                        "action_payload": action_payload,
+                    }
+                )
             if len(results) >= 2:
                 break
 
@@ -2355,9 +3237,12 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         hour = datetime.now().hour
 
         def _time_slot(h):
-            if 5 <= h < 12: return "morning"
-            if 12 <= h < 17: return "afternoon"
-            if 17 <= h < 22: return "evening"
+            if 5 <= h < 12:
+                return "morning"
+            if 12 <= h < 17:
+                return "afternoon"
+            if 17 <= h < 22:
+                return "evening"
             return "night"
 
         slot = _time_slot(hour)
@@ -2365,13 +3250,21 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         BASE_ACTIONS = {
             "morning": [
                 {"label": "Погода", "message": "Какая сегодня погода?", "icon": ""},
-                {"label": "Задачи", "message": "Покажи мои задачи на сегодня", "icon": ""},
+                {
+                    "label": "Задачи",
+                    "message": "Покажи мои задачи на сегодня",
+                    "icon": "",
+                },
                 {"label": "Крипто", "message": "Покажи курс BTC и ETH", "icon": ""},
             ],
             "afternoon": [
                 {"label": "Погода", "message": "Какая сейчас погода?", "icon": ""},
                 {"label": "Новости", "message": "Последние новости", "icon": ""},
-                {"label": "Система", "message": "Как чувствует себя система?", "icon": ""},
+                {
+                    "label": "Система",
+                    "message": "Как чувствует себя система?",
+                    "icon": "",
+                },
             ],
             "evening": [
                 {"label": "Новости", "message": "Что нового за сегодня?", "icon": ""},
@@ -2390,16 +3283,32 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         if se and hasattr(se, "habit_tracker") and se.habit_tracker:
             cache = se.habit_tracker._cache
             topic_map = {
-                "crypto": {"label": "Крипто", "message": "Покажи курс BTC и ETH", "icon": ""},
+                "crypto": {
+                    "label": "Крипто",
+                    "message": "Покажи курс BTC и ETH",
+                    "icon": "",
+                },
                 "weather": {"label": "Погода", "message": "Какая погода?", "icon": ""},
-                "news": {"label": "Новости", "message": "Последние новости", "icon": ""},
+                "news": {
+                    "label": "Новости",
+                    "message": "Последние новости",
+                    "icon": "",
+                },
                 "code": {"label": "Код", "message": "Помоги с кодом", "icon": ""},
-                "notes": {"label": "Заметки", "message": "Покажи мои заметки", "icon": ""},
+                "notes": {
+                    "label": "Заметки",
+                    "message": "Покажи мои заметки",
+                    "icon": "",
+                },
             }
             existing_labels = {a["label"] for a in actions}
             for topic, btn in topic_map.items():
                 entry = cache.get(f"{slot}_{topic}")
-                if entry and entry["confidence"] >= 0.4 and btn["label"] not in existing_labels:
+                if (
+                    entry
+                    and entry["confidence"] >= 0.4
+                    and btn["label"] not in existing_labels
+                ):
                     actions.insert(0, btn)
                     existing_labels.add(btn["label"])
                     if len(actions) >= 4:
@@ -2427,25 +3336,56 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         node_map = {}
         for s in sessions:
             nid = f"session_{s[0]}"
-            node_map[nid] = {"id": nid, "type": "session", "label": s[1] or "Unnamed", "created_at": s[2], "connections": 0}
+            node_map[nid] = {
+                "id": nid,
+                "type": "session",
+                "label": s[1] or "Unnamed",
+                "created_at": s[2],
+                "connections": 0,
+            }
         for n in notes:
             nid = f"note_{n[0]}"
-            node_map[nid] = {"id": nid, "type": "note", "label": n[1] or "Untitled", "created_at": n[2], "connections": 0}
+            node_map[nid] = {
+                "id": nid,
+                "type": "note",
+                "label": n[1] or "Untitled",
+                "created_at": n[2],
+                "connections": 0,
+            }
 
         edges = []
         for link in links:
             src = f"{link['source_type']}_{link['source_id']}"
             tgt = f"{link['target_type']}_{link['target_id']}"
             if link["target_type"] == "topic" and tgt not in node_map:
-                node_map[tgt] = {"id": tgt, "type": "topic", "label": link["target_id"].replace("_", " "), "created_at": None, "connections": 0}
+                node_map[tgt] = {
+                    "id": tgt,
+                    "type": "topic",
+                    "label": link["target_id"].replace("_", " "),
+                    "created_at": None,
+                    "connections": 0,
+                }
             if link["source_type"] == "topic" and src not in node_map:
-                node_map[src] = {"id": src, "type": "topic", "label": link["source_id"].replace("_", " "), "created_at": None, "connections": 0}
+                node_map[src] = {
+                    "id": src,
+                    "type": "topic",
+                    "label": link["source_id"].replace("_", " "),
+                    "created_at": None,
+                    "connections": 0,
+                }
             if src in node_map:
                 node_map[src]["connections"] += 1
             if tgt in node_map:
                 node_map[tgt]["connections"] += 1
             if src in node_map or tgt in node_map:
-                edges.append({"source": src, "target": tgt, "type": link["link_type"], "weight": link["weight"]})
+                edges.append(
+                    {
+                        "source": src,
+                        "target": tgt,
+                        "type": link["link_type"],
+                        "weight": link["weight"],
+                    }
+                )
 
         max_conn = max((n["connections"] for n in node_map.values()), default=1) or 1
         for node in node_map.values():
@@ -2462,10 +3402,20 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
             if node_type == "session":
                 cursor = await db.execute(
                     "SELECT id, name, created_at, last_active, message_count FROM sessions WHERE id=?",
-                    (node_id,)
+                    (node_id,),
                 )
                 row = await cursor.fetchone()
-                node = {"id": row[0], "name": row[1], "created_at": row[2], "last_active": row[3], "message_count": row[4]} if row else None
+                node = (
+                    {
+                        "id": row[0],
+                        "name": row[1],
+                        "created_at": row[2],
+                        "last_active": row[3],
+                        "message_count": row[4],
+                    }
+                    if row
+                    else None
+                )
             elif node_type == "note":
                 try:
                     note_pk = int(node_id)
@@ -2473,10 +3423,19 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                     raise HTTPException(status_code=404, detail="Node not found")
                 cursor = await db.execute(
                     "SELECT id, title, content, created_at FROM notes WHERE id=?",
-                    (note_pk,)
+                    (note_pk,),
                 )
                 row = await cursor.fetchone()
-                node = {"id": row[0], "title": row[1], "content": row[2], "created_at": row[3]} if row else None
+                node = (
+                    {
+                        "id": row[0],
+                        "title": row[1],
+                        "content": row[2],
+                        "created_at": row[3],
+                    }
+                    if row
+                    else None
+                )
             elif node_type == "topic":
                 node = {"id": node_id, "label": node_id.replace("_", " ")}
             else:
@@ -2497,15 +3456,18 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         ok = ctx.reload_project_knowledge()
         if ok:
             return {"status": "ok", "length": len(ctx._nexus_md)}
-        return {"status": "error", "message": "CLAUDE.md/NEXUS.md not found or project root not set"}
+        return {
+            "status": "error",
+            "message": "CLAUDE.md/NEXUS.md not found or project root not set",
+        }
 
     # ── Workspace API ──────────────────────────────────────────────────────────
 
     @app.get("/api/workspace", dependencies=[Depends(auth_dep)])
     async def get_workspace():
         ctx = orchestrator.context
-        wp_root = getattr(ctx, '_working_project_root', '')
-        wp_md = getattr(ctx, '_working_project_md', '')
+        wp_root = getattr(ctx, "_working_project_root", "")
+        wp_md = getattr(ctx, "_working_project_md", "")
         if wp_root:
             return {
                 "path": os.path.normpath(wp_root),
@@ -2529,7 +3491,11 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
                 "name": os.path.basename(os.path.normpath(path)),
                 "has_docs": True,
             }
-        return {"path": os.path.normpath(path), "name": os.path.basename(os.path.normpath(path)), "has_docs": False}
+        return {
+            "path": os.path.normpath(path),
+            "name": os.path.basename(os.path.normpath(path)),
+            "has_docs": False,
+        }
 
     @app.delete("/api/workspace", dependencies=[Depends(auth_dep)])
     async def clear_workspace():
@@ -2546,6 +3512,7 @@ def create_web_app(orchestrator, memory, symbiont_engine, content_manager, stt=N
         def _pick_folder() -> str:
             import tkinter as tk
             from tkinter import filedialog
+
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)

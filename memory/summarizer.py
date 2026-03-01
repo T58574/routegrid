@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Protocol
 
@@ -10,7 +11,12 @@ class LLMProvider(Protocol):
 
 
 class Summarizer:
-    """Summarizes conversation history to save context window space."""
+    """Summarizes conversation history to save context window space.
+
+    Non-destructive: originals are always preserved in the DB
+    (conversations / session_messages tables). Summaries are a separate
+    layer stored in `summaries` table with a reference to the original range.
+    """
 
     SUMMARIZE_PROMPT = (
         "Summarize the following conversation concisely. "
@@ -23,6 +29,11 @@ class Summarizer:
         # provider and model are optional — set later via configure()
         self.provider = provider
         self.model = model
+        self._lock = asyncio.Lock()
+        # Metrics
+        self.total_summarizations: int = 0
+        self.total_messages_summarized: int = 0
+        self.last_summary_at: str = ""
 
     def configure(self, provider, model: str):
         """Set the LLM provider for summarization (called after providers are initialized)."""
@@ -31,6 +42,9 @@ class Summarizer:
 
     async def summarize(self, messages: list[dict]) -> str:
         """Summarize a list of messages into a compact string.
+
+        Thread-safe: uses asyncio.Lock to prevent concurrent summarization
+        from racing on context modifications.
 
         Args:
             messages: list of {"role": str, "content": str} dicts
@@ -41,6 +55,11 @@ class Summarizer:
         if not messages:
             return ""
 
+        async with self._lock:
+            return await self._do_summarize(messages)
+
+    async def _do_summarize(self, messages: list[dict]) -> str:
+        """Internal summarization (lock already held)."""
         if not self.provider:
             # No LLM available — fall back to simple truncation
             return self._fallback_summarize(messages)
@@ -54,12 +73,21 @@ class Summarizer:
 
         try:
             from providers.base import Message
+            from datetime import datetime
+
             llm_messages = [
                 Message(role="system", content=self.SUMMARIZE_PROMPT),
                 Message(role="user", content=conversation),
             ]
             result = await self.provider.complete(llm_messages, self.model)
-            return result.content.strip()
+            summary = result.content.strip()
+
+            # Update metrics
+            self.total_summarizations += 1
+            self.total_messages_summarized += len(messages)
+            self.last_summary_at = datetime.now().isoformat()
+
+            return summary
         except Exception as e:
             logger.warning(f"LLM summarization failed: {e}, using fallback")
             return self._fallback_summarize(messages)
@@ -73,3 +101,12 @@ class Summarizer:
                 truncated = content[:100] + "..." if len(content) > 100 else content
                 lines.append(f"[{m['role']}] {truncated}")
         return "\n".join(lines[-10:])  # last 10 messages only
+
+    def get_metrics(self) -> dict:
+        """Return summarizer metrics for observability."""
+        return {
+            "total_summarizations": self.total_summarizations,
+            "total_messages_summarized": self.total_messages_summarized,
+            "last_summary_at": self.last_summary_at,
+            "has_provider": self.provider is not None,
+        }

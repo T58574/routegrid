@@ -11,6 +11,7 @@ window.NexusAPI = (function() {
     }
     let _onChunk = null;
     let _onTool = null;
+    let _onClaudeTool = null;
     let _onDone = null;
     let _onError = null;
     let _onNotification = null;
@@ -40,6 +41,7 @@ window.NexusAPI = (function() {
     function connectChat(opts) {
         _onChunk = opts.onChunk || null;
         _onTool = opts.onTool || null;
+        _onClaudeTool = opts.onClaudeTool || null;
         _onDone = opts.onDone || null;
         _onError = opts.onError || null;
         _onPlan = opts.onPlan || null;
@@ -73,6 +75,7 @@ window.NexusAPI = (function() {
                 const msg = JSON.parse(e.data);
                 if (msg.type === 'chunk' && _onChunk) _onChunk(msg.data);
                 else if (msg.type === 'tool' && _onTool) _onTool(msg.name);
+                else if (msg.type === 'claude_tool' && _onClaudeTool) _onClaudeTool(msg.name);
                 else if (msg.type === 'done' && _onDone) _onDone(msg);
                 else if (msg.type === 'session_named' && _onSessionNamed) _onSessionNamed(msg);
                 else if (msg.type === 'error' && _onError) _onError(msg.message);

@@ -2,6 +2,8 @@
 # Built-in hooks: dangerous_command, file_protection, syntax_check, session_notify, session_start, file_tracking, guardian
 # enabled: false to disable without removing
 
+version: 1
+
 hooks:
   pre_tool_use:
     - name: dangerous_command

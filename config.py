@@ -1,6 +1,12 @@
 import sys
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+
+# Project root — the directory containing this file
+_PROJECT_ROOT = Path(__file__).parent
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -21,38 +27,38 @@ class Settings(BaseSettings):
     mistral_api_key: str = ""
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""
-    tts_provider: str = "edge"              # "edge", "elevenlabs", "auto"
+    tts_provider: str = "edge"  # "edge", "elevenlabs", "auto"
     tts_voice_ru: str = "ru-RU-SvetlanaNeural"
     tts_voice_en: str = "en-US-EmmaMultilingualNeural"
     tts_rate: str = "+20%"
     voice_responses: bool = False
 
     # STT
-    stt_provider: str = "groq"             # "groq" or "speechmatics"
+    stt_provider: str = "groq"  # "groq" or "speechmatics"
     speechmatics_api_key: str = ""
 
-    # Supabase (cloud storage)
-    supabase_url: str = ""
-    supabase_key: str = ""
-    storage_backend: str = "auto"       # "supabase", "sqlite", "auto"
+    # Storage (SQLite only)
+    storage_backend: str = "sqlite"
 
     # Context management
-    context_max_messages: int = 30      # before summarization triggers
-    summary_batch_size: int = 20        # how many messages to summarize at once
+    context_max_messages: int = 30  # before summarization triggers
+    summary_batch_size: int = 20  # how many messages to summarize at once
 
     # Briefing
-    default_city: str = "Ekaterinburg"   # city for weather in startup briefing
+    default_city: str = "Ekaterinburg"  # city for weather in startup briefing
     briefing_enabled: bool = True
 
     # Symbiont monitors
-    monitor_system_interval: int = 30   # minutes
+    monitor_system_interval: int = 30  # minutes
     monitor_crypto_interval: int = 15
     monitor_news_interval: int = 60
     crypto_alert_threshold: float = 5.0  # % change
 
     # Content feeds
     nasa_api_key: str = ""
-    reddit_subreddits: str = "programming,technology,pathofexile,MachineLearning,selfhosted"
+    reddit_subreddits: str = (
+        "programming,technology,pathofexile,MachineLearning,selfhosted"
+    )
     hn_keywords: str = "LLM,AI,GPT,Claude,Machine Learning,Neural"
     arxiv_categories: str = "cs.AI,cs.CL"
     mood_check_time: str = "21:00"
@@ -63,16 +69,55 @@ class Settings(BaseSettings):
     subagent_timeout: int = 120
     subagent_enabled: bool = True
 
+    # Memory & Soul
+    memory_extraction_enabled: bool = True
+    core_memory_max_tokens: int = 800
+    soul_enabled: bool = True
+    soul_reflection_time: str = "23:00"
+    soul_mood_adaptation: bool = True
+
     # Guardian (protective core)
     guardian_enabled: bool = True
     guardian_auto_push: bool = True
+
+    # Claude Code integration
+    claude_model: str = (
+        ""  # "sonnet", "opus", "haiku", or full ID like "claude-sonnet-4-6"
+    )
+    claude_system_prompt: str = ""  # Custom system prompt (empty = default)
 
     # Web interface
     web_port: int = 8765
     web_auth_token: str = ""
 
+    # Data directory — override via env NEXUS_DATA_DIR for Docker/custom deploys
+    nexus_data_dir: str = ""
+
+
 try:
     settings = Settings()
 except Exception as e:
-    print(f"Failed to load settings: {e}\nCheck your .env file and required variables.", file=sys.stderr)
+    print(
+        f"Failed to load settings: {e}\nCheck your .env file and required variables.",
+        file=sys.stderr,
+    )
     sys.exit(1)
+
+
+# --- Path helpers (single source of truth for all data paths) ---
+
+def get_data_dir() -> Path:
+    """Return the data directory. Respects NEXUS_DATA_DIR env / setting."""
+    if settings.nexus_data_dir:
+        return Path(settings.nexus_data_dir)
+    return _PROJECT_ROOT / "data"
+
+
+def get_db_path() -> Path:
+    """Return the path to nexus.db."""
+    return get_data_dir() / "nexus.db"
+
+
+def get_config_path(filename: str) -> Path:
+    """Return path to a config file inside data/. E.g. get_config_path('models.yaml')."""
+    return get_data_dir() / filename

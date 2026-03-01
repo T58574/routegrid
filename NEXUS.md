@@ -11,7 +11,7 @@
 - `config.py` — Pydantic settings from .env
 - `core/` — orchestrator (ReAct loop), planner (multi-step), router (provider selection), context, subagent
 - `providers/` — LLM providers: GenericOpenAI (Groq, Cerebras, OpenRouter, etc.), Anthropic, Gemini. Config in `data/models.yaml`
-- `tools/` — 50+ LLM-callable tools, group-based filtering, registry
+- `tools/` — 37+ LLM-callable tools (+ MCP external), group-based filtering, registry
 - `audio/` — STT (Groq Whisper), TTS (edge-tts + ElevenLabs)
 - `memory/` — SQLite + FTS5, summarizer, storage backends, graph_builder
 - `interfaces/` — web_server (FastAPI + WS), notifier (WebSocket + Telegram), telegram_bot

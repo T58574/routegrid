@@ -1,35 +1,30 @@
-"""SQLite storage backend using aiosqlite with FTS5 search."""
+"""SQLite storage backend using aiosqlite with FTS5 search.
+
+Uses the shared connection pool from memory.db — no separate DB path or lock.
+"""
 
 import json
 import logging
-import os
 
-import aiosqlite
-
+from memory.db import get_connection
 from memory.storage.base import StorageBackend
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "nexus.db")
+# Default TTL for memories (days). 0 = no expiry.
+DEFAULT_TTL_DAYS = 0
 
 
 class SQLiteBackend(StorageBackend):
-    """Local SQLite backend with FTS5 full-text search."""
+    """Local SQLite backend with FTS5 full-text search, TTL, and eviction."""
 
     def __init__(self):
         self._initialized = False
 
-    async def _get_conn(self) -> aiosqlite.Connection:
-        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-        db = await aiosqlite.connect(DB_PATH)
-        await db.execute("PRAGMA journal_mode=WAL")
-        await db.execute("PRAGMA foreign_keys=ON")
-        return db
-
     async def initialize(self) -> None:
         if self._initialized:
             return
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             await db.executescript("""
                 CREATE TABLE IF NOT EXISTS memories (
@@ -37,6 +32,10 @@ class SQLiteBackend(StorageBackend):
                     content TEXT NOT NULL,
                     category TEXT DEFAULT 'general',
                     importance INTEGER DEFAULT 5,
+                    access_count INTEGER DEFAULT 0,
+                    last_accessed TIMESTAMP DEFAULT NULL,
+                    ttl_days INTEGER DEFAULT 0,
+                    pinned INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
@@ -83,6 +82,18 @@ class SQLiteBackend(StorageBackend):
                     INSERT INTO memories_fts(rowid, content, category) VALUES (new.id, new.content, new.category);
                 END;
             """)
+            # Add columns if missing (safe for existing DBs)
+            for col, typedef in [
+                ("access_count", "INTEGER DEFAULT 0"),
+                ("last_accessed", "TIMESTAMP DEFAULT NULL"),
+                ("ttl_days", "INTEGER DEFAULT 0"),
+                ("pinned", "INTEGER DEFAULT 0"),
+            ]:
+                try:
+                    await db.execute(f"ALTER TABLE memories ADD COLUMN {col} {typedef}")
+                except Exception:
+                    pass  # Column already exists
+
             await db.commit()
             self._initialized = True
             logger.info("SQLite backend initialized")
@@ -91,12 +102,13 @@ class SQLiteBackend(StorageBackend):
 
     # ── Memories ──
 
-    async def save_memory(self, content: str, category: str = "general", importance: int = 5) -> int:
-        db = await self._get_conn()
+    async def save_memory(self, content: str, category: str = "general",
+                          importance: int = 5, ttl_days: int = 0) -> int:
+        db = await get_connection()
         try:
             cursor = await db.execute(
-                "INSERT INTO memories (content, category, importance) VALUES (?, ?, ?)",
-                (content, category, importance),
+                "INSERT INTO memories (content, category, importance, ttl_days) VALUES (?, ?, ?, ?)",
+                (content, category, importance, ttl_days or DEFAULT_TTL_DAYS),
             )
             await db.commit()
             return cursor.lastrowid
@@ -104,16 +116,24 @@ class SQLiteBackend(StorageBackend):
             await db.close()
 
     async def search_memories(self, query: str, limit: int = 5) -> list[dict]:
-        db = await self._get_conn()
+        """FTS5 search. Automatically skips expired (TTL) memories and bumps access count."""
+        db = await get_connection()
         try:
+            # Filter out expired memories: ttl_days > 0 AND created_at + ttl older than now
+            ttl_filter = (
+                "AND (m.pinned = 1 OR m.ttl_days = 0 "
+                "OR datetime(m.created_at, '+' || m.ttl_days || ' days') > datetime('now'))"
+            )
             try:
                 cursor = await db.execute(
-                    """
-                    SELECT m.id, m.content, m.category, m.importance, m.created_at
+                    f"""
+                    SELECT m.id, m.content, m.category, m.importance, m.created_at,
+                           m.access_count, m.pinned
                     FROM memories m
                     JOIN memories_fts fts ON m.id = fts.rowid
                     WHERE memories_fts MATCH ?
-                    ORDER BY m.importance DESC, m.created_at DESC
+                    {ttl_filter}
+                    ORDER BY m.importance DESC, m.access_count DESC, m.created_at DESC
                     LIMIT ?
                     """,
                     (query, limit),
@@ -121,20 +141,37 @@ class SQLiteBackend(StorageBackend):
             except Exception:
                 # FTS match can fail on special characters, fall back to LIKE
                 cursor = await db.execute(
-                    "SELECT id, content, category, importance, created_at FROM memories "
-                    "WHERE content LIKE ? ORDER BY importance DESC LIMIT ?",
+                    f"SELECT id, content, category, importance, created_at, access_count, pinned "
+                    f"FROM memories WHERE content LIKE ? {ttl_filter.replace('m.', '')} "
+                    f"ORDER BY importance DESC LIMIT ?",
                     (f"%{query}%", limit),
                 )
             rows = await cursor.fetchall()
+
+            # Bump access counts for returned results
+            ids = [r[0] for r in rows]
+            if ids:
+                placeholders = ",".join("?" for _ in ids)
+                await db.execute(
+                    f"UPDATE memories SET access_count = access_count + 1, "
+                    f"last_accessed = datetime('now') WHERE id IN ({placeholders})",
+                    ids,
+                )
+                await db.commit()
+
             return [
-                {"id": r[0], "content": r[1], "category": r[2], "importance": r[3], "created_at": r[4]}
+                {
+                    "id": r[0], "content": r[1], "category": r[2],
+                    "importance": r[3], "created_at": r[4],
+                    "access_count": r[5], "pinned": r[6],
+                }
                 for r in rows
             ]
         finally:
             await db.close()
 
     async def delete_memory(self, memory_id: int) -> bool:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
             await db.commit()
@@ -142,10 +179,79 @@ class SQLiteBackend(StorageBackend):
         finally:
             await db.close()
 
+    async def evict_expired(self) -> int:
+        """Delete memories past their TTL (but never pinned ones). Returns count deleted."""
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "DELETE FROM memories WHERE pinned = 0 AND ttl_days > 0 "
+                "AND datetime(created_at, '+' || ttl_days || ' days') <= datetime('now')"
+            )
+            await db.commit()
+            return cursor.rowcount
+        finally:
+            await db.close()
+
+    async def evict_lfu(self, keep: int = 500) -> int:
+        """Evict least-frequently-used memories beyond `keep` count.
+
+        Never evicts pinned memories. Uses access_count as the LFU metric.
+        """
+        db = await get_connection()
+        try:
+            cursor = await db.execute("SELECT COUNT(*) FROM memories")
+            total = (await cursor.fetchone())[0]
+            if total <= keep:
+                return 0
+
+            # Delete least accessed, unpinned memories
+            to_delete = total - keep
+            cursor = await db.execute(
+                "DELETE FROM memories WHERE id IN ("
+                "  SELECT id FROM memories WHERE pinned = 0 "
+                "  ORDER BY access_count ASC, importance ASC, created_at ASC "
+                "  LIMIT ?"
+                ")",
+                (to_delete,),
+            )
+            await db.commit()
+            return cursor.rowcount
+        finally:
+            await db.close()
+
+    async def get_stats(self) -> dict:
+        """Return storage statistics for observability."""
+        db = await get_connection()
+        try:
+            stats = {}
+            cursor = await db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(content)), 0) FROM memories")
+            row = await cursor.fetchone()
+            stats["memories_total"] = row[0]
+            stats["memories_size_bytes"] = row[1]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM memories WHERE pinned = 1")
+            stats["memories_pinned"] = (await cursor.fetchone())[0]
+
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM memories WHERE ttl_days > 0 "
+                "AND datetime(created_at, '+' || ttl_days || ' days') <= datetime('now') AND pinned = 0"
+            )
+            stats["memories_expired"] = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM conversations")
+            stats["conversations_total"] = (await cursor.fetchone())[0]
+
+            cursor = await db.execute("SELECT COUNT(*) FROM summaries")
+            stats["summaries_total"] = (await cursor.fetchone())[0]
+
+            return stats
+        finally:
+            await db.close()
+
     # ── Conversations ──
 
     async def save_message(self, role: str, content: str, session_id: str = "default") -> None:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             await db.execute(
                 "INSERT INTO conversations (role, content, session_id) VALUES (?, ?, ?)",
@@ -156,7 +262,7 @@ class SQLiteBackend(StorageBackend):
             await db.close()
 
     async def get_recent_messages(self, n: int = 20, session_id: str = "default") -> list[dict]:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute(
                 "SELECT role, content, created_at FROM conversations "
@@ -172,7 +278,7 @@ class SQLiteBackend(StorageBackend):
             await db.close()
 
     async def clear_session(self, session_id: str = "default") -> int:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute(
                 "DELETE FROM conversations WHERE session_id = ?", (session_id,)
@@ -185,7 +291,7 @@ class SQLiteBackend(StorageBackend):
     # ── Summaries ──
 
     async def save_summary(self, session_id: str, summary: str, msg_range: str = "") -> int:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute(
                 "INSERT INTO summaries (session_id, summary, message_range) VALUES (?, ?, ?)",
@@ -197,7 +303,7 @@ class SQLiteBackend(StorageBackend):
             await db.close()
 
     async def get_summaries(self, session_id: str = "default", limit: int = 5) -> list[dict]:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute(
                 "SELECT id, session_id, summary, message_range, created_at FROM summaries "
@@ -215,7 +321,7 @@ class SQLiteBackend(StorageBackend):
     # ── Preferences ──
 
     async def get_preferences(self) -> dict:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             cursor = await db.execute(
                 "SELECT preferences FROM user_preferences WHERE user_id = 'default'"
@@ -228,7 +334,7 @@ class SQLiteBackend(StorageBackend):
             await db.close()
 
     async def update_preferences(self, prefs: dict) -> None:
-        db = await self._get_conn()
+        db = await get_connection()
         try:
             # Merge with existing
             cursor = await db.execute(

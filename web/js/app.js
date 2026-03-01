@@ -1,6 +1,6 @@
 window.NexusApp = (function() {
     let currentSection = 'home';
-    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress', 'hooks', 'pipelines'];
+    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress', 'hooks', 'pipelines', 'claude-settings'];
     function init() {
         // Footer nav tabs
         document.querySelectorAll('.footer-tab').forEach(function(tab) {
@@ -51,6 +51,7 @@ window.NexusApp = (function() {
         NexusAPI.connectChat({
             onChunk: function(chunk) { NexusChat.onChunk(chunk); },
             onTool: function(tool) { NexusChat.onTool(tool); },
+            onClaudeTool: function(tool) { NexusChat.onClaudeTool(tool); },
             onDone: function(data) { NexusChat.onDone(data); },
             onSessionNamed: function(data) { NexusChat.onSessionNamed(data); },
             onError: function(err) { NexusChat.onError(err); },
@@ -158,6 +159,7 @@ window.NexusApp = (function() {
             case 'progress':     NexusProgress.render(content); break;
             case 'hooks':        NexusDashboard.renderHooks(content); break;
             case 'pipelines':    NexusDashboard.renderPipelines(content); break;
+            case 'claude-settings': NexusClaudeSettings.render(content); break;
         }
     }
 

@@ -15,6 +15,7 @@ class PlanStep:
     status: str = "pending"  # pending, in_progress, completed, failed
     result: str = ""
     tools_hint: list[str] = field(default_factory=list)
+    complexity: str = "medium"  # heavy, medium, light
 
 
 @dataclass
@@ -59,7 +60,7 @@ class AgentPlan:
         return {
             "task": self.task,
             "steps": [
-                {"id": s.id, "description": s.description, "status": s.status}
+                {"id": s.id, "description": s.description, "status": s.status, "complexity": s.complexity}
                 for s in self.steps
             ],
             "status": self.status,
@@ -71,7 +72,7 @@ class AgentPlan:
         icons = {"pending": "○", "in_progress": "▶", "completed": "✓", "failed": "✗"}
         lines = [f"Plan: {self.task[:120]}"]
         for s in self.steps:
-            lines.append(f"  {icons.get(s.status, '○')} Step {s.id}: {s.description}")
+            lines.append(f"  {icons.get(s.status, '○')} Step {s.id} [{s.complexity}]: {s.description}")
         step = self.current_step
         if step:
             lines.append(f"\nNOW EXECUTE step {step.id}: {step.description}")
@@ -114,9 +115,22 @@ _SIMPLE_TASK_PATTERNS = [
     "как устроен", "как работает", "что можно", "что нужно", "опиши",
 ]
 
+def complexity_to_routing(complexity: str) -> tuple[int, bool]:
+    """Map step complexity to (max_tier, prefer_light)."""
+    if complexity == "heavy":
+        return (1, False)
+    if complexity == "light":
+        return (3, True)
+    return (2, False)  # medium
+
+
 _PLAN_GEN_PROMPT = """Break this task into 2-5 concrete steps. Each step = one clear action.
+For each step, classify "complexity":
+- "heavy": deep reasoning, code writing, analysis, creative synthesis
+- "medium": structured search, comparison, summarization
+- "light": simple lookup (weather, time, single read, basic API call)
 Return ONLY valid JSON:
-{{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"]}}]}}
+{{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"], "complexity": "medium"}}]}}
 
 Available tools: {tools}
 Task: {task}"""
@@ -197,14 +211,17 @@ class AgentPlanner:
             if not steps_data or len(steps_data) > 7:
                 return None
 
-            steps = [
-                PlanStep(
+            steps = []
+            for i, s in enumerate(steps_data):
+                complexity = s.get("complexity", "medium")
+                if complexity not in ("heavy", "medium", "light"):
+                    complexity = "medium"
+                steps.append(PlanStep(
                     id=i + 1,
                     description=s.get("description", f"Step {i + 1}"),
                     tools_hint=s.get("tools_hint", []),
-                )
-                for i, s in enumerate(steps_data)
-            ]
+                    complexity=complexity,
+                ))
 
             plan = AgentPlan(task=text[:200], steps=steps)
             plan.steps[0].status = "in_progress"
@@ -289,11 +306,15 @@ class AgentPlanner:
                     continue
                 steps = []
                 for sd in steps_data[:4]:
+                    complexity = sd.get("complexity", "medium")
+                    if complexity not in ("heavy", "medium", "light"):
+                        complexity = "medium"
                     steps.append(ParallelPlanStep(
                         id=step_id,
                         description=sd.get("description", f"Step {step_id}"),
                         group_id=gi + 1,
                         tools_hint=sd.get("tools_hint", []),
+                        complexity=complexity,
                     ))
                     step_id += 1
                 groups.append(ExecutionGroup(id=gi + 1, steps=steps))
@@ -322,6 +343,7 @@ class ParallelPlanStep:
     status: str = "pending"  # pending, in_progress, completed, failed
     result: str = ""
     error: str = ""
+    complexity: str = "medium"  # heavy, medium, light
 
 
 @dataclass
@@ -360,6 +382,7 @@ class ParallelPlan:
                             "description": s.description,
                             "status": s.status,
                             "group_id": s.group_id,
+                            "complexity": s.complexity,
                         }
                         for s in g.steps
                     ],
@@ -373,9 +396,14 @@ _PARALLEL_PLAN_PROMPT = """Analyze this task and split it into groups of steps.
 Steps WITHIN a group can run in PARALLEL (they are independent).
 Groups run SEQUENTIALLY (group 2 waits for group 1).
 
+For each step, classify "complexity":
+- "heavy": deep reasoning, code writing, analysis, creative synthesis
+- "medium": structured search, comparison, summarization
+- "light": simple lookup (weather, time, single read, basic API call)
+
 Return ONLY valid JSON:
 {{"groups": [
-  {{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"]}}]}}
+  {{"steps": [{{"description": "what to do", "tools_hint": ["tool_name"], "complexity": "medium"}}]}}
 ]}}
 
 Rules:

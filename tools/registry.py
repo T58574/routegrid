@@ -47,7 +47,7 @@ class Tool:
 # Core tools -- always sent to LLM
 _CORE_TOOLS = {
     "web_search", "execute_shell", "read_file",
-    "fetch_webpage", "notes", "reminders",
+    "fetch_webpage", "notes", "reminders", "memory",
 }
 
 # Tool groups -- enabled/disabled via web UI
@@ -209,6 +209,7 @@ class ToolRegistry:
             web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
             factory_tools, ssh_setup, verify, pipeline_tool,
+            memory_tools,
         )
 
         modules = [
@@ -217,6 +218,7 @@ class ToolRegistry:
             web_reader, weather, currency, news, shell,
             notes, reminders, symbiont_tools, feed_tools,
             factory_tools, ssh_setup, verify, pipeline_tool,
+            memory_tools,
         ]
         for module in modules:
             if hasattr(module, "get_tool_definitions"):

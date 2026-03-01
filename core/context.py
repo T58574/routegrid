@@ -57,6 +57,8 @@ class ConversationContext:
         self._project_root: str = ""  # project root for NEXUS.md reloading
         self._working_project_md: str = ""  # dynamic working project CLAUDE.md
         self._working_project_root: str = ""  # root of currently loaded working project
+        self._core_memory_context: str = ""  # cached core memory for system prompt
+        self._soul_context: str = ""  # cached soul/personality context
         # Strategic compaction tracking
         self._tool_call_count: int = 0
         self._edit_call_count: int = 0
@@ -166,7 +168,13 @@ class ConversationContext:
         return total_chars // 4
 
     async def maybe_summarize(self) -> None:
-        """Summarize old messages if context exceeds max_messages or token estimate."""
+        """Summarize old messages if context exceeds max_messages or token estimate.
+
+        Non-destructive: originals are already persisted in the DB via save_message().
+        This only removes messages from the in-memory context window, replacing them
+        with a compact summary. Summaries are saved with a msg_range reference so
+        originals can be recovered from the conversations/session_messages tables.
+        """
         if not self.summarizer:
             return
         token_estimate = self.get_context_token_estimate()
@@ -193,6 +201,7 @@ class ConversationContext:
             return
 
         # Phase 2: LLM summarization for remaining overflow
+        # Originals stay in DB — we only evict from in-memory context
         batch_size = max(len(self.messages) - self.max_messages, len(self.messages) // 3)
         to_summarize = self.messages[:batch_size]
         remaining = self.messages[batch_size:]
@@ -213,8 +222,10 @@ class ConversationContext:
                 self._summaries.append(summary)
                 if self.storage:
                     try:
+                        # Save with clear range reference for traceability
+                        msg_range = f"batch_{len(self._summaries)}_msgs_{len(msgs_for_summary)}"
                         await self.storage.save_summary(
-                            "default", summary, f"{len(self._summaries)}"
+                            "default", summary, msg_range
                         )
                     except Exception as e:
                         logger.warning(f"Failed to save summary: {e}")
@@ -247,6 +258,14 @@ class ConversationContext:
             time=now.strftime("%H:%M"),
             tool_count=self.tool_count,
         )
+
+        # Add soul/personality context (identity + adaptive tone + relationship)
+        if self._soul_context:
+            system_content += f"\n\n{self._soul_context}"
+
+        # Add core memory (always in context — user profile, persona notes, goals)
+        if self._core_memory_context:
+            system_content += f"\n\n<core_memory>\n{self._core_memory_context}\n</core_memory>"
 
         # Add summaries of past conversations
         if self._summaries:
@@ -353,6 +372,26 @@ class ConversationContext:
                 self._habits_context = await engine.habit_tracker.get_habits_context()
         except Exception as e:
             logger.warning(f"Failed to refresh symbiont context: {e}")
+
+    async def refresh_core_memory(self, core_memory_mgr) -> None:
+        """Refresh cached core memory for system prompt injection."""
+        try:
+            from config import settings
+            # Convert token budget to approximate char budget (4 chars ≈ 1 token)
+            max_chars = getattr(settings, "core_memory_max_tokens", 800) * 4
+            self._core_memory_context = core_memory_mgr.get_context_string(max_chars=max_chars)
+        except Exception as e:
+            logger.warning(f"Failed to refresh core memory: {e}")
+
+    async def refresh_soul_context(self, soul_engine, user_message: str = "") -> None:
+        """Refresh cached soul/personality context with sentiment detection."""
+        try:
+            sentiment = None
+            if user_message:
+                sentiment = soul_engine.detect_sentiment(user_message)
+            self._soul_context = soul_engine.render_soul_block(sentiment)
+        except Exception as e:
+            logger.warning(f"Failed to refresh soul context: {e}")
 
     def track_tool_call(self, tool_name: str) -> None:
         """Track tool usage. Sets _needs_compaction flag when threshold reached."""

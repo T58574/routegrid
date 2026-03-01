@@ -5,7 +5,13 @@ from typing import AsyncGenerator, Optional
 
 from openai import AsyncOpenAI
 
-from providers.base import BaseProvider, Message, CompletionResult, TaskType, content_to_str
+from providers.base import (
+    BaseProvider,
+    Message,
+    CompletionResult,
+    TaskType,
+    content_to_str,
+)
 from providers.quirks import Quirk
 
 logger = logging.getLogger(__name__)
@@ -18,7 +24,7 @@ class OpenAIProviderConfig:
     api_key: str
     supports_streaming: bool = False
     supports_tools: bool = True
-    model_chains: dict = field(default_factory=dict)        # TaskType -> list[str]
+    model_chains: dict = field(default_factory=dict)  # TaskType -> list[str]
     model_chains_light: dict = field(default_factory=dict)  # TaskType -> list[str]
     extra_headers: dict = field(default_factory=dict)
     extra_body: dict = field(default_factory=dict)
@@ -56,20 +62,26 @@ class GenericOpenAIProvider(BaseProvider):
         choice = response.choices[0]
 
         if getattr(choice, "finish_reason", None) == "error":
-            error_msg = (choice.message.content or "") if hasattr(choice, "message") else "Unknown error"
+            error_msg = (
+                (choice.message.content or "")
+                if hasattr(choice, "message")
+                else "Unknown error"
+            )
             raise RuntimeError(f"{self.name} error: {error_msg}")
 
         tool_calls = []
         if choice.message.tool_calls:
             for tc in choice.message.tool_calls:
-                tool_calls.append({
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
-                })
+                tool_calls.append(
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                )
 
         return CompletionResult(
             content=choice.message.content or "",
@@ -82,6 +94,9 @@ class GenericOpenAIProvider(BaseProvider):
 
     def is_available(self) -> bool:
         if not self.client.api_key:
+            return False
+        # Daily limit exhaustion — provider is dead until cooldown expires
+        if getattr(self, "_exhausted_until", 0) > time.time():
             return False
         return all(q.check_available() for q in self._quirks)
 
@@ -98,6 +113,7 @@ class GenericOpenAIProvider(BaseProvider):
         model: str,
         tools: Optional[list] = None,
         stream: bool = False,
+        _rotation_depth: int = 0,
     ) -> CompletionResult:
         vision_models = self._vision_models()
         is_vision = model in vision_models
@@ -128,13 +144,46 @@ class GenericOpenAIProvider(BaseProvider):
                     return result
 
             error_str = str(e).lower()
-            is_rate_limit = "429" in error_str or "rate_limit" in error_str or "rate" in error_str
-            if is_rate_limit:
+
+            # Daily/long-term rate limit — provider is exhausted, no point retrying any model
+            is_daily_exhausted = (
+                ("duration_s" in error_str and "86400" in error_str)
+                or ("would exceed" in error_str and "rate limit" in error_str)
+                or (
+                    "daily" in error_str
+                    and ("limit" in error_str or "quota" in error_str)
+                )
+            )
+            if is_daily_exhausted:
+                self._exhausted_until = time.time() + 3600  # dead for 1 hour
+                logger.warning(
+                    f"{self.name}: daily limit exhausted, disabling provider for 1h"
+                )
+                raise
+
+            # Message payload too large for model context — don't chain-rotate
+            is_too_large = (
+                "request too large" in error_str and "rate limit" not in error_str
+            )
+            if is_too_large:
+                self._set_model_cooldown(model, 60)
+                logger.warning(
+                    f"{self.name}: request too large for {model}, not chain-rotating"
+                )
+                raise
+
+            # Temporary rate limit (429/TPM) — try next model in chain (once)
+            is_rate_limit = "429" in error_str or "rate_limit" in error_str
+            if is_rate_limit and _rotation_depth < 1:
                 self._set_model_cooldown(model, 60)
                 next_model = self._get_next_model(model)
                 if next_model:
-                    logger.info(f"{self.name}: model {model} rate limited, rotating to {next_model}")
-                    return await self.complete(messages, next_model, tools, stream)
+                    logger.info(
+                        f"{self.name}: model {model} rate limited, rotating to {next_model}"
+                    )
+                    return await self.complete(
+                        messages, next_model, tools, stream, _rotation_depth + 1
+                    )
             raise
 
         for quirk in self._quirks:
@@ -161,7 +210,9 @@ class GenericOpenAIProvider(BaseProvider):
         if self._extra_body:
             kwargs["extra_body"] = self._extra_body
 
-        response_stream = await self.client.chat.completions.create(**kwargs, timeout=45)
+        response_stream = await self.client.chat.completions.create(
+            **kwargs, timeout=45
+        )
 
         try:
             async for chunk in response_stream:
@@ -173,6 +224,7 @@ class GenericOpenAIProvider(BaseProvider):
 
     async def health_check(self) -> dict:
         import httpx
+
         start = time.time()
         try:
             # Lightweight HTTP ping — don't use SDK's models.list() which many providers
@@ -186,9 +238,17 @@ class GenericOpenAIProvider(BaseProvider):
             # 401/403 = auth issue, 404/405 = endpoint unsupported — all mean server is up
             if resp.status_code < 500:
                 return {"ok": True, "latency_ms": latency, "error": None}
-            return {"ok": False, "latency_ms": latency, "error": f"HTTP {resp.status_code}"}
+            return {
+                "ok": False,
+                "latency_ms": latency,
+                "error": f"HTTP {resp.status_code}",
+            }
         except Exception as e:
-            return {"ok": False, "latency_ms": int((time.time() - start) * 1000), "error": str(e)[:200]}
+            return {
+                "ok": False,
+                "latency_ms": int((time.time() - start) * 1000),
+                "error": str(e)[:200],
+            }
 
     async def transcribe(self, audio_path: str, language: str = "ru") -> str:
         stt_chain = self.MODEL_CHAINS.get(TaskType.STT, [])

@@ -13,12 +13,13 @@ class StorageBackend(ABC):
     # ── Memories ──
 
     @abstractmethod
-    async def save_memory(self, content: str, category: str = "general", importance: int = 5) -> int:
+    async def save_memory(self, content: str, category: str = "general",
+                          importance: int = 5, ttl_days: int = 0) -> int:
         """Save a long-term memory. Returns the memory ID."""
 
     @abstractmethod
     async def search_memories(self, query: str, limit: int = 5) -> list[dict]:
-        """Full-text search over memories. Returns list of dicts with id, content, category, importance, created_at."""
+        """Full-text search over memories. Returns list of dicts."""
 
     @abstractmethod
     async def delete_memory(self, memory_id: int) -> bool:
@@ -57,3 +58,17 @@ class StorageBackend(ABC):
     @abstractmethod
     async def update_preferences(self, prefs: dict) -> None:
         """Merge prefs into stored preferences."""
+
+    # ── Maintenance ──
+
+    async def evict_expired(self) -> int:
+        """Delete memories past their TTL. Returns count deleted."""
+        return 0
+
+    async def evict_lfu(self, keep: int = 500) -> int:
+        """Evict least-frequently-used memories beyond keep count."""
+        return 0
+
+    async def get_stats(self) -> dict:
+        """Return storage statistics for observability."""
+        return {}

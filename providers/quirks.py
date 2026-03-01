@@ -16,7 +16,9 @@ class Quirk:
     def __init__(self, config: dict):
         pass
 
-    async def on_error(self, provider, error, model, formatted_msgs, kwargs) -> Optional[CompletionResult]:
+    async def on_error(
+        self, provider, error, model, formatted_msgs, kwargs
+    ) -> Optional[CompletionResult]:
         """Handle a request error. Return CompletionResult to use, or None to pass to next handler."""
         return None
 
@@ -40,7 +42,9 @@ class Quirk:
 class ToolUseFailedRetry(Quirk):
     """Groq-specific: retry on tool_use_failed error."""
 
-    async def on_error(self, provider, error, model, formatted_msgs, kwargs) -> Optional[CompletionResult]:
+    async def on_error(
+        self, provider, error, model, formatted_msgs, kwargs
+    ) -> Optional[CompletionResult]:
         error_str = str(error)
         if "tool_use_failed" not in error_str:
             return None
@@ -55,11 +59,20 @@ class ToolUseFailedRetry(Quirk):
             return provider._build_result(response, model)
         else:
             from providers.base import TaskType
-            task_type = getattr(provider, '_last_task_type', TaskType.CHAT)
-            chain = provider.MODEL_CHAINS.get(task_type, provider.MODEL_CHAINS.get(TaskType.CHAT, []))
+
+            task_type = getattr(provider, "_last_task_type", TaskType.CHAT)
+            chain = provider.MODEL_CHAINS.get(
+                task_type, provider.MODEL_CHAINS.get(TaskType.CHAT, [])
+            )
             heavy_model = chain[0] if chain else None
-            if heavy_model and model != heavy_model:
-                logger.warning(f"tool_use_failed on {model}, retrying with {heavy_model}")
+            if (
+                heavy_model
+                and model != heavy_model
+                and not provider._is_model_on_cooldown(heavy_model)
+            ):
+                logger.warning(
+                    f"tool_use_failed on {model}, retrying with {heavy_model}"
+                )
                 retry_kwargs = dict(kwargs)
                 retry_kwargs["model"] = heavy_model
                 response = await provider.client.chat.completions.create(**retry_kwargs)
@@ -75,14 +88,18 @@ class TPMShortRetry(Quirk):
     def _parse_tpm_retry_seconds(error_msg: str) -> Optional[float]:
         if "tokens" not in error_msg.lower():
             return None
-        match = re.search(r"try again in (\d+(?:\.\d+)?)(ms|s)", error_msg, re.IGNORECASE)
+        match = re.search(
+            r"try again in (\d+(?:\.\d+)?)(ms|s)", error_msg, re.IGNORECASE
+        )
         if not match:
             return None
         value = float(match.group(1))
         unit = match.group(2).lower()
         return value / 1000 if unit == "ms" else value
 
-    async def on_error(self, provider, error, model, formatted_msgs, kwargs) -> Optional[CompletionResult]:
+    async def on_error(
+        self, provider, error, model, formatted_msgs, kwargs
+    ) -> Optional[CompletionResult]:
         error_str = str(error)
         if "429" not in error_str and "rate_limit" not in error_str.lower():
             return None
@@ -116,8 +133,12 @@ class DailyRequestTracker(Quirk):
         self._reset_if_needed()
         self._count += 1
         try:
-            if hasattr(response, "_raw_response") and hasattr(response._raw_response, "headers"):
-                remaining = dict(response._raw_response.headers).get("x-ratelimit-remaining-requests")
+            if hasattr(response, "_raw_response") and hasattr(
+                response._raw_response, "headers"
+            ):
+                remaining = dict(response._raw_response.headers).get(
+                    "x-ratelimit-remaining-requests"
+                )
                 if remaining is not None:
                     self._remaining = int(remaining)
         except (AttributeError, ValueError, TypeError):
@@ -153,7 +174,9 @@ class DailyTokenTracker(Quirk):
     def on_response(self, provider, response) -> None:
         self._reset_if_needed()
         if response.usage:
-            self._tokens += (response.usage.prompt_tokens or 0) + (response.usage.completion_tokens or 0)
+            self._tokens += (response.usage.prompt_tokens or 0) + (
+                response.usage.completion_tokens or 0
+            )
 
     def check_available(self) -> bool:
         self._reset_if_needed()
@@ -182,7 +205,9 @@ class TPMTracker(Quirk):
 
     def on_response(self, provider, response) -> None:
         if response.usage:
-            total = (response.usage.prompt_tokens or 0) + (response.usage.completion_tokens or 0)
+            total = (response.usage.prompt_tokens or 0) + (
+                response.usage.completion_tokens or 0
+            )
             self._log.append((time.time(), total))
 
     def has_tpm_budget(self, estimated_tokens: int) -> bool:
@@ -190,7 +215,9 @@ class TPMTracker(Quirk):
         remaining = self._limit - used
         has_budget = remaining >= estimated_tokens
         if not has_budget:
-            logger.debug(f"TPM budget insufficient: {used}/{self._limit} used, need {estimated_tokens}")
+            logger.debug(
+                f"TPM budget insufficient: {used}/{self._limit} used, need {estimated_tokens}"
+            )
         return has_budget
 
 

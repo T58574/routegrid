@@ -9,7 +9,7 @@ from cli import print_banner, setup_logging, StartupDisplay
 from memory.manager import MemoryManager
 from memory.storage import get_backend
 from memory.summarizer import Summarizer
-from memory.db import get_connection, init_db
+from memory.db import get_connection, init_db, close_pool
 from audio.stt import STTManager
 from audio.tts import TextToSpeech
 from tools.registry import ToolRegistry
@@ -44,6 +44,12 @@ from core.session import StateTracker
 from symbiont.learning import InstinctEngine
 from tools.pipeline_tool import set_pipeline_engine
 from gamification.engine import GamificationEngine
+from memory.core_memory import CoreMemoryManager
+from memory.fact_store import FactStore
+from memory.extractor import MemoryExtractor
+from core.soul import SoulEngine
+from tools.memory_tools import set_memory_refs, set_context_ref
+from scheduler.jobs import set_soul_engine as set_scheduler_soul
 
 logger = logging.getLogger("NEXUS")
 
@@ -60,7 +66,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
 
     session_manager = SessionManager(get_connection)
 
-    # Storage backend (auto-selects Supabase or SQLite)
+    # Storage backend (SQLite)
     storage = await get_backend(settings)
     storage_name = type(storage).__name__.replace("Backend", "")
     startup.step("Storage", detail=storage_name)
@@ -69,6 +75,15 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     memory = MemoryManager(storage=storage)
     await memory.initialize()
     startup.step("Memory")
+
+    # Core memory (self-editable, always in context)
+    core_memory = CoreMemoryManager(get_connection)
+    await core_memory.initialize()
+    startup.step("CoreMemory")
+
+    # Semantic fact store
+    fact_store = FactStore(get_connection)
+    memory.fact_store = fact_store
 
     # Summarizer (provider configured after router is ready)
     summarizer = Summarizer()
@@ -156,6 +171,12 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Load existing summaries from storage
     await context.load_summaries()
 
+    # Memory extractor (LLM-powered fact extraction, fire-and-forget after each exchange)
+    extractor = None
+    if settings.memory_extraction_enabled:
+        extractor = MemoryExtractor(router, fact_store, core_memory)
+        startup.step("MemoryExtractor")
+
     # Translator (input token optimization)
     translator = Translator()
 
@@ -193,6 +214,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         translator=translator,
         hook_manager=hook_manager,
         session_manager=state_tracker,
+        memory_extractor=extractor,
     )
     startup.step("Orchestrator")
 
@@ -230,9 +252,10 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     symbiont_engine.content_manager = content_manager
     set_content_manager(content_manager)
 
-    # Wire notifier into scheduler
-    from scheduler.jobs import set_notifier
+    # Wire notifier and memory_manager into scheduler
+    from scheduler.jobs import set_notifier, set_memory_manager
     set_notifier(notifier)
+    set_memory_manager(memory)
 
     # Initialize SymbiontEngine
     try:
@@ -245,6 +268,28 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         startup.step("Symbiont")
     except Exception as e:
         startup.step("Symbiont", status="warn", detail=str(e))
+
+    # Soul engine (personality, sentiment, relationship)
+    soul_engine = None
+    if settings.soul_enabled:
+        _soul_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "soul.yaml")
+        soul_engine = SoulEngine(get_connection, _soul_path)
+        soul_engine._router = router
+        await soul_engine.initialize()
+        orchestrator.soul_engine = soul_engine
+        await context.refresh_soul_context(soul_engine)
+        startup.step("Soul")
+
+    # Wire memory tool refs
+    set_memory_refs(core_memory, fact_store, memory)
+    set_context_ref(context)
+
+    # Wire soul refs for Web API
+    from interfaces.web_server import set_soul_refs
+    set_soul_refs(core_memory, soul_engine, fact_store)
+
+    # Inject core memory into system prompt
+    await context.refresh_core_memory(core_memory)
 
     # Pipeline engine — sequential sub-agent chains from data/pipelines.yaml
     _pipelines_yaml = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pipelines.yaml")
@@ -279,6 +324,8 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
 
     # Setup scheduler jobs (symbiont monitors, feeds, etc.)
     from scheduler.jobs import setup_scheduler
+    if soul_engine:
+        set_scheduler_soul(soul_engine)
     setup_scheduler(engine=symbiont_engine, content_manager=content_manager)
 
     # Gamification engine — project progress tracking
@@ -367,6 +414,7 @@ async def main_headless():
     finally:
         if state.mcp_manager:
             await state.mcp_manager.stop()
+        await close_pool()
         startup.shutdown()
         if state.scheduler and state.scheduler.running:
             state.scheduler.shutdown(wait=False)

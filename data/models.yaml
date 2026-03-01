@@ -1,21 +1,26 @@
+version: 1
+
 model_metadata:
   # Tier 1 — Moonshot (direct API)
   moonshot-v1-128k:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, long_context]
+    intelligence_score: 70
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   moonshot-v1-32k:
     tier: 2
     context_window: 32768
     capabilities: [chat, coding, tools]
+    intelligence_score: 60
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   moonshot-v1-8k:
     tier: 3
     context_window: 8192
     capabilities: [chat]
+    intelligence_score: 40
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Z.ai (GLM models)
@@ -23,18 +28,21 @@ model_metadata:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, long_context]
+    intelligence_score: 72
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   glm-4.5:
     tier: 2
     context_window: 131072
     capabilities: [chat, coding, tools]
+    intelligence_score: 65
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   glm-4.6:
     tier: 1
     context_window: 131072
     capabilities: [chat, tools, vision]
+    intelligence_score: 68
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
 # Tier 1 — large, capable
@@ -42,36 +50,42 @@ model_metadata:
     tier: 1
     context_window: 32768
     capabilities: [coding, reasoning, tools, long_context]
+    intelligence_score: 70
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   moonshotai/kimi-k2-instruct:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, long_context]
+    intelligence_score: 74
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   llama-3.3-70b-versatile:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 72
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   qwen-3-235b-a22b-instruct-2507:
     tier: 1
     context_window: 8192
     capabilities: [coding, reasoning]
+    intelligence_score: 85
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   gpt-oss-120b:
     tier: 1
     context_window: 32768
     capabilities: [coding, reasoning]
+    intelligence_score: 78
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   gemini-2.0-flash:
     tier: 1
     context_window: 1048576
     capabilities: [coding, reasoning, tools, long_context, vision]
+    intelligence_score: 82
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Tier 2 — medium
@@ -79,30 +93,35 @@ model_metadata:
     tier: 2
     context_window: 131072
     capabilities: [chat, tools, vision]
+    intelligence_score: 58
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   meta-llama/llama-4-maverick-17b-128e-instruct:
     tier: 2
     context_window: 131072
     capabilities: [chat, tools, vision]
+    intelligence_score: 60
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   stepfun/step-3.5-flash:free:
     tier: 2
     context_window: 262144
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 62
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   arcee-ai/trinity-large-preview:free:
     tier: 2
     context_window: 131072
     capabilities: [chat, tools]
+    intelligence_score: 55
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   upstage/solar-pro-3:free:
     tier: 2
     context_window: 131072
     capabilities: [chat, tools]
+    intelligence_score: 52
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Tier 3 — light, fast
@@ -110,36 +129,42 @@ model_metadata:
     tier: 3
     context_window: 131072
     capabilities: [chat]
+    intelligence_score: 40
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   llama3.1-8b:
     tier: 3
     context_window: 8192
     capabilities: [chat]
+    intelligence_score: 40
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   gemini-2.0-flash-lite:
     tier: 3
     context_window: 1048576
     capabilities: [chat, vision]
+    intelligence_score: 38
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   nvidia/nemotron-3-nano-30b-a3b:free:
     tier: 3
     context_window: 262144
     capabilities: [chat, tools]
+    intelligence_score: 55
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   arcee-ai/trinity-mini:free:
     tier: 3
     context_window: 131072
     capabilities: [chat]
+    intelligence_score: 42
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   openrouter/free:
     tier: 3
     context_window: 8192
     capabilities: [chat]
+    intelligence_score: 35
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # SambaNova — fast inference (DeepSeek, Llama, Qwen)
@@ -147,54 +172,63 @@ model_metadata:
     tier: 1
     context_window: 128000
     capabilities: [reasoning, coding]
+    intelligence_score: 92
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   DeepSeek-V3-0324:
     tier: 1
     context_window: 128000
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 88
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   DeepSeek-V3.1:
     tier: 1
     context_window: 128000
     capabilities: [coding, reasoning, tools, long_context]
+    intelligence_score: 90
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   DeepSeek-R1-Distill-Llama-70B:
     tier: 2
     context_window: 128000
     capabilities: [chat, reasoning]
+    intelligence_score: 70
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   Meta-Llama-3.3-70B-Instruct:
     tier: 1
     context_window: 128000
     capabilities: [chat, coding, tools, long_context]
+    intelligence_score: 72
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   Meta-Llama-3.1-8B-Instruct:
     tier: 3
     context_window: 16384
     capabilities: [chat]
+    intelligence_score: 40
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   Llama-4-Maverick-17B-128E-Instruct:
     tier: 2
     context_window: 128000
     capabilities: [chat, tools, vision]
+    intelligence_score: 60
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   Qwen3-235B:
     tier: 1
     context_window: 65536
     capabilities: [coding, reasoning]
+    intelligence_score: 88
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   Qwen3-32B:
     tier: 1
     context_window: 8192
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 70
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Mistral AI — free Experiment plan (1 RPS, 500K TPM)
@@ -202,42 +236,49 @@ model_metadata:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, vision, long_context]
+    intelligence_score: 80
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   mistral-medium-2508:
     tier: 1
     context_window: 131072
     capabilities: [coding, reasoning, tools, vision]
+    intelligence_score: 68
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   devstral-2512:
     tier: 1
     context_window: 131072
     capabilities: [coding, tools, long_context]
+    intelligence_score: 76
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   mistral-small-2506:
     tier: 2
     context_window: 131072
     capabilities: [chat, coding, tools]
+    intelligence_score: 60
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   magistral-medium-2509:
     tier: 1
     context_window: 40960
     capabilities: [reasoning]
+    intelligence_score: 78
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   magistral-small-2509:
     tier: 2
     context_window: 40960
     capabilities: [reasoning]
+    intelligence_score: 62
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   ministral-8b-2512:
     tier: 3
     context_window: 131072
     capabilities: [chat, vision]
+    intelligence_score: 42
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   # Cloudflare Workers AI — 10K neurons/day free
@@ -245,36 +286,42 @@ model_metadata:
     tier: 1
     context_window: 128000
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 78
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast":
     tier: 1
     context_window: 24000
     capabilities: [chat, coding, tools]
+    intelligence_score: 72
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b":
     tier: 1
     context_window: 80000
     capabilities: [reasoning, coding]
+    intelligence_score: 72
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/qwen/qwen3-30b-a3b-fp8":
     tier: 1
     context_window: 32768
     capabilities: [coding, reasoning, tools]
+    intelligence_score: 68
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/mistralai/mistral-small-3.1-24b-instruct":
     tier: 2
     context_window: 128000
     capabilities: [chat, coding, tools, long_context]
+    intelligence_score: 58
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
   "@cf/meta/llama-3.1-8b-instruct-fast":
     tier: 3
     context_window: 8192
     capabilities: [chat]
+    intelligence_score: 40
     input_price_per_1m: 0.0
     output_price_per_1m: 0.0
 
@@ -287,6 +334,7 @@ providers:
     supports_tools: true
     limits:
       daily_requests: 14000  # DAILY_REQUEST_LIMIT
+      daily_tokens: 200000   # DAILY_TOKEN_LIMIT — shared across all models
       tpm: 15000              # TPM_LIMIT — shared across models
     quirks: [tool_use_failed_retry, tpm_short_retry]
     extra_body: {}

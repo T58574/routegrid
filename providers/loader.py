@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from config import settings
+from config import settings, get_config_path
 
 # Load ALL .env vars into os.environ so new providers
 # only need .env + models.yaml — zero Python changes
@@ -51,7 +51,7 @@ def _parse_model_chains(models_dict: dict) -> tuple[dict, dict]:
     return heavy, light
 
 
-_DEFAULT_CONFIG_PATH = str(Path(__file__).parent.parent / "data" / "models.yaml")
+_DEFAULT_CONFIG_PATH = str(get_config_path("models.yaml"))
 
 
 def load_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
@@ -61,6 +61,23 @@ def load_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
         raise ValueError(f"models.yaml missing 'providers' key")
     if "routing" not in data:
         raise ValueError(f"models.yaml missing 'routing' key")
+
+    # Pydantic schema validation (warnings, not fatal)
+    try:
+        from providers.schemas import validate_models_yaml
+        _, schema_errors = validate_models_yaml(data)
+        if schema_errors:
+            logger.warning("models.yaml schema issues:\n  " + "\n  ".join(schema_errors))
+    except Exception as e:
+        logger.debug(f"Schema validation skipped: {e}")
+
+    # Startup health report
+    try:
+        from providers.health import log_health_report
+        log_health_report(data)
+    except Exception as e:
+        logger.debug(f"Health check skipped: {e}")
+
     return ModelConfig(
         providers=data["providers"],
         routing=data["routing"],
@@ -77,7 +94,8 @@ def create_providers(config: ModelConfig) -> list[BaseProvider]:
         api_key = _resolve_api_key(api_key_env) if api_key_env else ""
 
         if not api_key:
-            logger.info(f"Skipping provider '{name}': api key not set ({api_key_env})")
+            logger.warning(f"Skipping provider '{name}': API key not set ({api_key_env}). "
+                           f"Set {api_key_env} in .env to enable this provider.")
             continue
 
         model_chains, model_chains_light = _parse_model_chains(pconf.get("models", {}))
@@ -96,8 +114,9 @@ def create_providers(config: ModelConfig) -> list[BaseProvider]:
             quirk_instances = create_quirks(quirk_names, limits)
 
             base_url = pconf.get("base_url", "")
-            if "{" in base_url:
-                base_url = base_url.format_map(os.environ)
+            if "{" in base_url or "${" in base_url:
+                from utils.config_helpers import resolve_env_vars
+                base_url = resolve_env_vars(base_url, context=f"provider '{name}'")
 
             provider_config = OpenAIProviderConfig(
                 name=name,

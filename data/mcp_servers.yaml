@@ -6,6 +6,8 @@
 # enabled: toggle without removing config (default: true)
 # tools_filter: optional whitelist of tool names (omit = all tools)
 
+version: 1
+
 servers:
   server-filesystem:
     transport: stdio

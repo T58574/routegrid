@@ -194,89 +194,162 @@ window.NexusModels = (function() {
     // ── Tab 1: Overview ───────────────────────────────────────────────────────
 
     function _renderOverview(panel) {
-        var grid = document.createElement('div');
-        grid.className = 'cards-grid';
-        grid.id = 'mdl-overview-grid';
-        panel.appendChild(grid);
+        // Top health bar
+        var healthBar = document.createElement('div');
+        healthBar.className = 'mdl-health-bar';
+        healthBar.id = 'mdl-health-bar';
 
-        // Providers card
-        var pc = _createCard('Провайдеры');
-        pc.body.id = 'mdl-providers-body';
-        _loading(pc.body);
-        var reloadBtn = _btn('Reload', 'crud-btn-submit mdl-btn-sm', function() {
+        var dotsRow = document.createElement('div');
+        dotsRow.className = 'mdl-health-dots';
+        dotsRow.id = 'mdl-health-dots';
+        healthBar.appendChild(dotsRow);
+
+        var barActions = document.createElement('div');
+        barActions.className = 'mdl-health-actions';
+
+        var lastCheckEl = document.createElement('span');
+        lastCheckEl.className = 'mdl-last-check';
+        lastCheckEl.id = 'mdl-last-check';
+        barActions.appendChild(lastCheckEl);
+
+        var testAllBtn = _btn('Test All', 'crud-btn-submit mdl-btn-sm', function() {
+            _runTestAll(testAllBtn);
+        });
+        barActions.appendChild(testAllBtn);
+
+        var reloadBtn = _btn('Reload Config', 'crud-btn-submit mdl-btn-sm mdl-btn-outline', function() {
             reloadBtn.disabled = true;
             reloadBtn.textContent = '...';
             NexusAPI.post('/api/models/reload').then(function() {
                 reloadBtn.textContent = 'OK';
-                setTimeout(function() { reloadBtn.textContent = 'Reload'; reloadBtn.disabled = false; }, 1500);
-                _fetchOverview(grid);
+                setTimeout(function() { reloadBtn.textContent = 'Reload Config'; reloadBtn.disabled = false; }, 1500);
+                _fetchOverview(panel);
             }).catch(function() {
                 reloadBtn.textContent = 'Error';
-                setTimeout(function() { reloadBtn.textContent = 'Reload'; reloadBtn.disabled = false; }, 2000);
+                setTimeout(function() { reloadBtn.textContent = 'Reload Config'; reloadBtn.disabled = false; }, 2000);
             });
         });
-        pc.header.appendChild(reloadBtn);
-        grid.appendChild(pc.card);
+        barActions.appendChild(reloadBtn);
+        healthBar.appendChild(barActions);
+        panel.appendChild(healthBar);
 
-        // Routing card
-        var rc = _createCard('Маршрутизация');
-        rc.body.id = 'mdl-routing-body';
-        _loading(rc.body);
-        grid.appendChild(rc.card);
+        // Provider cards
+        var cardsWrap = document.createElement('div');
+        cardsWrap.className = 'mdl-provider-cards';
+        cardsWrap.id = 'mdl-provider-cards';
+        panel.appendChild(cardsWrap);
 
-        _fetchOverview(grid);
+        // Routing section
+        var routingSection = document.createElement('div');
+        routingSection.id = 'mdl-routing-section';
+        panel.appendChild(routingSection);
 
-        // Auto-refresh every 15s
-        _refreshTimer = setInterval(function() { _fetchOverview(grid); }, 15000);
+        _fetchOverview(panel);
+        _refreshTimer = setInterval(function() { _fetchOverview(panel); }, 30000);
     }
 
-    function _fetchOverview(grid) {
+    function _fetchOverview(panel) {
         _loadLive().then(function(data) {
             _liveData = data;
             var providers = data.providers || {};
             var routing = data.routing || {};
             var routingLight = data.routing_light || {};
             var metadata = data.model_metadata || {};
-
-            // ── Providers section ──
-            var pc = document.getElementById('mdl-providers-body');
-            pc.innerHTML = '';
-
             var provNames = Object.keys(providers);
-            if (!provNames.length) {
-                pc.innerHTML = '<div class="text-muted">No providers</div>';
-                return;
+
+            // ── Health dots ──
+            var dotsEl = document.getElementById('mdl-health-dots');
+            if (dotsEl) {
+                dotsEl.innerHTML = '';
+                provNames.forEach(function(name) {
+                    var p = providers[name];
+                    var dot = document.createElement('span');
+                    dot.className = 'mdl-hdot' + (p.available && !p.on_cooldown ? ' ok' : p.on_cooldown ? ' cool' : ' bad');
+                    dot.title = name + ': ' + (p.on_cooldown ? 'cooldown' : p.available ? 'ok' : 'unavailable');
+                    dotsEl.appendChild(dot);
+                    var label = document.createElement('span');
+                    label.className = 'mdl-hdot-label';
+                    label.textContent = name;
+                    dotsEl.appendChild(label);
+                });
             }
+            var checkEl = document.getElementById('mdl-last-check');
+            if (checkEl) checkEl.textContent = 'Updated ' + new Date().toLocaleTimeString();
+
+            // ── Provider cards ──
+            var cardsEl = document.getElementById('mdl-provider-cards');
+            if (!cardsEl) return;
+            cardsEl.innerHTML = '';
 
             provNames.forEach(function(name) {
                 var p = providers[name];
-                var item = document.createElement('div');
-                item.className = 'mdl-provider-item';
+                var allModels = _collectModels(p.chains, p.chains_light);
+                var heavyCount = _countChainModels(p.chains);
+                var lightCount = _countChainModels(p.chains_light);
 
-                // Header row
-                var row = document.createElement('div');
-                row.className = 'mdl-provider-row';
-                row.innerHTML = '<span class="status-dot ' + (p.available ? 'active' : 'inactive') + '"></span>' +
-                    '<strong>' + _esc(name) + '</strong>';
-                if (p.on_cooldown) row.appendChild(_badge('cooldown', 'mdl-badge-red'));
-                if (p.supports_tools) row.appendChild(_badge('tools', 'mdl-badge-dim'));
-                if (p.supports_streaming) row.appendChild(_badge('stream', 'mdl-badge-dim'));
-                item.appendChild(row);
+                var card = document.createElement('div');
+                card.className = 'mdl-pcard';
 
-                // Quota
-                if (typeof p.quota === 'number' && p.quota > 0) {
+                // Card header
+                var cardHead = document.createElement('div');
+                cardHead.className = 'mdl-pcard-head';
+
+                var statusDot = document.createElement('span');
+                var dotCls = p.available && !p.on_cooldown ? 'active' : p.on_cooldown ? 'cooldown' : 'inactive';
+                statusDot.className = 'mdl-pcard-dot ' + dotCls;
+                cardHead.appendChild(statusDot);
+
+                var nameEl = document.createElement('span');
+                nameEl.className = 'mdl-pcard-name';
+                nameEl.textContent = name;
+                cardHead.appendChild(nameEl);
+
+                var badges = document.createElement('span');
+                badges.className = 'mdl-pcard-badges';
+                if (p.on_cooldown) badges.appendChild(_badge('cooldown', 'mdl-badge-red'));
+                if (p.supports_tools) badges.appendChild(_badge('tools', 'mdl-badge-dim'));
+                if (p.supports_streaming) badges.appendChild(_badge('stream', 'mdl-badge-dim'));
+                cardHead.appendChild(badges);
+                card.appendChild(cardHead);
+
+                // Model count
+                var countEl = document.createElement('div');
+                countEl.className = 'mdl-pcard-meta';
+                countEl.textContent = allModels.length + ' models' +
+                    (heavyCount ? ' (' + heavyCount + ' heavy' + (lightCount ? ', ' + lightCount + ' light' : '') + ')' : '');
+                card.appendChild(countEl);
+
+                // Quota bar
+                if (typeof p.quota === 'number') {
                     var qRow = document.createElement('div');
                     qRow.className = 'mdl-quota-row';
-                    qRow.innerHTML = '<span>Quota</span><span>' + Math.round(p.quota * 100) + '%</span>';
-                    item.appendChild(qRow);
-                    item.appendChild(_progressBar(p.quota * 100, true));
+                    qRow.innerHTML = '<span>Quota used</span><span>' + Math.round(p.quota * 100) + '%</span>';
+                    card.appendChild(qRow);
+                    card.appendChild(_progressBar(p.quota * 100, true));
                 }
 
-                // Models list (collapsible)
-                var allModels = _collectModels(p.chains, p.chains_light);
+                // Test button + result
+                var testRow = document.createElement('div');
+                testRow.className = 'mdl-pcard-test-row';
+                var firstHeavy = _firstHeavyModel(p.chains);
+                var testBtn = _btn('Test', 'crud-btn-submit mdl-btn-sm', function() {
+                    if (!firstHeavy) { _toast('No models to test for ' + name); return; }
+                    _runModelTest(name, firstHeavy, testResult, testBtn);
+                });
+                testBtn.title = firstHeavy ? 'Test with ' + firstHeavy : 'No models';
+                testRow.appendChild(testBtn);
+                var testResult = document.createElement('span');
+                testResult.className = 'mdl-pcard-test-result';
+                testRow.appendChild(testResult);
+                card.appendChild(testRow);
+
+                // Collapsible models table
                 if (allModels.length) {
-                    var modelsWrap = document.createElement('div');
-                    modelsWrap.className = 'mdl-models-list';
+                    var toggleBtn = document.createElement('button');
+                    toggleBtn.className = 'mdl-pcard-toggle';
+                    toggleBtn.textContent = 'Show models (' + allModels.length + ')';
+                    var modelsTable = document.createElement('div');
+                    modelsTable.className = 'mdl-pcard-models hidden';
 
                     allModels.forEach(function(m) {
                         var mRow = document.createElement('div');
@@ -285,16 +358,11 @@ window.NexusModels = (function() {
                         mName.className = 'mdl-model-name';
                         mName.textContent = m.name;
                         mRow.appendChild(mName);
-
                         var meta = metadata[m.name];
                         if (meta) {
                             if (meta.tier) mRow.appendChild(_tierBadge(meta.tier));
                             if (meta.context_window) mRow.appendChild(_badge(_ctxLabel(meta.context_window), 'mdl-badge-ctx'));
-                            (meta.capabilities || []).forEach(function(c) {
-                                mRow.appendChild(_badge(c, 'mdl-badge-cap'));
-                            });
                         }
-
                         var tasks = document.createElement('span');
                         tasks.className = 'mdl-model-tasks';
                         m.tasks.forEach(function(t) {
@@ -305,20 +373,26 @@ window.NexusModels = (function() {
                             tasks.appendChild(tb);
                         });
                         mRow.appendChild(tasks);
-
-                        modelsWrap.appendChild(mRow);
+                        modelsTable.appendChild(mRow);
                     });
 
-                    item.appendChild(modelsWrap);
+                    toggleBtn.addEventListener('click', function() {
+                        var hidden = modelsTable.classList.toggle('hidden');
+                        toggleBtn.textContent = (hidden ? 'Show' : 'Hide') + ' models (' + allModels.length + ')';
+                    });
+                    card.appendChild(toggleBtn);
+                    card.appendChild(modelsTable);
                 }
 
-                pc.appendChild(item);
+                cardsEl.appendChild(card);
             });
 
             // ── Routing section ──
-            var rc = document.getElementById('mdl-routing-body');
-            rc.innerHTML = '';
+            var routingEl = document.getElementById('mdl-routing-section');
+            if (!routingEl) return;
+            routingEl.innerHTML = '';
 
+            var rc = _createCard('Маршрутизация');
             var table = document.createElement('table');
             table.className = 'mdl-routing-table';
             var thead = document.createElement('thead');
@@ -329,16 +403,12 @@ window.NexusModels = (function() {
             var taskTypes = ['chat', 'coding', 'reasoning', 'vision', 'stt'];
             taskTypes.forEach(function(tt) {
                 var tr = document.createElement('tr');
-                var tdTask = document.createElement('td');
-                tdTask.innerHTML = '<strong>' + _esc(tt) + '</strong>';
-                tr.appendChild(tdTask);
-
+                tr.innerHTML = '<td><strong>' + _esc(tt) + '</strong></td>';
                 [routing, routingLight].forEach(function(rTable) {
                     var td = document.createElement('td');
-                    var pnames = rTable[tt] || [];
-                    pnames.forEach(function(pn, i) {
-                        var pill = document.createElement('span');
+                    (rTable[tt] || []).forEach(function(pn, i) {
                         var prov = providers[pn];
+                        var pill = document.createElement('span');
                         pill.className = 'mdl-route-pill' +
                             (prov && prov.available ? ' available' : '') +
                             (prov && prov.on_cooldown ? ' cooldown' : '') +
@@ -348,16 +418,75 @@ window.NexusModels = (function() {
                     });
                     tr.appendChild(td);
                 });
-
                 tbody.appendChild(tr);
             });
 
             table.appendChild(tbody);
-            rc.appendChild(table);
+            rc.body.appendChild(table);
+            routingEl.appendChild(rc.card);
 
         }).catch(function(e) {
-            var pc = grid.querySelector('.card:first-child .card-body');
-            _error(pc, e.message || 'Failed to load');
+            var cardsEl = document.getElementById('mdl-provider-cards');
+            if (cardsEl) _error(cardsEl, e.message || 'Failed to load');
+        });
+    }
+
+    function _firstHeavyModel(chains) {
+        for (var tt in (chains || {})) {
+            var list = chains[tt];
+            if (list && list.length) return list[0];
+        }
+        return null;
+    }
+
+    function _countChainModels(chains) {
+        var set = {};
+        for (var tt in (chains || {})) {
+            (chains[tt] || []).forEach(function(m) { set[m] = 1; });
+        }
+        return Object.keys(set).length;
+    }
+
+    function _runModelTest(providerName, model, resultEl, btn) {
+        btn.disabled = true;
+        btn.textContent = '...';
+        resultEl.className = 'mdl-pcard-test-result';
+        resultEl.textContent = '';
+        NexusAPI.post('/api/models/test', { provider: providerName, model: model }).then(function(res) {
+            btn.disabled = false;
+            btn.textContent = 'Test';
+            if (res.ok) {
+                resultEl.className = 'mdl-pcard-test-result ok';
+                resultEl.textContent = res.latency_ms + 'ms ok';
+            } else {
+                resultEl.className = 'mdl-pcard-test-result fail';
+                resultEl.textContent = res.error ? res.error.slice(0, 60) : 'error';
+                resultEl.title = res.error || '';
+            }
+        }).catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = 'Test';
+            resultEl.className = 'mdl-pcard-test-result fail';
+            resultEl.textContent = e.message || 'error';
+        });
+    }
+
+    function _runTestAll(btn) {
+        btn.disabled = true;
+        btn.textContent = 'Testing...';
+        NexusAPI.get('/api/health-check').then(function(data) {
+            btn.disabled = false;
+            btn.textContent = 'Test All';
+            var results = data.providers || {};
+            var ok = 0, fail = 0;
+            for (var n in results) {
+                if (results[n].ok) ok++; else fail++;
+            }
+            _toast('Health check: ' + ok + ' ok, ' + fail + ' failed');
+        }).catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = 'Test All';
+            _toast('Health check error: ' + (e.message || 'failed'));
         });
     }
 

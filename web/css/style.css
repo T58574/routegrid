@@ -42,6 +42,7 @@
 @import url('./components/budget.css');
 @import url('./components/progress.css');
 @import url('./components/models.css');
+@import url('./components/claude-settings.css');
 
 /* Responsive (last) */
 @import url('./components/responsive.css');

@@ -3,22 +3,87 @@ import logging
 import aiosqlite
 import os
 
+from config import get_db_path
+
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "nexus.db")
+DB_PATH = str(get_db_path())
 
 # Serialize DB access to avoid "database is locked" errors
 _db_lock = asyncio.Lock()
 
 
-async def get_connection() -> aiosqlite.Connection:
-    """Get a database connection with WAL mode enabled."""
+# ── Singleton connection pool ──
+# All DB access reuses one persistent connection (WAL mode + busy_timeout).
+# _PooledConnection wraps the real connection so that callers' `await db.close()`
+# is a no-op — the actual connection stays alive until `close_pool()` at shutdown.
+
+_shared_conn: aiosqlite.Connection | None = None
+_conn_lock = asyncio.Lock()
+
+
+class _PooledConnection:
+    """Proxy that makes close() a no-op for the shared connection."""
+
+    __slots__ = ("_real",)
+
+    def __init__(self, real: aiosqlite.Connection):
+        object.__setattr__(self, "_real", real)
+
+    async def close(self):
+        """No-op: shared connection is closed only via close_pool()."""
+
+    def __getattr__(self, name):
+        return getattr(object.__getattribute__(self, "_real"), name)
+
+
+async def _create_raw_connection() -> aiosqlite.Connection:
+    """Create a new raw aiosqlite connection with WAL mode and busy timeout."""
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     db = await aiosqlite.connect(DB_PATH)
     await db.execute("PRAGMA journal_mode=WAL")
     await db.execute("PRAGMA wal_autocheckpoint=1000")
+    await db.execute("PRAGMA busy_timeout=5000")
     await db.execute("PRAGMA foreign_keys=ON")
     return db
+
+
+async def get_connection() -> aiosqlite.Connection:
+    """Get the shared pooled connection. Callers' close() is a no-op.
+
+    WAL mode allows concurrent reads. busy_timeout prevents 'database is locked'
+    errors. Single shared connection eliminates connection churn (~3 new
+    connections per turn → 1 persistent connection for the entire session).
+    """
+    global _shared_conn
+    async with _conn_lock:
+        if _shared_conn is None:
+            _shared_conn = await _create_raw_connection()
+            logger.debug("Created shared DB connection")
+        else:
+            try:
+                await _shared_conn.execute("SELECT 1")
+            except Exception:
+                logger.warning("Shared DB connection lost, reconnecting")
+                try:
+                    await _shared_conn.close()
+                except Exception:
+                    pass
+                _shared_conn = await _create_raw_connection()
+    return _PooledConnection(_shared_conn)
+
+
+async def close_pool() -> None:
+    """Close the shared connection. Call on application shutdown."""
+    global _shared_conn
+    async with _conn_lock:
+        if _shared_conn is not None:
+            try:
+                await _shared_conn.close()
+            except Exception:
+                pass
+            _shared_conn = None
+            logger.info("Shared DB connection closed")
 
 
 async def init_db() -> None:
@@ -288,9 +353,96 @@ async def init_db() -> None:
                 details TEXT DEFAULT '{}',
                 UNIQUE(project_id, achievement_id)
             );
+
+            -- Core Memory (self-editable, always in context)
+            CREATE TABLE IF NOT EXISTS core_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                section TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                confidence REAL DEFAULT 1.0,
+                source TEXT DEFAULT 'extracted',
+                pinned INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(section, key)
+            );
+
+            -- Semantic Facts (subject-predicate-object triples)
+            CREATE TABLE IF NOT EXISTS semantic_facts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject TEXT NOT NULL,
+                predicate TEXT NOT NULL,
+                object TEXT NOT NULL,
+                confidence REAL DEFAULT 0.8,
+                source_session TEXT DEFAULT '',
+                access_count INTEGER DEFAULT 0,
+                last_accessed TIMESTAMP DEFAULT NULL,
+                pinned INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_sf_subject ON semantic_facts(subject);
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS semantic_facts_fts USING fts5(
+                subject, predicate, object,
+                content='semantic_facts',
+                content_rowid='id'
+            );
+
+            CREATE TRIGGER IF NOT EXISTS sf_ai AFTER INSERT ON semantic_facts BEGIN
+                INSERT INTO semantic_facts_fts(rowid, subject, predicate, object)
+                    VALUES (new.id, new.subject, new.predicate, new.object);
+            END;
+            CREATE TRIGGER IF NOT EXISTS sf_ad AFTER DELETE ON semantic_facts BEGIN
+                INSERT INTO semantic_facts_fts(semantic_facts_fts, rowid, subject, predicate, object)
+                    VALUES('delete', old.id, old.subject, old.predicate, old.object);
+            END;
+            CREATE TRIGGER IF NOT EXISTS sf_au AFTER UPDATE ON semantic_facts BEGIN
+                INSERT INTO semantic_facts_fts(semantic_facts_fts, rowid, subject, predicate, object)
+                    VALUES('delete', old.id, old.subject, old.predicate, old.object);
+                INSERT INTO semantic_facts_fts(rowid, subject, predicate, object)
+                    VALUES (new.id, new.subject, new.predicate, new.object);
+            END;
+
+            -- Extraction log (tracks processed messages)
+            CREATE TABLE IF NOT EXISTS extraction_log (
+                session_id TEXT NOT NULL,
+                message_id INTEGER,
+                facts_extracted INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(session_id, message_id)
+            );
+
+            -- Relationship state (singleton)
+            CREATE TABLE IF NOT EXISTS relationship_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                interaction_count INTEGER DEFAULT 0,
+                first_interaction TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                total_messages INTEGER DEFAULT 0,
+                total_sessions INTEGER DEFAULT 0,
+                trust_level REAL DEFAULT 0.5,
+                familiarity REAL DEFAULT 0.0,
+                topics_json TEXT DEFAULT '{}',
+                milestones_json TEXT DEFAULT '[]',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- Soul reflections (nightly self-introspection log)
+            CREATE TABLE IF NOT EXISTS soul_reflections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reflection_type TEXT NOT NULL,
+                content TEXT NOT NULL,
+                applied_changes TEXT DEFAULT '{}',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
         """)
         await db.commit()
-        logger.info("Database initialized")
+        logger.info("Database tables initialized")
+
+        # Run schema migrations (v1, v2, ...)
+        from memory.migrations import run_migrations
+        await run_migrations(db)
     finally:
         await db.close()
 
@@ -299,6 +451,14 @@ async def init_db() -> None:
 
     # Seed hardcoded improvements on first run
     await seed_improvements()
+
+    # Seed relationship state singleton
+    db2 = await get_connection()
+    try:
+        await db2.execute("INSERT OR IGNORE INTO relationship_state (id) VALUES (1)")
+        await db2.commit()
+    finally:
+        await db2.close()
 
 
 _SEED_IMPROVEMENTS = [

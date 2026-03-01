@@ -84,6 +84,13 @@
     box-shadow: 0 2px 12px var(--purple-glow);
 }
 
+.mode-btn[data-mode="claude"].active {
+    background: linear-gradient(135deg, #d4a574, #c0956e);
+    color: #1a1a2e;
+    box-shadow: 0 2px 12px rgba(212, 165, 116, 0.35);
+    font-weight: 600;
+}
+
 /* Connection dot */
 .conn-dot {
     width: 8px;

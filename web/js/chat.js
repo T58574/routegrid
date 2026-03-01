@@ -154,6 +154,9 @@ window.NexusChat = (function() {
     // Agent response state
     var _agentResponseEl = null;
     var _activeToolCards = [];
+    var _toolCounts = {};       // {Read: 3, Bash: 5, ...}
+    var _toolSummaryEl = null;  // Compact summary when >TOOL_COLLAPSE_THRESHOLD
+    var TOOL_COLLAPSE_THRESHOLD = 6;
     var _planEl = null;
     var _parallelPlanEl = null;
     var _chunkRafId = null;
@@ -289,7 +292,7 @@ window.NexusChat = (function() {
                 _isStreaming = false;
                 _currentBotText = '';
                 _agentResponseEl = null;
-                _activeToolCards = [];
+                _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
                 _removeTyping();
                 _updateSendButton();
                 _showActions();
@@ -420,7 +423,7 @@ window.NexusChat = (function() {
         _isStreaming = true;
         _currentBotText = '';
         _agentResponseEl = null;
-        _activeToolCards = [];
+        _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
         _planEl = null;
         _parallelPlanEl = null;
         _updateSendButton();
@@ -442,7 +445,7 @@ window.NexusChat = (function() {
         _isStreaming = true;
         _currentBotText = '';
         _agentResponseEl = null;
-        _activeToolCards = [];
+        _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
         _updateSendButton();
 
         var formData = new FormData();
@@ -587,6 +590,37 @@ window.NexusChat = (function() {
         _scrollToBottom();
     }
 
+    // Claude tool summary (compact counter instead of individual pills)
+    function _addClaudeTool(toolName) {
+        _toolCounts[toolName] = (_toolCounts[toolName] || 0) + 1;
+
+        var resp = _getOrCreateAgentResponse();
+        var container = resp.querySelector('.agent-tools-container');
+
+        if (!_toolSummaryEl) {
+            _toolSummaryEl = document.createElement('div');
+            _toolSummaryEl.className = 'tool-summary tool-summary-active';
+            container.appendChild(_toolSummaryEl);
+        }
+
+        // Update summary content
+        var total = 0;
+        var parts = [];
+        var keys = Object.keys(_toolCounts);
+        for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            var c = _toolCounts[k];
+            total += c;
+            parts.push(k + '&nbsp;<span class="tool-summary-count">\u00d7' + c + '</span>');
+        }
+        _toolSummaryEl.innerHTML =
+            '<span class="tool-summary-spinner"></span>' +
+            '<span class="tool-summary-label">Claude работает</span>' +
+            '<span class="tool-summary-total">' + total + '</span>' +
+            '<div class="tool-summary-detail">' + parts.join('<span class="tool-summary-sep">\u00b7</span>') + '</div>';
+        _scrollToBottom();
+    }
+
     function _markAllToolsDone() {
         for (var i = 0; i < _activeToolCards.length; i++) {
             var card = _activeToolCards[i];
@@ -599,6 +633,27 @@ window.NexusChat = (function() {
             }
         }
         _activeToolCards = [];
+
+        // Finalize Claude tool summary
+        if (_toolSummaryEl) {
+            _toolSummaryEl.classList.remove('tool-summary-active');
+            _toolSummaryEl.classList.add('tool-summary-done');
+            var total = 0;
+            var parts = [];
+            var keys = Object.keys(_toolCounts);
+            for (var j = 0; j < keys.length; j++) {
+                var k = keys[j];
+                total += _toolCounts[k];
+                parts.push(k + '&nbsp;<span class="tool-summary-count">\u00d7' + _toolCounts[k] + '</span>');
+            }
+            _toolSummaryEl.innerHTML =
+                '<span class="tool-summary-check"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span>' +
+                '<span class="tool-summary-label">Выполнено</span>' +
+                '<span class="tool-summary-total">' + total + '</span>' +
+                '<div class="tool-summary-detail">' + parts.join('<span class="tool-summary-sep">\u00b7</span>') + '</div>';
+        }
+        _toolCounts = {};
+        _toolSummaryEl = null;
     }
 
     // ── Plan rendering ────────────────────────────────────────────
@@ -777,6 +832,11 @@ window.NexusChat = (function() {
     function onTool(toolName) {
         _removeTyping();
         _addToolCard(toolName);
+    }
+
+    function onClaudeTool(toolName) {
+        _removeTyping();
+        _addClaudeTool(toolName);
     }
 
     function onToolDone() {
@@ -1070,7 +1130,7 @@ window.NexusChat = (function() {
         _removeTyping();
         _isStreaming = false;
         _agentResponseEl = null;
-        _activeToolCards = [];
+        _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
 
         var errEl = document.createElement('div');
         errEl.className = 'message bot';
@@ -1090,7 +1150,7 @@ window.NexusChat = (function() {
                 _isStreaming = true;
                 _currentBotText = '';
                 _agentResponseEl = null;
-                _activeToolCards = [];
+                _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
                 _updateSendButton();
                 NexusAPI.sendMessage(lastMsg, lastSession);
             });
@@ -1623,7 +1683,7 @@ window.NexusChat = (function() {
         _isStreaming = true;
         _currentBotText = '';
         _agentResponseEl = null;
-        _activeToolCards = [];
+        _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
         _updateSendButton();
         NexusAPI.sendMessage(text, _currentSessionId);
     }
@@ -1632,7 +1692,7 @@ window.NexusChat = (function() {
         if (_messagesEl) _messagesEl.innerHTML = '';
         _currentBotText = '';
         _agentResponseEl = null;
-        _activeToolCards = [];
+        _activeToolCards = []; _toolCounts = {}; _toolSummaryEl = null;
         _planEl = null;
         _parallelPlanEl = null;
         _isStreaming = false;
@@ -1643,7 +1703,7 @@ window.NexusChat = (function() {
     }
 
     return {
-        render: render, onChunk: onChunk, onTool: onTool, onToolDone: onToolDone,
+        render: render, onChunk: onChunk, onTool: onTool, onClaudeTool: onClaudeTool, onToolDone: onToolDone,
         onToolResult: onToolResult,
         onDone: onDone, onError: onError, onNotification: onNotification,
         onPlan: onPlan, onPlanStep: onPlanStep, onPlanComplete: onPlanComplete,

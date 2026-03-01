@@ -2,6 +2,8 @@
 # Pipelines are sequential sub-agent chains where each stage receives the previous stage's output.
 # {task} = original user task, {prev_output} = previous stage result
 
+version: 1
+
 pipelines:
   feature:
     description: "Full feature development cycle"

@@ -10,6 +10,7 @@ import yaml
 
 from providers.base import Message, CompletionResult, TaskType
 from core.router import ProviderRouter
+from core.planner import complexity_to_routing
 from tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,9 @@ class SubAgent:
         timeout: int = 120,
         on_event: Optional[Callable] = None,
         persona: str = "default",
+        max_tier: int = 3,
+        prefer_light: bool = True,
+        task_type: TaskType = TaskType.CHAT,
     ):
         self.step_id = step_id
         self.description = description
@@ -112,6 +116,9 @@ class SubAgent:
         self.timeout = timeout
         self.on_event = on_event
         self.persona = persona if persona in _PERSONAS else "default"
+        self.max_tier = max_tier
+        self.prefer_light = prefer_light
+        self.task_type = task_type
         # Apply persona-level max_rounds override if caller didn't specify one explicitly
         persona_max_rounds = _PERSONAS[self.persona].get("max_rounds")
         if persona_max_rounds is not None and max_rounds == 5:  # 5 is the default
@@ -130,6 +137,7 @@ class SubAgent:
     async def execute(self) -> SubAgentResult:
         """Run mini agent loop. Returns SubAgentResult."""
         t0 = time.monotonic()
+        logger.info(f"SubAgent step {self.step_id}: max_tier={self.max_tier}, prefer_light={self.prefer_light}")
         self._emit("subagent_start", description=self.description)
 
         persona_cfg = _PERSONAS[self.persona]
@@ -181,7 +189,8 @@ class SubAgent:
         """Inner agent loop with LLM calls gated by semaphore."""
         for round_num in range(self.max_rounds):
             route = self.router.select_provider(
-                TaskType.CHAT, prefer_light=True, needs_tools=bool(tools_schema)
+                self.task_type, prefer_light=self.prefer_light,
+                needs_tools=bool(tools_schema), max_tier=self.max_tier,
             )
             if not route:
                 return SubAgentResult(
@@ -207,7 +216,8 @@ class SubAgent:
                 except Exception as e:
                     self.router.report_failure(provider.name)
                     route2 = self.router.select_provider(
-                        TaskType.CHAT, prefer_light=True, needs_tools=bool(tools_schema)
+                        self.task_type, prefer_light=self.prefer_light,
+                        needs_tools=bool(tools_schema), max_tier=self.max_tier,
                     )
                     if not route2:
                         return SubAgentResult(
@@ -314,8 +324,12 @@ class SubAgentCoordinator:
         all_results: list[SubAgentResult] = []
 
         for group in parallel_plan.groups:
-            agents = [
-                SubAgent(
+            agents = []
+            for step in group.steps:
+                step_max_tier, step_prefer_light = complexity_to_routing(
+                    getattr(step, "complexity", "medium")
+                )
+                agents.append(SubAgent(
                     step_id=step.id,
                     description=step.description,
                     router=self.router,
@@ -325,9 +339,10 @@ class SubAgentCoordinator:
                     timeout=self.timeout,
                     on_event=self.on_event,
                     persona=getattr(step, "persona", "default"),
-                )
-                for step in group.steps
-            ]
+                    max_tier=step_max_tier,
+                    prefer_light=step_prefer_light,
+                    task_type=TaskType.CHAT,
+                ))
 
             results = await asyncio.gather(
                 *(a.execute() for a in agents),

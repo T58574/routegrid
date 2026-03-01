@@ -96,7 +96,127 @@
     font-weight: 600;
 }
 
-/* ── Overview ────────────────────────────────────────────────────────────── */
+/* ── Overview — Health bar ───────────────────────────────────────────────── */
+
+.mdl-health-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+.mdl-health-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex: 1;
+}
+.mdl-hdot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.mdl-hdot.ok  { background: #00e5c8; box-shadow: 0 0 5px rgba(0,229,200,0.5); }
+.mdl-hdot.cool { background: #f0a030; box-shadow: 0 0 5px rgba(240,160,48,0.5); }
+.mdl-hdot.bad  { background: #ff4466; box-shadow: 0 0 5px rgba(255,68,102,0.5); }
+.mdl-hdot-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin-right: 6px;
+}
+.mdl-health-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.mdl-last-check {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* ── Overview — Provider cards ───────────────────────────────────────────── */
+
+.mdl-provider-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+}
+.mdl-pcard {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    transition: border-color 0.2s;
+}
+.mdl-pcard:hover { border-color: var(--border-hover); }
+.mdl-pcard-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 8px;
+}
+.mdl-pcard-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.mdl-pcard-dot.active   { background: #00e5c8; box-shadow: 0 0 5px rgba(0,229,200,0.5); }
+.mdl-pcard-dot.cooldown { background: #f0a030; box-shadow: 0 0 5px rgba(240,160,48,0.4); }
+.mdl-pcard-dot.inactive { background: #ff4466; box-shadow: 0 0 5px rgba(255,68,102,0.4); }
+.mdl-pcard-name {
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--text-primary);
+    flex: 1;
+}
+.mdl-pcard-badges { display: flex; gap: 3px; flex-wrap: wrap; }
+.mdl-pcard-meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+}
+.mdl-pcard-test-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+.mdl-pcard-test-result {
+    font-size: 0.78rem;
+    font-family: monospace;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 160px;
+}
+.mdl-pcard-test-result.ok   { color: #00e5c8; }
+.mdl-pcard-test-result.fail { color: #ff4466; }
+.mdl-pcard-toggle {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    cursor: pointer;
+    padding: 6px 0 0;
+    text-decoration: underline;
+    text-align: left;
+}
+.mdl-pcard-toggle:hover { color: var(--accent); }
+.mdl-pcard-models { margin-top: 6px; }
+.mdl-pcard-models.hidden { display: none; }
+
+/* ── Overview — legacy item styles (kept for other usages) ───────────────── */
 
 .mdl-provider-item {
     padding: 12px 0;

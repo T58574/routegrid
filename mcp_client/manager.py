@@ -87,13 +87,17 @@ class MCPServerConnection:
 
 
 class MCPManager:
-    CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "mcp_servers.yaml")
     MAX_TOOLS_PER_SERVER = 50
     _SERVER_NAME_RE = re.compile(r"^[a-z0-9_-]+$")
 
+    @staticmethod
+    def _default_config_path() -> str:
+        from config import get_config_path
+        return str(get_config_path("mcp_servers.yaml"))
+
     def __init__(self, tool_registry, config_path: str | None = None):
         self._registry = tool_registry
-        self._config_path = config_path or self.CONFIG_PATH
+        self._config_path = config_path or self._default_config_path()
         self._servers: dict[str, MCPServerConnection] = {}
         self._reload_locks: dict[str, asyncio.Lock] = {}
         atexit.register(self._atexit_cleanup)
@@ -370,17 +374,8 @@ class MCPManager:
         return wrapper
 
     def _resolve_env(self, env_dict: dict) -> dict:
-        resolved = {}
-        for key, value in env_dict.items():
-            def replacer(m):
-                var = m.group(1)
-                val = os.environ.get(var, "")
-                if not val:
-                    logger.warning(f"MCP env var '{var}' is empty")
-                return val
-
-            resolved[key] = re.sub(r"\$\{(\w+)\}", replacer, str(value))
-        return resolved
+        from utils.config_helpers import resolve_env_vars_in_dict
+        return resolve_env_vars_in_dict(env_dict, context=f"mcp_servers.yaml")
 
     def _load_config(self) -> dict:
         if not os.path.exists(self._config_path):

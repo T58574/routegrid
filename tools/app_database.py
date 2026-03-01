@@ -110,16 +110,22 @@ class AppDatabase:
 
     def _load_static_db(self) -> None:
         """Load apps from data/apps.json."""
-        db_path = Path(__file__).parent.parent / "data" / "apps.json"
+        from config import get_config_path
+        db_path = get_config_path("apps.json")
         if not db_path.exists():
-            logger.warning(f"Static app database not found: {db_path}")
+            logger.error(f"Static app database not found: {db_path}. "
+                         f"AppDatabase will have no pre-loaded entries.")
             return
 
         try:
             with open(db_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, OSError) as e:
-            logger.error(f"Failed to load apps.json: {e}")
+        except json.JSONDecodeError as e:
+            logger.error(f"apps.json is corrupted (invalid JSON): {e}. "
+                         f"AppDatabase will have no pre-loaded entries.")
+            return
+        except OSError as e:
+            logger.error(f"Cannot read apps.json: {e}")
             return
 
         entries = data if isinstance(data, list) else data.get("apps", [])
