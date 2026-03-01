@@ -9,12 +9,15 @@
 - Python-файлов: ~58 | Тулов: 37 native (+ MCP external) | LLM моделей: ~43 (9 провайдеров)
 - SQLite таблиц: 25 | REST endpoints: 48+ | ENV: 32 | Фидов: 9
 
-## Последние изменения (session 43)
-- FIX (critical): SQLite connection pooling — singleton `_PooledConnection` proxy в `memory/db.py`. ~3 new connections per turn → 1 persistent.
-- FIX (critical): Dual SQLite path unified — `sqlite_backend.py` теперь использует общий `get_connection()` вместо своего `_get_conn()`. Единый lock-защищённый путь.
-- FIX: Router last-resort теперь проверяет `has_tpm_budget()` перед отправкой на провайдер.
-- FIX: `close_pool()` добавлен в `main.py` shutdown для graceful cleanup.
-- DOCS: Синхронизированы handoff.md, NEXUS.md, CLAUDE.md, status.md (37 тулов, connection pooling).
+## Последние изменения (session 44)
+- FIX: `edit_file` parameter normalization — `**kwargs` aliasing для LLM-галлюцинаций (`find`→`old_text`, `replace`→`new_text` и др.). Бесплатные модели больше не крашат тул.
+- FIX: Mode loading race condition — lazy-загрузка `user_mode` из БД в WebSocket handler до обработки первого сообщения. Режим "claude" теперь не теряется при рестарте.
+
+### Предыдущие (session 43)
+- FIX (critical): SQLite connection pooling — singleton `_PooledConnection` proxy в `memory/db.py`.
+- FIX (critical): Dual SQLite path unified — `sqlite_backend.py` → общий `get_connection()`.
+- FIX: Router last-resort проверяет `has_tpm_budget()`.
+- FIX: `close_pool()` в `main.py` shutdown.
 
 ## Активные TODO
 

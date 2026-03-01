@@ -681,6 +681,34 @@
     border-color: rgba(250, 204, 21, 0.35);
 }
 
+.mf-runtime-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: color 0.2s ease;
+}
+
+.mf-runtime-label:hover {
+    color: #facc15;
+}
+
+.mf-runtime-check {
+    accent-color: #facc15;
+    cursor: pointer;
+}
+
+.mf-validation-steps {
+    margin-top: 6px;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
 .mf-btn-redeploy {
     padding: 5px 14px;
     font-size: 0.78rem;

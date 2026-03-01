@@ -341,6 +341,10 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     except Exception as e:
         startup.step("Gamification", status="warn", detail=str(e))
 
+    # Wire gamification into morning briefing
+    if symbiont_engine.briefing:
+        symbiont_engine.briefing.set_gamification_engine(gam_engine, project="nexus")
+
     # Schedule periodic gamification scan
     scheduler_ref.add_job(
         lambda: asyncio.ensure_future(gam_engine.scan("nexus")),

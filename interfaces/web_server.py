@@ -84,6 +84,7 @@ def _make_auth_dependency(auth_token: str):
 
 # ── Scheduler runtime metrics helpers ────────────────────────────
 
+
 def _get_scheduler_runtime_metrics() -> dict:
     """Return scheduler runtime metrics dict to merge into module metrics."""
     try:
@@ -241,6 +242,23 @@ def create_web_app(
                             history = await sm.get_messages(session_id, limit=50)
                             await orchestrator.load_session(session_id, history)
                         await sm.add_message(session_id, "user", content)
+
+                    # Ensure mode is loaded from DB on first use
+                    if not getattr(app.state, "_mode_loaded", False):
+                        try:
+                            db = await get_connection()
+                            try:
+                                cursor = await db.execute(
+                                    "SELECT config FROM monitor_configs WHERE monitor_type = '__user_mode'"
+                                )
+                                row = await cursor.fetchone()
+                                if row:
+                                    app.state.user_mode = row[0]
+                            finally:
+                                await db.close()
+                        except Exception:
+                            pass
+                        app.state._mode_loaded = True
 
                     mode = app.state.user_mode
                     full_response_parts = []
@@ -2033,6 +2051,7 @@ def create_web_app(
                     "name": name,
                     "description": info.get("description", ""),
                     "tools": info.get("tools", []),
+                    "requirements": info.get("requirements", []),
                     "deployed": info.get("deployed", False),
                 }
             )
@@ -2051,7 +2070,10 @@ def create_web_app(
                 status_code=400, detail="name, description, and tools are required"
             )
         use_llm = body.get("use_llm", False)
-        result = await create_server(name, description, tools_csv, use_llm=use_llm)
+        requirements_csv = body.get("requirements", "").strip()
+        result = await create_server(
+            name, description, tools_csv, use_llm=use_llm, requirements_csv=requirements_csv
+        )
         if result.startswith("Error:"):
             raise HTTPException(status_code=400, detail=result)
         return {"ok": True, "message": result, "name": name}
@@ -2107,14 +2129,24 @@ def create_web_app(
         return {"ok": True, "name": name}
 
     @app.post("/api/mcp/factory/validate/{name}")
-    async def factory_validate(name: str, _=Depends(auth_dep)):
+    async def factory_validate(name: str, request: Request, _=Depends(auth_dep)):
         from mcp_factory.builder import validate_server
 
         if not re.match(r"^[a-z][a-z0-9_-]*$", name):
             raise HTTPException(status_code=400, detail="Invalid server name")
-        result = await validate_server(name)
-        is_ok = not result.startswith("Validation failed")
-        return {"ok": is_ok, "message": result, "name": name}
+        body = {}
+        try:
+            body = await request.json()
+        except Exception:
+            pass
+        runtime = bool(body.get("runtime", False))
+        result = await validate_server(name, runtime=runtime)
+        return {
+            "ok": result["ok"],
+            "message": result["message"],
+            "steps": result.get("steps", []),
+            "name": name,
+        }
 
     @app.post("/api/mcp/factory/redeploy/{name}")
     async def factory_redeploy(name: str, _=Depends(auth_dep)):
@@ -2126,6 +2158,32 @@ def create_web_app(
         if result.startswith("Error:"):
             raise HTTPException(status_code=400, detail=result)
         return {"ok": True, "message": result, "name": name}
+
+    @app.get("/api/mcp/factory/requirements/{name}")
+    async def factory_get_requirements(name: str, _=Depends(auth_dep)):
+        from mcp_factory.builder import get_server_requirements
+
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        reqs = get_server_requirements(name)
+        return {"name": name, "requirements": reqs}
+
+    @app.put("/api/mcp/factory/requirements/{name}")
+    async def factory_set_requirements(name: str, request: Request, _=Depends(auth_dep)):
+        from mcp_factory.builder import update_server_requirements, invalidate_pip_cache
+
+        if not re.match(r"^[a-z][a-z0-9_-]*$", name):
+            raise HTTPException(status_code=400, detail="Invalid server name")
+        body = await request.json()
+        reqs = body.get("requirements", [])
+        if isinstance(reqs, str):
+            reqs = [r.strip() for r in reqs.split(",") if r.strip()]
+        result = update_server_requirements(name, reqs)
+        if result.startswith("Error:"):
+            raise HTTPException(status_code=400, detail=result)
+        # Invalidate pip cache so next deploy/redeploy will re-install
+        invalidate_pip_cache(name)
+        return {"ok": True, "message": result, "name": name, "requirements": reqs}
 
     # ── Monitors ──────────────────────────────────────────────────────────────
 

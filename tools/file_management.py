@@ -41,9 +41,7 @@ def _validate_path(path_str: str) -> Path:
             continue
 
     allowed = ", ".join(_SAFE_DIRS)
-    raise ValueError(
-        f"Path '{path_str}' outside safe directories ({allowed})"
-    )
+    raise ValueError(f"Path '{path_str}' outside safe directories ({allowed})")
 
 
 async def create_file(path: str, content: str = "") -> str:
@@ -149,7 +147,9 @@ async def list_directory(path: str) -> str:
         if not target.is_dir():
             return f"Not a directory: {target}"
 
-        entries = sorted(target.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
+        entries = sorted(
+            target.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())
+        )
         if not entries:
             return f"Directory empty: {target}"
 
@@ -171,11 +171,20 @@ async def list_directory(path: str) -> str:
 
 
 _SENSITIVE_PATTERNS = [
-    ".env", ".ssh", ".gnupg", ".aws/credentials", ".docker/config.json",
-    ".git/config", "id_rsa", "id_ed25519", ".pem", ".key",
+    ".env",
+    ".ssh",
+    ".gnupg",
+    ".aws/credentials",
+    ".docker/config.json",
+    ".git/config",
+    "id_rsa",
+    "id_ed25519",
+    ".pem",
+    ".key",
 ]
 _SENSITIVE_DIRS = [
-    "system32\\config", "system32/config",
+    "system32\\config",
+    "system32/config",
 ]
 
 
@@ -275,8 +284,21 @@ def _validate_edit_path(path_str: str) -> Path:
     raise ValueError(f"Path '{path_str}' outside allowed directories ({allowed})")
 
 
-async def edit_file(path: str, old_text: str, new_text: str) -> str:
+async def edit_file(path: str, old_text: str = "", new_text: str = "", **kwargs) -> str:
     """Find-and-replace in a file. If old_text is empty and file doesn't exist, create it."""
+    # Normalize common parameter aliases from LLMs that hallucinate wrong names
+    if not old_text and "find" in kwargs:
+        old_text = kwargs["find"]
+    if not old_text and "search" in kwargs:
+        old_text = kwargs["search"]
+    if not old_text and "old" in kwargs:
+        old_text = kwargs["old"]
+    if not new_text and "replace" in kwargs:
+        new_text = kwargs["replace"]
+    if not new_text and "replacement" in kwargs:
+        new_text = kwargs["replacement"]
+    if not new_text and "new" in kwargs:
+        new_text = kwargs["new"]
 
     def _work() -> str:
         target = _validate_edit_path(path)
@@ -309,7 +331,7 @@ async def edit_file(path: str, old_text: str, new_text: str) -> str:
         count = content.count(old_text)
         if count == 0:
             # Show a snippet to help debug
-            snippet = content[:300].replace('\n', '\\n')
+            snippet = content[:300].replace("\n", "\\n")
             return f"Error: old_text not found in {target.name}. File starts with: {snippet}"
         if count > 1:
             return f"Error: old_text found {count} times in {target.name}. Must match exactly once — provide more context."
@@ -317,8 +339,8 @@ async def edit_file(path: str, old_text: str, new_text: str) -> str:
         new_content = content.replace(old_text, new_text, 1)
         target.write_text(new_content, encoding="utf-8")
 
-        lines_before = content.count('\n')
-        lines_after = new_content.count('\n')
+        lines_before = content.count("\n")
+        lines_after = new_content.count("\n")
         diff = lines_after - lines_before
         diff_str = f" ({'+' if diff > 0 else ''}{diff} lines)" if diff != 0 else ""
         return f"Edited {target.name}: replaced {len(old_text)} chars → {len(new_text)} chars{diff_str}"
@@ -327,9 +349,18 @@ async def edit_file(path: str, old_text: str, new_text: str) -> str:
 
 
 _TREE_EXCLUDE = {
-    "__pycache__", ".git", "node_modules", ".venv", "venv",
-    ".env", ".mypy_cache", ".pytest_cache", ".ruff_cache",
-    "dist", "build", "*.egg-info",
+    "__pycache__",
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    ".env",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "dist",
+    "build",
+    "*.egg-info",
 }
 
 
@@ -362,13 +393,17 @@ async def list_project(path: str = "", depth: int = 2) -> str:
     return await asyncio.to_thread(_work)
 
 
-def _tree_walk(directory: Path, prefix: str, max_depth: int, current_depth: int, lines: list[str]):
+def _tree_walk(
+    directory: Path, prefix: str, max_depth: int, current_depth: int, lines: list[str]
+):
     """Recursive tree builder with exclusions."""
     if current_depth >= max_depth:
         return
 
     try:
-        entries = sorted(directory.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
+        entries = sorted(
+            directory.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())
+        )
     except PermissionError:
         lines.append(f"{prefix}[permission denied]")
         return
@@ -379,17 +414,20 @@ def _tree_walk(directory: Path, prefix: str, max_depth: int, current_depth: int,
         name = entry.name
         if name in _TREE_EXCLUDE:
             continue
-        if name.startswith('.') and name != '.env.example':
+        if name.startswith(".") and name != ".env.example":
             continue
         filtered.append(entry)
 
     for i, entry in enumerate(filtered):
-        is_last = (i == len(filtered) - 1)
+        is_last = i == len(filtered) - 1
         connector = "└── " if is_last else "├── "
         if entry.is_dir():
             try:
-                child_count = sum(1 for c in entry.iterdir()
-                                  if c.name not in _TREE_EXCLUDE and not c.name.startswith('.'))
+                child_count = sum(
+                    1
+                    for c in entry.iterdir()
+                    if c.name not in _TREE_EXCLUDE and not c.name.startswith(".")
+                )
             except PermissionError:
                 child_count = "?"
             lines.append(f"{prefix}{connector}{entry.name}/ ({child_count})")

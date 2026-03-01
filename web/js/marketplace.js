@@ -444,6 +444,10 @@ window.NexusMarketplace = (function() {
                     '<input class="crud-input mf-input" id="mf-desc" placeholder="Управление клиентами в Google Sheets">' +
                     '<span class="mf-tip">Кратко, по сути. Это попадёт в документацию сервера.</span>' +
                 '</label>' +
+                '<label class="mf-label">pip-зависимости <span style="color:var(--text-muted);font-weight:normal">(необязательно)</span>' +
+                    '<input class="crud-input mf-input" id="mf-requirements" placeholder="httpx, beautifulsoup4, pandas>=2.0">' +
+                    '<span class="mf-tip">Через запятую. Автоматически определятся из импортов, если не указать.</span>' +
+                '</label>' +
                 '<div class="mf-actions">' +
                     '<button class="crud-btn-submit mf-btn-next" id="mf-next1">Далее &rarr;</button>' +
                 '</div>' +
@@ -455,6 +459,7 @@ window.NexusMarketplace = (function() {
         container.querySelector('#mf-next1').onclick = function() {
             var name = container.querySelector('#mf-name').value.trim();
             var desc = container.querySelector('#mf-desc').value.trim();
+            var reqs = container.querySelector('#mf-requirements').value.trim();
             if (!name) { _shakeInput(container.querySelector('#mf-name')); return; }
             if (!/^[a-z][a-z0-9_-]*$/.test(name)) {
                 _shakeInput(container.querySelector('#mf-name'));
@@ -464,6 +469,7 @@ window.NexusMarketplace = (function() {
             _factoryStep = 2;
             container.dataset.name = name;
             container.dataset.desc = desc;
+            container.dataset.requirements = reqs;
             container.innerHTML = _wizardStep2Html();
             _bindStep2(container);
         };
@@ -536,6 +542,7 @@ window.NexusMarketplace = (function() {
             container.innerHTML = _wizardStep1Html();
             container.querySelector('#mf-name').value = container.dataset.name || '';
             container.querySelector('#mf-desc').value = container.dataset.desc || '';
+            container.querySelector('#mf-requirements').value = container.dataset.requirements || '';
             _bindStep1(container);
         };
 
@@ -545,7 +552,7 @@ window.NexusMarketplace = (function() {
                 return;
             }
             _factoryStep = 3;
-            container.innerHTML = _wizardStep3Html(container.dataset.name, container.dataset.desc);
+            container.innerHTML = _wizardStep3Html(container.dataset.name, container.dataset.desc, container.dataset.requirements);
             _bindStep3(container);
         };
 
@@ -571,7 +578,13 @@ window.NexusMarketplace = (function() {
         });
     }
 
-    function _wizardStep3Html(name, desc) {
+    function _wizardStep3Html(name, desc, reqs) {
+        var reqsHtml = '';
+        if (reqs) {
+            reqsHtml = '<div class="mf-review-row"><span class="mf-review-label">pip-зависимости:</span> <code class="mf-code">' + _escHtml(reqs) + '</code></div>';
+        } else {
+            reqsHtml = '<div class="mf-review-row"><span class="mf-review-label">pip-зависимости:</span> <span style="color:var(--text-muted)">авто (из импортов при деплое)</span></div>';
+        }
         return (
             '<div class="mf-wizard">' +
                 '<div class="mf-step-indicator">Шаг 3 из 3 &mdash; Подтверждение</div>' +
@@ -582,6 +595,7 @@ window.NexusMarketplace = (function() {
                     '<div class="mf-review-tools">' + _factoryTools.map(function(t) {
                         return '<code class="mf-code">' + _escHtml(t) + '</code>';
                     }).join(' ') + '</div>' +
+                    reqsHtml +
                 '</div>' +
                 '<label class="mf-label mf-ai-toggle" style="display:flex;align-items:center;gap:8px;margin:12px 0">' +
                     '<input type="checkbox" id="mf-use-llm" checked>' +
@@ -616,7 +630,8 @@ window.NexusMarketplace = (function() {
                     name: container.dataset.name,
                     description: container.dataset.desc,
                     tools: _factoryTools.join(','),
-                    use_llm: useLlm
+                    use_llm: useLlm,
+                    requirements: container.dataset.requirements || ''
                 });
                 var aiInfo = (resp.message && resp.message.indexOf('AI-generated') !== -1) ? ' AI сгенерировал реализацию.' : '';
                 statusEl.innerHTML = '<div class="mf-success">&#10003; Сервер создан!' + aiInfo + ' Проверь код, затем нажми &laquo;Деплой&raquo; в списке ниже.</div>';
@@ -651,10 +666,19 @@ window.NexusMarketplace = (function() {
                 html += '<div class="mf-server-tools">' + s.tools.map(function(t) {
                     return '<code class="mf-code-sm">' + _escHtml(t) + '</code>';
                 }).join(' ') + '</div>';
+                if (s.requirements && s.requirements.length > 0) {
+                    html += '<div class="mf-server-reqs" style="margin-top:4px;font-size:0.78rem;color:var(--text-muted)">';
+                    html += 'pip: ' + s.requirements.map(function(r) {
+                        return '<code class="mf-code-sm">' + _escHtml(r) + '</code>';
+                    }).join(' ');
+                    html += '</div>';
+                }
                 html += '<div class="mf-server-status" data-name="' + _escHtml(s.name) + '"></div>';
                 html += '<div class="mf-server-actions">';
                 html += '<button class="mf-btn-code" data-name="' + _escHtml(s.name) + '">Код</button>';
                 html += '<button class="mf-btn-validate" data-name="' + _escHtml(s.name) + '">Проверить</button>';
+                html += '<label class="mf-runtime-label" title="Runtime: запуск сервера, tools/list, проверка ответа, shutdown">' +
+                    '<input type="checkbox" class="mf-runtime-check" data-name="' + _escHtml(s.name) + '"> Runtime</label>';
                 if (s.deployed) {
                     html += '<button class="mf-btn-redeploy" data-name="' + _escHtml(s.name) + '">Переподключить</button>';
                     html += '<button class="mf-btn-remove" data-name="' + _escHtml(s.name) + '">Отключить</button>';
@@ -669,14 +693,27 @@ window.NexusMarketplace = (function() {
             // Bind buttons
             el.querySelectorAll('.mf-btn-deploy').forEach(function(btn) {
                 btn.onclick = async function() {
+                    var serverName = btn.dataset.name;
+                    var statusEl = el.querySelector('.mf-server-status[data-name="' + serverName + '"]');
                     btn.disabled = true;
-                    btn.textContent = 'Подключаю...';
+                    btn.textContent = 'Устанавливаю зависимости...';
+                    if (statusEl) statusEl.innerHTML = '<span style="color:var(--text-muted);font-size:0.78rem"><span class="loading-spinner" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></span>pip install + подключение...</span>';
                     try {
-                        await NexusAPI.post('/api/mcp/factory/deploy/' + encodeURIComponent(btn.dataset.name));
-                        _loadCustomList(el);
+                        var resp = await NexusAPI.post('/api/mcp/factory/deploy/' + encodeURIComponent(serverName));
+                        if (statusEl && resp.message) {
+                            statusEl.innerHTML = '<span style="color:#4ade80;font-size:0.78rem">&#10003; ' + _escHtml(resp.message) + '</span>';
+                        }
+                        setTimeout(function() { _loadCustomList(el); }, 1500);
                     } catch(e) {
-                        btn.textContent = 'Ошибка';
-                        setTimeout(function() { btn.textContent = 'Деплой'; btn.disabled = false; }, 2000);
+                        var errMsg = e.message || String(e);
+                        if (statusEl) {
+                            var isPipError = errMsg.indexOf('pip install') !== -1 || errMsg.indexOf('dependency') !== -1;
+                            statusEl.innerHTML = '<span style="color:#f87171;font-size:0.78rem">&#10007; ' +
+                                (isPipError ? 'Ошибка установки зависимостей: ' : 'Ошибка деплоя: ') +
+                                _escHtml(errMsg) + '</span>';
+                        }
+                        btn.textContent = 'Деплой';
+                        btn.disabled = false;
                     }
                 };
             });
@@ -698,13 +735,33 @@ window.NexusMarketplace = (function() {
             el.querySelectorAll('.mf-btn-validate').forEach(function(btn) {
                 btn.onclick = async function() {
                     btn.disabled = true;
-                    btn.textContent = 'Проверяю...';
+                    var runtimeCheck = el.querySelector('.mf-runtime-check[data-name="' + btn.dataset.name + '"]');
+                    var useRuntime = runtimeCheck && runtimeCheck.checked;
+                    btn.textContent = useRuntime ? 'Runtime-проверка...' : 'Проверяю...';
                     var statusEl = el.querySelector('.mf-server-status[data-name="' + btn.dataset.name + '"]');
                     try {
-                        var resp = await NexusAPI.post('/api/mcp/factory/validate/' + encodeURIComponent(btn.dataset.name));
-                        if (statusEl) statusEl.innerHTML = resp.ok
-                            ? '<span style="color:#4ade80">&#10003; ' + _escHtml(resp.message) + '</span>'
-                            : '<span style="color:#f87171">&#10007; ' + _escHtml(resp.message) + '</span>';
+                        var resp = await NexusAPI.post(
+                            '/api/mcp/factory/validate/' + encodeURIComponent(btn.dataset.name),
+                            { runtime: useRuntime }
+                        );
+                        var stepsHtml = '';
+                        if (resp.steps && resp.steps.length) {
+                            stepsHtml = '<div class="mf-validation-steps" style="margin-top:6px;font-size:0.78rem;line-height:1.5">';
+                            resp.steps.forEach(function(step) {
+                                var icon = step.ok ? '&#10003;' : '&#10007;';
+                                var color = step.ok ? '#4ade80' : '#f87171';
+                                stepsHtml += '<div style="color:' + color + '">'
+                                    + icon + ' <strong>' + _escHtml(step.name) + '</strong>: '
+                                    + _escHtml(step.detail) + '</div>';
+                            });
+                            stepsHtml += '</div>';
+                        }
+                        if (statusEl) {
+                            var msgColor = resp.ok ? '#4ade80' : '#f87171';
+                            var msgIcon = resp.ok ? '&#10003;' : '&#10007;';
+                            statusEl.innerHTML = '<span style="color:' + msgColor + '">'
+                                + msgIcon + ' ' + _escHtml(resp.message) + '</span>' + stepsHtml;
+                        }
                     } catch(e) {
                         if (statusEl) statusEl.innerHTML = '<span style="color:#f87171">&#10007; ' + _escHtml(e.message || String(e)) + '</span>';
                     }
@@ -716,12 +773,13 @@ window.NexusMarketplace = (function() {
             el.querySelectorAll('.mf-btn-redeploy').forEach(function(btn) {
                 btn.onclick = async function() {
                     btn.disabled = true;
-                    btn.textContent = 'Переподключаю...';
+                    btn.textContent = 'Обновляю зависимости...';
                     var statusEl = el.querySelector('.mf-server-status[data-name="' + btn.dataset.name + '"]');
+                    if (statusEl) statusEl.innerHTML = '<span style="color:var(--text-muted);font-size:0.78rem"><span class="loading-spinner" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></span>pip install + переподключение...</span>';
                     try {
-                        await NexusAPI.post('/api/mcp/factory/redeploy/' + encodeURIComponent(btn.dataset.name));
-                        if (statusEl) statusEl.innerHTML = '<span style="color:#4ade80">&#10003; Переподключено</span>';
-                        setTimeout(function() { if (statusEl) statusEl.innerHTML = ''; }, 3000);
+                        var resp = await NexusAPI.post('/api/mcp/factory/redeploy/' + encodeURIComponent(btn.dataset.name));
+                        if (statusEl) statusEl.innerHTML = '<span style="color:#4ade80">&#10003; ' + _escHtml(resp.message || 'Переподключено') + '</span>';
+                        setTimeout(function() { if (statusEl) statusEl.innerHTML = ''; }, 4000);
                     } catch(e) {
                         if (statusEl) statusEl.innerHTML = '<span style="color:#f87171">&#10007; ' + _escHtml(e.message || String(e)) + '</span>';
                     }

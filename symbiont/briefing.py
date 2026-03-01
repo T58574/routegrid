@@ -16,6 +16,13 @@ class BriefingGenerator:
         self._router = provider_router
         self._db_factory = db_factory
         self._prefs: dict = {}
+        self._gamification_engine = None  # set via set_gamification_engine()
+        self._gamification_project: str = "nexus"  # default project name
+
+    def set_gamification_engine(self, engine, project: str = "nexus") -> None:
+        """Attach a GamificationEngine instance for briefing integration."""
+        self._gamification_engine = engine
+        self._gamification_project = project
 
     async def set_preference(self, key: str, value: str) -> None:
         self._prefs[key] = value
@@ -35,6 +42,10 @@ class BriefingGenerator:
         todos = await self._get_active_todos()
         if todos:
             sections.append(("todos", todos))
+
+        gamification = await self._get_gamification_section()
+        if gamification:
+            sections.append(("gamification", gamification))
 
         if monitors and "crypto" in monitors:
             crypto = await self._get_crypto_snapshot(monitors["crypto"])
@@ -108,7 +119,8 @@ class BriefingGenerator:
                 "Не перечисляй секции формально — сделай естественный текст. "
                 "Если есть секция photo_of_day — упомяни название и дай ссылку. "
                 "Если есть chess_puzzle — упомяни рейтинг и дай ссылку решить. "
-                "Если есть stoic_quote — процитируй и добавь 1-2 предложения своей интерпретации.\n\n"
+                "Если есть stoic_quote — процитируй и добавь 1-2 предложения своей интерпретации. "
+                "Если есть gamification — вставь прогресс (уровень, XP, стрик) компактно с эмодзи.\n\n"
                 f"{raw_data}"
             )
             messages = [
@@ -165,6 +177,58 @@ class BriefingGenerator:
             return None
         lines = [f"• {row[0]}" for row in rows]
         return "Активные задачи:\n" + "\n".join(lines)
+
+    async def _get_gamification_section(self) -> str | None:
+        """Build a concise gamification progress section for the briefing."""
+        if not self._gamification_engine:
+            return None
+        try:
+            profile = await self._gamification_engine.get_profile(self._gamification_project)
+        except (ValueError, Exception) as e:
+            logger.debug(f"Gamification profile unavailable: {e}")
+            return None
+
+        if not profile:
+            return "🎮 Прогресс: Начни кодить чтобы получить XP!"
+
+        xp = profile.get("xp", 0)
+        level = profile.get("level", 1)
+        level_name = profile.get("level_name", "Intern")
+        progress_pct = profile.get("level_progress_pct", 0)
+        streak_cur = profile.get("streak_current", 0)
+        next_xp = profile.get("next_level_xp", 0)
+        prev_xp = profile.get("prev_level_xp", 0)
+
+        # Text progress bar: 10 chars wide
+        filled = progress_pct // 10
+        bar = "█" * filled + "░" * (10 - filled)
+
+        # Max level check (level 15 = NEXUS One)
+        if level >= 15:
+            level_line = f"Ур.{level} {level_name} — MAX ⭐ ({xp} XP)"
+        else:
+            level_line = f"Ур.{level} {level_name} [{bar}] {xp}/{next_xp} XP"
+
+        lines = [f"🎮 {level_line}"]
+
+        # Streak info
+        if streak_cur > 0:
+            lines.append(f"🔥 Стрик: {streak_cur} дн.")
+
+        # Recent achievements (unlocked in last 7 days)
+        try:
+            achievements = await self._gamification_engine.get_achievements(self._gamification_project)
+            recent = []
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+            for ach in achievements:
+                if ach.get("unlocked") and ach.get("unlocked_at") and ach["unlocked_at"] > cutoff:
+                    recent.append(f"{ach.get('icon', '🏆')} {ach['name']}")
+            if recent:
+                lines.append("Новые: " + ", ".join(recent[:3]))
+        except Exception as e:
+            logger.debug(f"Gamification achievements unavailable: {e}")
+
+        return "\n".join(lines)
 
     async def _get_crypto_snapshot(self, crypto_monitor) -> str | None:
         prices = getattr(crypto_monitor, "_last_prices", {})

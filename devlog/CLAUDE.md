@@ -55,6 +55,8 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 - `session-40` — Models Config UI: полноценная страница управления models.yaml (4 таба: overview с live status, providers accordion editor с drag-and-drop chains, routing visual editor, YAML editor с подсветкой), 3 новых API endpoints, validate_config + save_config, auto-backup + rollback
 - `session-41` — Soul + Memory System Review: team review (3 QA agents), 16 фиксов (4 critical: DB locking, extraction throttle, eviction race, SQL param; 8 important: async I/O, config wiring, input validation, prompt injection protection). Soul Engine: personality/sentiment/relationship/reflection. Memory: 3-layer MemGPT-style (core + facts + episodic)
 - `session-42` — Provider Failover Fix + Models UI: 2 critical fixes (Groq cascade 4→1 call, daily limit provider switch), POST /api/models/test endpoint, Models page UI redesign (health bar, provider cards, test buttons)
+- `session-43` — SQLite Connection Pooling: singleton _PooledConnection, unified dual path, router budget check, graceful shutdown
+- `session-44` — edit_file Parameter Fix + Mode Race Condition: LLM parameter aliasing (**kwargs normalization), WebSocket handler lazy mode load from DB
 
 ### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)
