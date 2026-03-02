@@ -18,6 +18,7 @@ from memory.manager import MemoryManager
 from core.skills import SkillRouter
 from core.planner import AgentPlanner, complexity_to_routing
 from core.subagent import SubAgentCoordinator, ResultAggregator
+from core.agentic_loop import AgenticLoop
 from utils.translator import Translator
 from memory.timeline import log_activity
 from core.hooks import HookEvent
@@ -1236,6 +1237,25 @@ class Orchestrator:
                     f"Parallel execution setup failed, falling back to sequential: {e}"
                 )
 
+        # --- Agentic Loop: iterative architect-worker for explicitly requested multi-agent tasks ---
+        if not plan and self._planner.should_use_loop(user_text, task_type):
+            try:
+                from config import settings
+
+                if settings.subagent_enabled:
+                    async for event_type, data in self._run_agentic_loop(
+                        user_text,
+                        provider,
+                        model,
+                        memory_context,
+                        cancel_check,
+                        streaming,
+                    ):
+                        yield (event_type, data)
+                    return
+            except Exception as e:
+                logger.warning(f"Agentic loop failed, falling back to sequential: {e}")
+
         had_tool_calls = False
         auto_continues = 0
         tool_calls_log: list[str] = []
@@ -1836,6 +1856,106 @@ class Orchestrator:
                     "stats": stats,
                 },
             )
+
+    # --- Agentic Loop execution ---
+
+    async def _run_agentic_loop(
+        self,
+        user_text: str,
+        provider,
+        model: str,
+        memory_context: str,
+        cancel_check: Callable[[], bool] | None = None,
+        streaming: bool = False,
+    ) -> AsyncGenerator[tuple[str, str], None]:
+        """Run iterative architect-worker AgenticLoop, then stream final answer."""
+        from config import settings
+        from core.subagent import _PERSONAS
+
+        available_personas = list(_PERSONAS.keys())
+
+        event_queue: asyncio.Queue = asyncio.Queue()
+
+        def on_event(event: dict):
+            event_queue.put_nowait(event)
+
+        loop = AgenticLoop(
+            router=self.router,
+            tool_registry=self.tools,
+            max_rounds=getattr(settings, "agentic_loop_max_rounds", 6),
+            max_concurrent=settings.subagent_max_concurrent,
+            timeout=settings.subagent_timeout,
+            on_event=on_event,
+        )
+
+        loop_task = asyncio.create_task(loop.run(user_text, available_personas))
+
+        while not loop_task.done():
+            try:
+                event = await asyncio.wait_for(event_queue.get(), timeout=0.5)
+                yield ("subagent_event", json.dumps(event))
+            except asyncio.TimeoutError:
+                pass
+            if cancel_check and cancel_check():
+                loop_task.cancel()
+                return
+
+        while not event_queue.empty():
+            event = event_queue.get_nowait()
+            yield ("subagent_event", json.dumps(event))
+
+        try:
+            loop_result = loop_task.result()
+        except (Exception, asyncio.CancelledError) as e:
+            logger.error(f"Agentic loop task failed: {e}")
+            yield ("error", f"Agentic loop failed: {e}")
+            return
+
+        final_answer = loop_result.final_answer
+
+        if streaming and provider.supports_streaming:
+            accumulated = []
+            try:
+                synthesis_messages = self.context.get_messages(memory_context) + [
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Agentic loop completed in {len(loop_result.rounds)} rounds. "
+                            f"Final result:\n\n{final_answer}"
+                        ),
+                    }
+                ]
+                synth_route = self.router.select_provider(
+                    TaskType.REASONING, prefer_light=False, max_tier=1
+                )
+                synth_provider, synth_model = (
+                    (synth_route[0], synth_route[1])
+                    if synth_route
+                    else (provider, model)
+                )
+                async for chunk in synth_provider.stream(
+                    synthesis_messages, synth_model
+                ):
+                    if cancel_check and cancel_check():
+                        break
+                    accumulated.append(chunk)
+                    yield ("chunk", chunk)
+                final_answer = "".join(accumulated) or final_answer
+            except Exception:
+                yield ("text", final_answer)
+        else:
+            yield ("text", final_answer)
+
+        self.context.add_message("assistant", final_answer)
+        self.context.task_brief = ""
+        self.context.plan_context = ""
+        await self.context.maybe_summarize()
+        await self.memory.auto_save(user_text, final_answer)
+
+        logger.info(
+            f"Agentic loop: {len(loop_result.rounds)} rounds, "
+            f"{loop_result.total_tokens} tokens, status={loop_result.status}"
+        )
 
     # --- Public API: thin wrappers over _agent_loop ---
 

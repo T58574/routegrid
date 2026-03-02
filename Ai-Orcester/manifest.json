@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "AI Orchestrator",
+  "version": "2.0.0",
+  "description": "Управляй несколькими окнами AI из одного оркестратора",
+  "permissions": ["tabs", "scripting", "storage", "activeTab"],
+  "host_permissions": [
+    "https://chat.deepseek.com/*",
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://grok.com/*",
+    "https://www.bing.com/chat*",
+    "https://poe.com/*",
+    "https://perplexity.ai/*",
+    "https://you.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AI Orchestrator"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.deepseek.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://grok.com/*",
+        "https://www.bing.com/chat*",
+        "https://poe.com/*",
+        "https://perplexity.ai/*",
+        "https://you.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

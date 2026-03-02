@@ -60,7 +60,12 @@ class AgentPlan:
         return {
             "task": self.task,
             "steps": [
-                {"id": s.id, "description": s.description, "status": s.status, "complexity": s.complexity}
+                {
+                    "id": s.id,
+                    "description": s.description,
+                    "status": s.status,
+                    "complexity": s.complexity,
+                }
                 for s in self.steps
             ],
             "status": self.status,
@@ -72,7 +77,9 @@ class AgentPlan:
         icons = {"pending": "○", "in_progress": "▶", "completed": "✓", "failed": "✗"}
         lines = [f"Plan: {self.task[:120]}"]
         for s in self.steps:
-            lines.append(f"  {icons.get(s.status, '○')} Step {s.id} [{s.complexity}]: {s.description}")
+            lines.append(
+                f"  {icons.get(s.status, '○')} Step {s.id} [{s.complexity}]: {s.description}"
+            )
         step = self.current_step
         if step:
             lines.append(f"\nNOW EXECUTE step {step.id}: {step.description}")
@@ -84,36 +91,100 @@ class AgentPlan:
 # --- Complexity detection heuristics ---
 
 _MULTI_STEP_KW = [
-    "потом", "затем", "после этого", "далее", "следующим шагом",
-    "во-первых", "во-вторых", "сначала", "а потом", "и ещё",
-    "then", "after that", "next", "first", "finally", "also",
-    "и отправь", "и сохрани", "и создай", "и удали", "и открой",
-    "а также", "плюс ещё", "кроме того",
+    "потом",
+    "затем",
+    "после этого",
+    "далее",
+    "следующим шагом",
+    "во-первых",
+    "во-вторых",
+    "сначала",
+    "а потом",
+    "и ещё",
+    "then",
+    "after that",
+    "next",
+    "first",
+    "finally",
+    "also",
+    "и отправь",
+    "и сохрани",
+    "и создай",
+    "и удали",
+    "и открой",
+    "а также",
+    "плюс ещё",
+    "кроме того",
 ]
 
 _COMPLEX_PATTERNS = [
-    "исследуй", "проанализируй и", "собери информацию",
-    "сравни", "составь отчёт", "подготовь обзор",
-    "research", "analyze and", "compare", "prepare", "compile",
-    "напиши и протестируй", "создай и настрой",
+    "исследуй",
+    "проанализируй и",
+    "собери информацию",
+    "сравни",
+    "составь отчёт",
+    "подготовь обзор",
+    "research",
+    "analyze and",
+    "compare",
+    "prepare",
+    "compile",
+    "напиши и протестируй",
+    "создай и настрой",
 ]
 
 _ACTION_VERBS_RU = [
-    "открой", "закрой", "найди", "создай", "удали",
-    "отправь", "сохрани", "запусти", "проверь", "обнови",
-    "напиши", "скачай", "установи", "настрой", "собери",
-    "исследуй", "проанализируй", "сравни", "подготовь",
-    "составь", "оптимизируй", "разберись",
+    "открой",
+    "закрой",
+    "найди",
+    "создай",
+    "удали",
+    "отправь",
+    "сохрани",
+    "запусти",
+    "проверь",
+    "обнови",
+    "напиши",
+    "скачай",
+    "установи",
+    "настрой",
+    "собери",
+    "исследуй",
+    "проанализируй",
+    "сравни",
+    "подготовь",
+    "составь",
+    "оптимизируй",
+    "разберись",
 ]
 
 # Analysis/read-only verbs — tasks using ONLY these are NOT multi-step
 _SIMPLE_TASK_PATTERNS = [
-    "посмотри", "прочитай", "покажи", "расскажи", "объясни",
-    "проверь", "оцени", "разберись",
-    "что такое", "what is", "show me", "look at", "read",
-    "explain", "tell me", "check", "review", "describe",
-    "как устроен", "как работает", "что можно", "что нужно", "опиши",
+    "посмотри",
+    "прочитай",
+    "покажи",
+    "расскажи",
+    "объясни",
+    "проверь",
+    "оцени",
+    "разберись",
+    "что такое",
+    "what is",
+    "show me",
+    "look at",
+    "read",
+    "explain",
+    "tell me",
+    "check",
+    "review",
+    "describe",
+    "как устроен",
+    "как работает",
+    "что можно",
+    "что нужно",
+    "опиши",
 ]
+
 
 def complexity_to_routing(complexity: str) -> tuple[int, bool]:
     """Map step complexity to (max_tier, prefer_light)."""
@@ -163,7 +234,11 @@ class AgentPlanner:
 
         # All matched verbs are simple analysis patterns — not a multi-step task
         if verb_count >= 2:
-            simple_count = sum(1 for v in matched_verbs if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS))
+            simple_count = sum(
+                1
+                for v in matched_verbs
+                if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS)
+            )
             if simple_count == verb_count:
                 # Also check if any simple pattern matches the full text
                 if any(p in text_lower for p in _SIMPLE_TASK_PATTERNS):
@@ -179,29 +254,37 @@ class AgentPlanner:
             return True
 
         # Long reasoning/coding with multiple sentences
-        sentences = [s.strip() for s in re.split(r'[.!?\n]', text) if len(s.strip()) > 10]
+        sentences = [
+            s.strip() for s in re.split(r"[.!?\n]", text) if len(s.strip()) > 10
+        ]
         if len(sentences) >= 3 and task_type in (TaskType.CODING, TaskType.REASONING):
             return True
 
         return False
 
-    async def create_plan(self, text: str, provider, model: str, tool_names: list[str]) -> AgentPlan | None:
+    async def create_plan(
+        self, text: str, provider, model: str, tool_names: list[str]
+    ) -> AgentPlan | None:
         """Generate plan via lightweight LLM call. Returns None on failure."""
         prompt = _PLAN_GEN_PROMPT.format(
             tools=", ".join(tool_names[:25]),
             task=text[:500],
         )
         messages = [
-            Message(role="system", content="You are a task planner. Return only valid JSON."),
+            Message(
+                role="system", content="You are a task planner. Return only valid JSON."
+            ),
             Message(role="user", content=prompt),
         ]
 
         try:
-            result: CompletionResult = await provider.complete(messages=messages, model=model)
+            result: CompletionResult = await provider.complete(
+                messages=messages, model=model
+            )
             content = result.content.strip()
 
             # Extract JSON from markdown code blocks if wrapped
-            md_match = re.search(r'```(?:json)?\s*(.*?)```', content, re.DOTALL)
+            md_match = re.search(r"```(?:json)?\s*(.*?)```", content, re.DOTALL)
             if md_match:
                 content = md_match.group(1).strip()
 
@@ -216,12 +299,14 @@ class AgentPlanner:
                 complexity = s.get("complexity", "medium")
                 if complexity not in ("heavy", "medium", "light"):
                     complexity = "medium"
-                steps.append(PlanStep(
-                    id=i + 1,
-                    description=s.get("description", f"Step {i + 1}"),
-                    tools_hint=s.get("tools_hint", []),
-                    complexity=complexity,
-                ))
+                steps.append(
+                    PlanStep(
+                        id=i + 1,
+                        description=s.get("description", f"Step {i + 1}"),
+                        tools_hint=s.get("tools_hint", []),
+                        complexity=complexity,
+                    )
+                )
 
             plan = AgentPlan(task=text[:200], steps=steps)
             plan.steps[0].status = "in_progress"
@@ -235,8 +320,14 @@ class AgentPlanner:
     # --- Parallel planning ---
 
     _CONJUNCTION_MARKERS = [
-        "и ", " и ", " а также", " плюс ", " plus ",
-        " and ", " also ", " as well as ",
+        "и ",
+        " и ",
+        " а также",
+        " плюс ",
+        " plus ",
+        " and ",
+        " also ",
+        " as well as ",
     ]
 
     def should_parallelize(self, text: str, task_type: TaskType) -> bool:
@@ -250,7 +341,7 @@ class AgentPlanner:
             return False
 
         has_conjunction = any(m in text_lower for m in self._CONJUNCTION_MARKERS)
-        list_items = re.findall(r'(?:^|\n)\s*(?:\d+[.)]\s|-\s|\*\s)', text)
+        list_items = re.findall(r"(?:^|\n)\s*(?:\d+[.)]\s|-\s|\*\s)", text)
         has_list = len(list_items) >= 2
 
         if not has_conjunction and not has_list:
@@ -265,11 +356,22 @@ class AgentPlanner:
             return False
 
         # All verbs are simple patterns — no parallelism needed
-        simple_count = sum(1 for v in matched_verbs if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS))
+        simple_count = sum(
+            1
+            for v in matched_verbs
+            if any(p in v or v in p for p in _SIMPLE_TASK_PATTERNS)
+        )
         if simple_count == verb_count:
             return False
 
         return True
+
+    def should_use_loop(self, text: str, task_type: TaskType) -> bool:
+        """Detect if the task explicitly requests an agentic loop execution."""
+        if task_type == TaskType.VISION:
+            return False
+        text_lower = text.lower()
+        return any(kw in text_lower for kw in _LOOP_EXPLICIT_KW)
 
     async def create_parallel_plan(
         self, text: str, provider, model: str, tool_names: list[str]
@@ -280,15 +382,19 @@ class AgentPlanner:
             task=text[:500],
         )
         messages = [
-            Message(role="system", content="You are a task planner. Return only valid JSON."),
+            Message(
+                role="system", content="You are a task planner. Return only valid JSON."
+            ),
             Message(role="user", content=prompt),
         ]
 
         try:
-            result: CompletionResult = await provider.complete(messages=messages, model=model)
+            result: CompletionResult = await provider.complete(
+                messages=messages, model=model
+            )
             content = result.content.strip()
 
-            md_match = re.search(r'```(?:json)?\s*(.*?)```', content, re.DOTALL)
+            md_match = re.search(r"```(?:json)?\s*(.*?)```", content, re.DOTALL)
             if md_match:
                 content = md_match.group(1).strip()
 
@@ -309,13 +415,15 @@ class AgentPlanner:
                     complexity = sd.get("complexity", "medium")
                     if complexity not in ("heavy", "medium", "light"):
                         complexity = "medium"
-                    steps.append(ParallelPlanStep(
-                        id=step_id,
-                        description=sd.get("description", f"Step {step_id}"),
-                        group_id=gi + 1,
-                        tools_hint=sd.get("tools_hint", []),
-                        complexity=complexity,
-                    ))
+                    steps.append(
+                        ParallelPlanStep(
+                            id=step_id,
+                            description=sd.get("description", f"Step {step_id}"),
+                            group_id=gi + 1,
+                            tools_hint=sd.get("tools_hint", []),
+                            complexity=complexity,
+                        )
+                    )
                     step_id += 1
                 groups.append(ExecutionGroup(id=gi + 1, steps=steps))
 
@@ -325,7 +433,9 @@ class AgentPlanner:
                 logger.info("Parallel plan has no parallelism, skipping")
                 return None
 
-            logger.info(f"Parallel plan created: {len(groups)} groups, {plan.total_steps} steps")
+            logger.info(
+                f"Parallel plan created: {len(groups)} groups, {plan.total_steps} steps"
+            )
             return plan
 
         except Exception as e:
@@ -391,6 +501,21 @@ class ParallelPlan:
             ],
         }
 
+
+_LOOP_EXPLICIT_KW = [
+    "агентная петля",
+    "агентн петл",
+    "мультиагент",
+    "multi-agent",
+    "agent loop",
+    "запусти агентов",
+    "команда агентов",
+    "несколько агентов",
+    "multiple agents",
+    "agent team",
+    "agent swarm",
+    "agentic loop",
+]
 
 _PARALLEL_PLAN_PROMPT = """Analyze this task and split it into groups of steps.
 Steps WITHIN a group can run in PARALLEL (they are independent).
