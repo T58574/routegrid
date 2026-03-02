@@ -8,15 +8,6 @@
 
 version: 1
 servers:
-  server-filesystem:
-    transport: stdio
-    command: cmd
-    args:
-    - /c
-    - npx
-    - -y
-    - '@modelcontextprotocol/server-filesystem'
-    enabled: true
   context7:
     transport: stdio
     command: cmd
@@ -37,40 +28,3 @@ servers:
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_TOKEN}
     enabled: false
-  server-memory:
-    transport: stdio
-    command: cmd
-    args:
-    - /c
-    - npx
-    - -y
-    - '@modelcontextprotocol/server-memory'
-    enabled: true
-
-  server-sequential-thinking:
-    transport: stdio
-    command: cmd
-    args:
-    - /c
-    - npx
-    - -y
-    - '@modelcontextprotocol/server-sequential-thinking'
-    enabled: true
-  playwright:
-    transport: stdio
-    command: cmd
-    args:
-    - /c
-    - npx
-    - -y
-    - '@executeautomation/playwright-mcp-server'
-    enabled: true
-  server-puppeteer:
-    transport: stdio
-    command: cmd
-    args:
-    - /c
-    - npx
-    - -y
-    - '@modelcontextprotocol/server-puppeteer'
-    enabled: true
