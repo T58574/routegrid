@@ -161,7 +161,30 @@ window.NexusApp = (function() {
             case 'pipelines':    NexusDashboard.renderPipelines(content); break;
             case 'claude-settings': NexusClaudeSettings.render(content); break;
             case 'soul':            NexusSoul.render(content); break;
-            case 'logs':            NexusLogs.injectStyles(); content.innerHTML = NexusLogs.render(); NexusLogs.init(); break;
+            case 'logs':            _renderLogsSection(content); break;
+        }
+    }
+
+    function _renderLogsSection(content) {
+        if (!window.NexusLogs || typeof NexusLogs.render !== 'function' || typeof NexusLogs.init !== 'function') {
+            content.innerHTML =
+                '<div class="logs-page">' +
+                    '<div class="logs-empty">Модуль логов не загружен. Обновите страницу.</div>' +
+                '</div>';
+            _showToast('Модуль логов не загружен');
+            return;
+        }
+        try {
+            NexusLogs.injectStyles();
+            content.innerHTML = NexusLogs.render();
+            NexusLogs.init();
+        } catch (err) {
+            console.error('Failed to render logs section:', err);
+            content.innerHTML =
+                '<div class="logs-page">' +
+                    '<div class="logs-empty">Не удалось отрисовать страницу логов: ' + (err && err.message ? err.message : 'unknown error') + '</div>' +
+                '</div>';
+            _showToast('Ошибка рендера страницы логов');
         }
     }
 

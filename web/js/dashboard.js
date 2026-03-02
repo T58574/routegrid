@@ -1811,9 +1811,73 @@ window.NexusDashboard = (function() {
         });
         home.appendChild(startBtn);
 
+        // Quick diagnostics/actions
+        var quickActions = document.createElement('div');
+        quickActions.className = 'home-quick-actions';
+
+        function addQuickAction(icon, label, onClick) {
+            var btn = document.createElement('button');
+            btn.className = 'home-action-btn';
+            btn.innerHTML = '<span>' + icon + '</span><span>' + label + '</span>';
+            btn.addEventListener('click', onClick);
+            quickActions.appendChild(btn);
+        }
+
+        addQuickAction('📋', 'Логи', function() {
+            NexusApp.navigate('logs');
+        });
+        addQuickAction('📊', 'Статус', function() {
+            NexusApp.navigate('status');
+        });
+        addQuickAction('🛰', 'Live лог', function() {
+            NexusApp.navigate('chat');
+            setTimeout(function() {
+                if (window.NexusActivityLog) NexusActivityLog.toggle();
+            }, 120);
+        });
+        addQuickAction('⚠', 'Ошибки', function() {
+            NexusApp.navigate('logs');
+            setTimeout(function() {
+                var level = document.getElementById('logs-level-filter');
+                if (!level) return;
+                level.value = 'ERROR';
+                level.dispatchEvent(new Event('change'));
+            }, 140);
+        });
+        home.appendChild(quickActions);
+
+        // Quick stats
+        var stats = document.createElement('div');
+        stats.className = 'home-stats';
+        stats.innerHTML =
+            '<div class="home-stat-card"><div class="home-stat-value" id="home-stat-errors">-</div><div class="home-stat-label">Ошибки сегодня</div></div>' +
+            '<div class="home-stat-card"><div class="home-stat-value" id="home-stat-total">-</div><div class="home-stat-label">Логов сегодня</div></div>' +
+            '<div class="home-stat-card"><div class="home-stat-value" id="home-stat-sessions">-</div><div class="home-stat-label">Сессий</div></div>';
+        home.appendChild(stats);
+
         // Recent sessions
         try {
-            var data = await NexusAPI.get('/api/sessions');
+            var today = new Date().toISOString().slice(0, 10);
+            var result = await Promise.all([
+                NexusAPI.get('/api/sessions').catch(function() { return { sessions: [] }; }),
+                NexusAPI.get('/api/logs/recent/errors?n=999').catch(function() { return { total: 0 }; }),
+                NexusAPI.get('/api/logs/' + today).catch(function() { return { total: 0 }; }),
+            ]);
+
+            var data = result[0] || { sessions: [] };
+            var errData = result[1] || { total: 0 };
+            var logsData = result[2] || { total: 0 };
+
+            var statErrors = document.getElementById('home-stat-errors');
+            var statTotal = document.getElementById('home-stat-total');
+            var statSessions = document.getElementById('home-stat-sessions');
+            if (statErrors) {
+                statErrors.textContent = String(errData.total || 0);
+                if ((errData.total || 0) > 0) statErrors.style.color = 'var(--red)';
+            }
+            if (statTotal) statTotal.textContent = String(logsData.total || 0);
+            if (statSessions) statSessions.textContent = String((data.sessions || []).length);
+
             var sessions = (data.sessions || []).slice(0, 3);
             if (sessions.length > 0) {
                 var title = document.createElement('div');

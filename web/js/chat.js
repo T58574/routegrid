@@ -275,6 +275,15 @@ window.NexusChat = (function() {
             if (_logsActive) { showChat(); } else { showLogs(); }
         });
         chatContainerHeader.appendChild(_logsBtn);
+
+        var debugBtn = document.createElement('button');
+        debugBtn.className = 'chat-logs-toggle-btn chat-debug-btn';
+        debugBtn.title = 'Open diagnostics page';
+        debugBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg> Диагностика';
+        debugBtn.addEventListener('click', function() {
+            NexusApp.navigate('logs');
+        });
+        chatContainerHeader.appendChild(debugBtn);
         chatContainer.appendChild(chatContainerHeader);
 
         // ── Logs panel (initially hidden) ──────────────────────────
