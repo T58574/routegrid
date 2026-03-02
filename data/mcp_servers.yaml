@@ -7,7 +7,6 @@
 # tools_filter: optional whitelist of tool names (omit = all tools)
 
 version: 1
-
 servers:
   server-filesystem:
     transport: stdio
@@ -47,7 +46,8 @@ servers:
     - -y
     - '@modelcontextprotocol/server-memory'
     enabled: true
-  sequential-thinking:
+
+  server-sequential-thinking:
     transport: stdio
     command: cmd
     args:
@@ -55,4 +55,22 @@ servers:
     - npx
     - -y
     - '@modelcontextprotocol/server-sequential-thinking'
-    enabled: false
+    enabled: true
+  playwright:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@executeautomation/playwright-mcp-server'
+    enabled: true
+  server-puppeteer:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-puppeteer'
+    enabled: true
