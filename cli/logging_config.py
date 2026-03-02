@@ -100,10 +100,6 @@ def setup_logging(level: int = logging.INFO) -> None:
     root.addHandler(_DailyJsonHandler(LOGS_DIR, error_only=True))
 
     root.setLevel(level)
-    
-    # Log startup configuration
-    root_logger = logging.getLogger()
-    root_logger.info(f"Logging setup complete: level={logging.getLevelName(level)}, logs_dir={LOGS_DIR}, handlers={len(root_logger.handlers)}")
 
     for name in (
         "httpx",
@@ -118,3 +114,6 @@ def setup_logging(level: int = logging.INFO) -> None:
         "aiosqlite",
     ):
         logging.getLogger(name).setLevel(logging.WARNING)
+    
+    # Log startup configuration (after all handlers and level are set)
+    root.info(f"Logging setup complete: level={logging.getLevelName(level)}, logs_dir={LOGS_DIR}, handlers={len(root.handlers)}")

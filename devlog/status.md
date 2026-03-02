@@ -1,6 +1,6 @@
 # NEXUS — Текущий статус
 
-**Обновлено:** 2026-03-02
+**Обновлено:** 2026-03-02 (23:15)
 
 ## Состояние
 Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~43 модели), 37+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy + AI code generation + validation pipeline. Claude Code ecosystem: 5 hooks (syntax, ruff, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 5 MCP серверов. Gamification: RPG-стиль прогресс трекинг с XP, уровнями, достижениями, стриками. Models Config UI: полноценное управление models.yaml через Web UI (4 таба: overview с health dashboard + test кнопки, providers, routing, YAML editor). Provider failover: 3-уровневая классификация ошибок (daily exhaustion / too large / temporary rate limit), auto-disable провайдера на 1h при daily limit, same-provider fallback guard. Soul Engine: personality/sentiment/relationship tracking + nightly self-reflection. Memory System: 3-layer (core memory + semantic facts + episodic) с LLM extraction + maintenance decay.
