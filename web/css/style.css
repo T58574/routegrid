@@ -44,6 +44,7 @@
 @import url('./components/models.css');
 @import url('./components/claude-settings.css');
 @import url('./components/soul.css');
+@import url('./components/logs.css');
 
 /* Responsive (last) */
 @import url('./components/responsive.css');
