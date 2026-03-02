@@ -242,6 +242,12 @@ class AgenticLoop:
                     content = md.group(1).strip()
 
                 directive = json.loads(content)
+                if not isinstance(directive, dict):
+                    raise json.JSONDecodeError(
+                        f"Expected JSON object, got {type(directive).__name__}",
+                        content,
+                        0,
+                    )
                 return directive, total_tokens
 
             except json.JSONDecodeError:
