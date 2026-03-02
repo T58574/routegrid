@@ -242,12 +242,31 @@ class AgenticLoop:
                     content = md.group(1).strip()
 
                 directive = json.loads(content)
+                
+                # Validate response type - must be a dict
                 if not isinstance(directive, dict):
+                    # Fallback: if response is just a string "done", convert it
+                    if isinstance(directive, str) and directive.lower() == "done":
+                        logger.warning(
+                            "Architect returned string 'done' instead of JSON object, converting to valid JSON"
+                        )
+                        directive = {"done": True, "answer": "Task completed by architect."}
+                    else:
+                        raise json.JSONDecodeError(
+                            f"Expected JSON object, got {type(directive).__name__}",
+                            content,
+                            0,
+                        )
+                
+                # Validate required fields
+                if not isinstance(directive.get("done"), bool):
                     raise json.JSONDecodeError(
-                        f"Expected JSON object, got {type(directive).__name__}",
+                        "Missing or invalid 'done' field (must be boolean)",
                         content,
                         0,
                     )
+                
+                logger.debug(f"Architect directive: done={directive.get('done')}, tasks={len(directive.get('tasks', []))}")
                 return directive, total_tokens
 
             except json.JSONDecodeError:
@@ -255,7 +274,7 @@ class AgenticLoop:
                     messages.append(Message(role="assistant", content=last_content))
                     messages.append(Message(role="user", content=_JSON_RETRY_PROMPT))
                     continue
-                logger.warning("Architect returned non-JSON after retry")
+                logger.warning(f"Architect returned non-JSON after retry: {last_content[:200]}")
                 return None, total_tokens
 
             except Exception as e:

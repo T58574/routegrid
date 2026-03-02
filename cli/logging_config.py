@@ -54,8 +54,9 @@ class _DailyJsonHandler(logging.Handler):
             f = self._get_file()
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
             f.flush()
-        except Exception:
-            pass
+        except Exception as e:
+            import sys
+            print(f"[LOGGING ERROR] Failed to write log entry: {e}", file=sys.stderr)
 
     def close(self):
         if self._current_file:
@@ -82,11 +83,27 @@ def setup_logging(level: int = logging.INFO) -> None:
     root.handlers.clear()
     root.addHandler(handler)
 
+    # Verify logs directory is writable before adding file handlers
+    try:
+        os.makedirs(LOGS_DIR, exist_ok=True)
+        # Test write permission
+        test_file = os.path.join(LOGS_DIR, ".write_test")
+        with open(test_file, "w") as f:
+            f.write("")
+        os.remove(test_file)
+    except Exception as e:
+        import sys
+        print(f"[LOGGING SETUP] Warning: logs directory {LOGS_DIR} not writable: {e}", file=sys.stderr)
+
     # Daily file handlers
     root.addHandler(_DailyJsonHandler(LOGS_DIR, error_only=False))
     root.addHandler(_DailyJsonHandler(LOGS_DIR, error_only=True))
 
     root.setLevel(level)
+    
+    # Log startup configuration
+    root_logger = logging.getLogger()
+    root_logger.info(f"Logging setup complete: level={logging.getLevelName(level)}, logs_dir={LOGS_DIR}, handlers={len(root_logger.handlers)}")
 
     for name in (
         "httpx",

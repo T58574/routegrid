@@ -1254,7 +1254,7 @@ class Orchestrator:
                         yield (event_type, data)
                     return
             except Exception as e:
-                logger.warning(f"Agentic loop failed, falling back to sequential: {e}")
+                logger.warning(f"Agentic loop failed, falling back to sequential: {e}", exc_info=True)
 
         had_tool_calls = False
         auto_continues = 0
@@ -1907,7 +1907,7 @@ class Orchestrator:
         try:
             loop_result = loop_task.result()
         except (Exception, asyncio.CancelledError) as e:
-            logger.error(f"Agentic loop task failed: {e}")
+            logger.error(f"Agentic loop task failed: {e}", exc_info=True)
             yield ("error", f"Agentic loop failed: {e}")
             return
 

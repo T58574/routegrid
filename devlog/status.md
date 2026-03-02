@@ -1,6 +1,6 @@
 # NEXUS — Текущий статус
 
-**Обновлено:** 2026-03-01
+**Обновлено:** 2026-03-02
 
 ## Состояние
 Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~43 модели), 37+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy + AI code generation + validation pipeline. Claude Code ecosystem: 5 hooks (syntax, ruff, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 5 MCP серверов. Gamification: RPG-стиль прогресс трекинг с XP, уровнями, достижениями, стриками. Models Config UI: полноценное управление models.yaml через Web UI (4 таба: overview с health dashboard + test кнопки, providers, routing, YAML editor). Provider failover: 3-уровневая классификация ошибок (daily exhaustion / too large / temporary rate limit), auto-disable провайдера на 1h при daily limit, same-provider fallback guard. Soul Engine: personality/sentiment/relationship tracking + nightly self-reflection. Memory System: 3-layer (core memory + semantic facts + episodic) с LLM extraction + maintenance decay.
@@ -9,11 +9,12 @@
 - Python-файлов: ~58 | Тулов: 37 native (+ MCP external) | LLM моделей: ~43 (9 провайдеров)
 - SQLite таблиц: 25 | REST endpoints: 48+ | ENV: 32 | Фидов: 9
 
-## Последние изменения (session 44)
-- FIX: `edit_file` parameter normalization — `**kwargs` aliasing для LLM-галлюцинаций (`find`→`old_text`, `replace`→`new_text` и др.). Бесплатные модели больше не крашат тул.
-- FIX: Mode loading race condition — lazy-загрузка `user_mode` из БД в WebSocket handler до обработки первого сообщения. Режим "claude" теперь не теряется при рестарте.
+## Последние изменения (session 45)
+- FIX (critical): Agentic loop '"done"' response error — architect response validation с fallback для string "done". JSON парсер теперь проверяет type после загрузки и конвертирует строку "done" в валидный объект `{"done": true, ...}`.
+- FIX (critical): Logging silent failures — stderr output вместо `pass` в _DailyJsonHandler.emit(), startup verification logs dir writeability, startup confirmation message. Теперь любые logging ошибки видны сразу.
+- IMPROVE: Exception tracebacks в error logging — added `exc_info=True` к logger.error/warning в _run_agentic_loop, much лучше visibility для debugging.
 
-### Предыдущие (session 43)
+## Предыдущие (session 44)
 - FIX (critical): SQLite connection pooling — singleton `_PooledConnection` proxy в `memory/db.py`.
 - FIX (critical): Dual SQLite path unified — `sqlite_backend.py` → общий `get_connection()`.
 - FIX: Router last-resort проверяет `has_tpm_budget()`.
