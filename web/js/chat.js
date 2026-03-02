@@ -163,6 +163,11 @@ window.NexusChat = (function() {
     var _lastChunkRender = 0;
     var _streamingStarted = false;
 
+    // Logs panel state
+    var _logsViewEl = null;
+    var _logsBtn = null;
+    var _logsActive = false;
+
     function render(container) {
         var chatPage = document.createElement('div');
         chatPage.className = 'chat-page';
@@ -258,11 +263,33 @@ window.NexusChat = (function() {
         _workingProjectEl.id = 'working-project';
         _workingProjectEl.addEventListener('click', _showWorkspaceSelector);
 
+        // ── Chat container header with logs toggle ─────────────────
+        var chatContainerHeader = document.createElement('div');
+        chatContainerHeader.className = 'chat-container-header';
+
+        _logsBtn = document.createElement('button');
+        _logsBtn.className = 'chat-logs-toggle-btn';
+        _logsBtn.title = 'Логи системы';
+        _logsBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Логи';
+        _logsBtn.addEventListener('click', function() {
+            if (_logsActive) { showChat(); } else { showLogs(); }
+        });
+        chatContainerHeader.appendChild(_logsBtn);
+        chatContainer.appendChild(chatContainerHeader);
+
+        // ── Logs panel (initially hidden) ──────────────────────────
+        _logsViewEl = document.createElement('div');
+        _logsViewEl.className = 'chat-logs-panel';
+        _logsViewEl.style.display = 'none';
+        chatContainer.appendChild(_logsViewEl);
+
         chatContainer.appendChild(_messagesEl);
         chatContainer.appendChild(_actionsEl);
         chatContainer.appendChild(_imgPreviewEl);
         chatContainer.appendChild(_workingProjectEl);
         chatContainer.appendChild(inputArea);
+
+        _logsActive = false;
 
         chatWrapper.appendChild(sessionsPanel);
         chatWrapper.appendChild(chatContainer);
@@ -1702,6 +1729,27 @@ window.NexusChat = (function() {
         if (_sendBtn) _sendBtn.disabled = false;
     }
 
+    function showLogs() {
+        if (!_logsViewEl || !_messagesEl) return;
+        _logsActive = true;
+        _messagesEl.style.display = 'none';
+        _logsViewEl.style.display = 'flex';
+        if (_logsBtn) _logsBtn.classList.add('active');
+        if (window.NexusLogs) {
+            NexusLogs.injectStyles();
+            _logsViewEl.innerHTML = NexusLogs.render();
+            NexusLogs.init();
+        }
+    }
+
+    function showChat() {
+        if (!_logsViewEl || !_messagesEl) return;
+        _logsActive = false;
+        _logsViewEl.style.display = 'none';
+        _messagesEl.style.display = '';
+        if (_logsBtn) _logsBtn.classList.remove('active');
+    }
+
     return {
         render: render, onChunk: onChunk, onTool: onTool, onClaudeTool: onClaudeTool, onToolDone: onToolDone,
         onToolResult: onToolResult,
@@ -1710,5 +1758,6 @@ window.NexusChat = (function() {
         onParallelPlan: onParallelPlan, onSubagentEvent: onSubagentEvent,
         onParallelPlanComplete: onParallelPlanComplete, onSessionNamed: onSessionNamed,
         sendMessage: sendMessage, sendQuickAction: sendQuickAction, clearChat: clearChat,
+        showLogs: showLogs, showChat: showChat,
     };
 })();

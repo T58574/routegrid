@@ -2007,7 +2007,9 @@ class Orchestrator:
                     "tool_result",
                 ):
                     yield f"\ue000{event_type.upper()}:{data}\ue000"
-                elif event_type in ("text", "chunk", "skill", "error"):
+                elif event_type in ("text", "chunk", "skill"):
                     yield data
+                elif event_type == "error":
+                    yield f"\ue000ERROR:{data}\ue000"
         finally:
             self._lock.release()

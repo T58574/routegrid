@@ -379,7 +379,7 @@ const NexusLogs = (() => {
     const style = document.createElement('style');
     style.id = 'logs-styles';
     style.textContent = `
-      .logs-page { display: flex; flex-direction: column; height: 100%; padding: 0 16px 16px; gap: 12px; }
+      .logs-page { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0 16px 16px; gap: 12px; overflow: hidden; }
       .logs-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
       .logs-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -432,7 +432,7 @@ const NexusLogs = (() => {
         flex: 1; overflow-y: auto; font-family: 'Fira Code', 'Consolas', monospace;
         font-size: 12px; background: var(--bg-secondary, #21252b);
         border: 1px solid var(--border-color, #3e4451); border-radius: 8px;
-        padding: 8px; min-height: 200px;
+        padding: 8px; min-height: 0;
       }
       .logs-loading, .logs-empty { padding: 32px; text-align: center; color: var(--text-muted, #5c6370); font-size: 13px; }
 

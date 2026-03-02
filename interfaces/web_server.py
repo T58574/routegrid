@@ -56,6 +56,7 @@ _SUBAGENT_EVENT_RE = re.compile(
     re.DOTALL,
 )
 _ACTIVITY_LOG_RE = re.compile(r"\ue000ACTIVITY_LOG:(.*?)\ue000", re.DOTALL)
+_ERROR_RE = re.compile(r"\ue000ERROR:(.*?)\ue000", re.DOTALL)
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
 
@@ -329,6 +330,17 @@ def create_web_app(
                                 cancel_check=lambda: cancel_event.is_set(),
                                 force_light=force_light,
                             ):
+                                # Error events — send as typed error, not raw text
+                                error_events = _ERROR_RE.findall(chunk)
+                                if error_events:
+                                    for error_msg in error_events:
+                                        await websocket.send_text(
+                                            json.dumps(
+                                                {"type": "error", "message": error_msg}
+                                            )
+                                        )
+                                    continue
+
                                 # Activity log events
                                 activity_events = _ACTIVITY_LOG_RE.findall(chunk)
                                 if activity_events:

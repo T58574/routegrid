@@ -120,6 +120,12 @@ window.NexusApp = (function() {
     }
 
     function navigate(section) {
+        // 'logs' is now embedded in the chat section
+        if (section === 'logs') {
+            if (currentSection !== 'chat') navigate('chat');
+            if (window.NexusChat) NexusChat.showLogs();
+            return;
+        }
         if (!sections.includes(section)) return;
         currentSection = section;
         location.hash = '#' + section;
@@ -161,11 +167,6 @@ window.NexusApp = (function() {
             case 'pipelines':    NexusDashboard.renderPipelines(content); break;
             case 'claude-settings': NexusClaudeSettings.render(content); break;
             case 'soul':            NexusSoul.render(content); break;
-            case 'logs':
-                NexusLogs.injectStyles();
-                content.innerHTML = NexusLogs.render();
-                NexusLogs.init();
-                break;
         }
     }
 
