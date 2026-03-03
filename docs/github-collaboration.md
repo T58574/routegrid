@@ -1,39 +1,55 @@
-# GitHub Collaboration Setup (Owner Approval Flow)
+# GitHub Collaboration Setup (Simple Mode)
 
-This repository is configured for PR-based collaboration:
-- CI checks on each PR (`.github/workflows/pr-checks.yml`)
-- Optional auto-merge when label `automerge` is present and all requirements pass (`.github/workflows/auto-merge.yml`)
-- PR template (`.github/pull_request_template.md`)
-- Code owner rule (`.github/CODEOWNERS`)
+This repository now supports a simple team flow:
+- Local protection against direct push to `main` (`.githooks/pre-push`)
+- One-command submit flow (`scripts/setup-collab.ps1`, `scripts/submit-pr.ps1`)
+- PR checks in CI (`.github/workflows/pr-checks.yml`)
+- Owner alert on every PR update (`.github/workflows/pr-owner-alert.yml`)
+- Optional auto-merge by label `automerge` (`.github/workflows/auto-merge.yml`)
 
-## One-time GitHub settings (required)
+## What your friend needs to do after clone (one time)
 
-1. Open repository settings:
-   - `Settings -> Branches -> Branch protection rules -> Add rule`
-2. Branch name pattern:
-   - `main`
-3. Enable:
-   - `Require a pull request before merging`
-   - `Require approvals` = `1`
-   - `Require review from Code Owners`
-   - `Require status checks to pass before merging` and select `PR Checks / validate`
-   - `Restrict who can push to matching branches` (optional but recommended) and allow only owner/admins
-4. Open:
-   - `Settings -> General -> Pull Requests`
-5. Enable:
-   - `Allow auto-merge`
+Run from repo root:
 
-## Day-to-day workflow
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Owner 0xT58574
+```
 
-1. Friend creates branch:
+This configures:
+- `pre-push` hook: blocks direct push to `main`/`master`
+- local git alias: `git submit`
+- target owner for review requests
+
+## Daily flow for your friend
+
+1. Create branch:
    - `git checkout -b feat/some-change`
-2. Friend pushes branch and opens PR into `main`.
-3. CI runs automatically.
-4. You review PR and approve if everything is good.
-5. Merge options:
-   - Manual: click `Squash and merge`
-   - Automatic: add label `automerge`, GitHub merges when checks + approval are satisfied
+2. Make changes.
+3. Run one command:
+   - `git submit`
+
+`git submit` will:
+- run quick checks (`python -c "import main"`, `python -m ruff check .`)
+- commit local changes (if needed)
+- push branch
+- create or update PR to `main`
+- request review from owner (`@0xT58574`)
+- add `automerge` label (optional behavior, can be disabled with `git submit -- -NoAutoMerge`)
+
+## Owner notifications
+
+On each PR open/update:
+- GitHub requests review from owner
+- GitHub Action posts owner mention comment in PR with changed files
+- owner gets standard GitHub notifications (web/mobile/email, depending on settings)
+
+## Optional owner-side setting
+
+To always get alerts:
+- GitHub -> repository -> `Watch` -> `All Activity`
 
 ## Important
 
-- If your GitHub username is not `T58574`, update `.github/CODEOWNERS`.
+- If owner username changes, update:
+  - `.github/CODEOWNERS`
+  - setup command `-Owner ...`

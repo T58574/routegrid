@@ -33,6 +33,23 @@ python main.py
 
 Web UI opens at `http://localhost:8765`
 
+## Team Collaboration (Owner Approval)
+
+After clone, each collaborator should run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Owner 0xT58574
+```
+
+Then use:
+
+```bash
+git checkout -b feat/some-change
+git submit
+```
+
+This creates/updates a Pull Request and requests owner review automatically.
+
 ## Requirements
 
 - Python 3.12+

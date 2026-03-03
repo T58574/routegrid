@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# Block direct pushes to protected branches.
+# Collaboration flow must go through Pull Requests.
+while read local_ref local_sha remote_ref remote_sha
+do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      echo "Push blocked: direct pushes to 'main'/'master' are disabled in this repo."
+      echo "Create a feature branch and open a Pull Request."
+      exit 1
+      ;;
+  esac
+done
+
+exit 0

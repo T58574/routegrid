@@ -1,0 +1,70 @@
+name: PR Owner Alert
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+
+jobs:
+  alert-owner:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Notify owner and request review
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pr = context.payload.pull_request;
+
+            try {
+              await github.rest.pulls.requestReviewers({
+                owner,
+                repo,
+                pull_number: pr.number,
+                reviewers: [owner],
+              });
+            } catch (error) {
+              core.info(`requestReviewers skipped: ${error.message}`);
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            const listed = files
+              .slice(0, 12)
+              .map((f) => `- \`${f.filename}\` (+${f.additions} / -${f.deletions})`)
+              .join("\n");
+            const tail = files.length > 12 ? `\n- ...and ${files.length - 12} more files` : "";
+            const summary = listed || "- (file list is empty)";
+
+            const body = [
+              `@${owner} PR update is ready for owner review.`,
+              ``,
+              `PR: #${pr.number} - ${pr.title}`,
+              `Author: @${pr.user.login}`,
+              ``,
+              `Changed files:`,
+              summary + tail,
+              ``,
+              `Decision needed: approve and merge, or request changes.`,
+            ].join("\n");
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body,
+            });

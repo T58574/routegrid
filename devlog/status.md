@@ -1,6 +1,6 @@
 # NEXUS — Текущий статус
 
-**Обновлено:** 2026-03-03 (13:05)
+**Обновлено:** 2026-03-03 (13:55)
 
 ## Состояние
 Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~43 модели), 37+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy + AI code generation + validation pipeline. Claude Code ecosystem: 5 hooks (syntax, ruff, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 5 MCP серверов. Gamification: RPG-стиль прогресс трекинг с XP, уровнями, достижениями, стриками. Models Config UI: полноценное управление models.yaml через Web UI (4 таба: overview с health dashboard + test кнопки, providers, routing, YAML editor). Provider failover: 3-уровневая классификация ошибок (daily exhaustion / too large / temporary rate limit), auto-disable провайдера на 1h при daily limit, same-provider fallback guard. Soul Engine: personality/sentiment/relationship tracking + nightly self-reflection. Memory System: 3-layer (core memory + semantic facts + episodic) с LLM extraction + maintenance decay.
@@ -50,7 +50,21 @@
 - [ ] LLM-powered content ranking по привычкам
 - [ ] Smart delivery timing по паттернам активности
 
-## Latest Update (Session 51, 2026-03-03)
+## Latest Update (Session 52, 2026-03-03)
+- Added "simple mode" team collaboration automation:
+  - Local git push guard: `.githooks/pre-push` blocks direct push to `main`/`master`
+  - One-time teammate setup: `scripts/setup-collab.ps1`
+  - One-command submit flow: `scripts/submit-pr.ps1` via `git submit`
+- Added owner alert workflow:
+  - `.github/workflows/pr-owner-alert.yml`
+  - On PR open/update: requests owner review and posts owner mention with changed-file summary
+- Updated docs for zero-friction onboarding:
+  - `docs/github-collaboration.md` (simple mode walkthrough)
+  - `README.md` (quick teammate setup commands)
+- Updated `NEXUS.md` to include `.githooks/`, `scripts/`, and owner alert workflow.
+- Validation passed: `python -c "import main"`, `python -m ruff check .`.
+
+## Previous Update (Session 51, 2026-03-03)
 - Added GitHub collaboration automation for owner-reviewed team workflow:
   - CI checks workflow: `.github/workflows/pr-checks.yml`
   - Optional label-driven auto-merge workflow: `.github/workflows/auto-merge.yml` (label: `automerge`)

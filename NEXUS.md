@@ -22,6 +22,8 @@
 - `cli/` — Rich CLI, startup display, setup commands
 - `scheduler/` — APScheduler jobs
 - `.github/` — PR checks CI, CODEOWNERS, PR template, auto-merge workflow
+- `scripts/` — collaboration helpers (`setup-collab.ps1`, `submit-pr.ps1`)
+- `.githooks/` — local git safety hooks (blocks direct push to main/master)
 
 ## Rules
 
@@ -139,6 +141,8 @@
 - CI checks in `.github/workflows/pr-checks.yml`.
 - Optional label-driven auto-merge in `.github/workflows/auto-merge.yml`.
 - CODEOWNERS at `.github/CODEOWNERS` for owner-gated approvals.
+- Owner alert workflow in `.github/workflows/pr-owner-alert.yml`.
+- One-time collaborator setup: `powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Owner 0xT58574`.
 
 ### Database (SQLite — data/nexus.db)
 - Core: messages, notes, reminders, sessions, users
