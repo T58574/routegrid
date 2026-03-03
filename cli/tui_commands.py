@@ -227,7 +227,7 @@ def dispatch(app: NexusApp, raw_input: str):
     args = parts[1] if len(parts) > 1 else ""
 
     if cmd in ("quit", "exit"):
-        app.exit()
+        app.action_quit()
         return None
 
     handler = COMMANDS.get(cmd)

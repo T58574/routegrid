@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -67,6 +68,7 @@ class NexusApp(App):
     nexus_state: Optional[NexusState] = None
     _uvicorn_server = None
     _original_handlers: list = []
+    _shutdown_started: bool = False
 
     def compose(self) -> ComposeResult:
         yield StatusHeader(id="status-header")
@@ -189,7 +191,14 @@ class NexusApp(App):
 
     def action_quit(self) -> None:
         """Graceful shutdown."""
-        # Restore log handlers FIRST so shutdown-time logs don't hit the dead TUI
+        if self._shutdown_started:
+            return
+        self._shutdown_started = True
+        self._run_shutdown()
+
+    @work(group="shutdown", exclusive=True)
+    async def _run_shutdown(self) -> None:
+        # Restore log handlers first so cleanup logs are always visible.
         root = logging.getLogger()
         root.handlers.clear()
         for h in self._original_handlers:
@@ -201,25 +210,42 @@ class NexusApp(App):
         except Exception:
             pass
 
-        # Stop Uvicorn
+        # Stop Uvicorn.
         if self._uvicorn_server:
             self._uvicorn_server.should_exit = True
 
-        # Stop scheduler
-        if self.nexus_state and self.nexus_state.scheduler:
+        state = self.nexus_state
+
+        # Stop MCP first while event loop is alive and task context is stable.
+        if state and state.mcp_manager:
             try:
-                sched = self.nexus_state.scheduler
+                await state.mcp_manager.stop()
+            except Exception:
+                logging.getLogger("NEXUS").exception("MCP shutdown failed")
+
+        # Stop scheduler jobs.
+        if state and state.scheduler:
+            try:
+                sched = state.scheduler
                 if sched.running:
                     sched.shutdown(wait=False)
             except Exception:
                 pass
 
-        # Close Telegram bot session
-        if self.nexus_state and self.nexus_state.notifier:
-            import asyncio
+        # Close notifier session.
+        if state and state.notifier:
             try:
-                asyncio.get_event_loop().create_task(self.nexus_state.notifier.close())
+                await state.notifier.close()
             except Exception:
                 pass
 
+        # Close shared DB pool.
+        try:
+            from memory.db import close_pool
+            await close_pool()
+        except Exception:
+            pass
+
+        # Let pending callbacks flush before exiting the app loop.
+        await asyncio.sleep(0)
         self.exit()

@@ -82,6 +82,10 @@ class MCPServerConnection:
     _cm_session: Any = None
     _http_client: Any = None
     _errlog: Any = None
+    _stdio_task: asyncio.Task | None = None
+    _stop_event: asyncio.Event | None = None
+    _started_event: asyncio.Event | None = None
+    _startup_error: Exception | None = None
     _connected: bool = False
     _stderr_lines: list = field(default_factory=list)
 
@@ -226,11 +230,22 @@ class MCPManager:
                 )
                 errlog = _MCPStderrWriter(server.name, server._stderr_lines)
                 errlog.start_reader()
-                transport_cm = stdio_client(params, errlog=errlog)
-                read_stream, write_stream = await transport_cm.__aenter__()
-                server._cm_transport = transport_cm
                 server._errlog = errlog
-            elif transport == "http":
+                server._stop_event = asyncio.Event()
+                server._started_event = asyncio.Event()
+                server._startup_error = None
+                server._stdio_task = asyncio.create_task(
+                    self._run_stdio_lifecycle(server, params),
+                    name=f"mcp-stdio-{server.name}",
+                )
+                await asyncio.wait_for(server._started_event.wait(), timeout=35.0)
+                if server._startup_error:
+                    raise server._startup_error
+                if not server._connected or not server.session:
+                    raise RuntimeError(f"MCP '{server.name}': stdio session failed to start")
+                return
+
+            if transport == "http":
                 url = server.config["url"]
                 self._validate_transport(server)
                 headers = self._resolve_env(server.config.get("headers", {}))
@@ -250,9 +265,18 @@ class MCPManager:
             try:
                 await asyncio.wait_for(server.session.initialize(), timeout=30.0)
             except asyncio.TimeoutError:
-                raise TimeoutError(f"initialize() timed out after 30s")
+                raise TimeoutError("initialize() timed out after 30s")
             server._connected = True
         except Exception:
+            if server._stdio_task:
+                if server._stop_event and not server._stop_event.is_set():
+                    server._stop_event.set()
+                if not server._stdio_task.done():
+                    server._stdio_task.cancel()
+                try:
+                    await server._stdio_task
+                except BaseException:
+                    pass
             if server._cm_session:
                 try:
                     await server._cm_session.__aexit__(None, None, None)
@@ -275,25 +299,49 @@ class MCPManager:
             if server._errlog:
                 server._errlog.close()
                 server._errlog = None
+            server._stdio_task = None
+            server._stop_event = None
+            server._started_event = None
+            server._startup_error = None
             server._connected = False
             raise
 
     async def _disconnect_server(self, server: MCPServerConnection):
+        if server._stdio_task:
+            if server._stop_event and not server._stop_event.is_set():
+                server._stop_event.set()
+            try:
+                await asyncio.wait_for(server._stdio_task, timeout=5.0)
+            except asyncio.TimeoutError:
+                server._stdio_task.cancel()
+                try:
+                    await server._stdio_task
+                except BaseException:
+                    pass
+                logger.error(f"MCP '{server.name}': stdio lifecycle forced cancel after timeout")
+            except Exception as e:
+                logger.error(f"MCP '{server.name}': stdio lifecycle exit error - {e}")
+            finally:
+                server._stdio_task = None
+                server._stop_event = None
+                server._started_event = None
+                server._startup_error = None
+
         if server._cm_session:
             try:
                 await asyncio.wait_for(server._cm_session.__aexit__(None, None, None), timeout=5.0)
             except Exception as e:
-                logger.error(f"MCP '{server.name}': session exit error — {e}")
+                logger.error(f"MCP '{server.name}': session exit error - {e}")
         if server._cm_transport:
             try:
                 await asyncio.wait_for(server._cm_transport.__aexit__(None, None, None), timeout=5.0)
             except Exception as e:
-                logger.error(f"MCP '{server.name}': transport exit error — {e}")
+                logger.error(f"MCP '{server.name}': transport exit error - {e}")
         if server._http_client:
             try:
                 await server._http_client.__aexit__(None, None, None)
             except Exception as e:
-                logger.error(f"MCP '{server.name}': http client exit error — {e}")
+                logger.error(f"MCP '{server.name}': http client exit error - {e}")
         server.session = None
         server._cm_transport = None
         server._cm_session = None
@@ -302,6 +350,37 @@ class MCPManager:
             server._errlog.close()
             server._errlog = None
         server._connected = False
+
+    async def _run_stdio_lifecycle(self, server: MCPServerConnection, params: StdioServerParameters):
+        """Own stdio context so enter/exit happen in the same asyncio task."""
+        try:
+            transport_cm = stdio_client(params, errlog=server._errlog)
+            server._cm_transport = transport_cm
+            async with transport_cm as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    server.session = session
+                    try:
+                        await asyncio.wait_for(session.initialize(), timeout=30.0)
+                    except asyncio.TimeoutError as e:
+                        raise TimeoutError("initialize() timed out after 30s") from e
+                    server._connected = True
+                    if server._started_event and not server._started_event.is_set():
+                        server._started_event.set()
+                    if server._stop_event:
+                        await server._stop_event.wait()
+        except Exception as e:
+            if not server._startup_error:
+                server._startup_error = e
+            if server._started_event and not server._started_event.is_set():
+                server._started_event.set()
+            else:
+                logger.error(f"MCP '{server.name}': stdio lifecycle error - {e}")
+        finally:
+            server.session = None
+            server._cm_transport = None
+            server._connected = False
+            if server._started_event and not server._started_event.is_set():
+                server._started_event.set()
 
     def get_server_logs(self, name: str) -> list[str]:
         """Return captured stderr lines for a server."""
@@ -400,10 +479,11 @@ class MCPManager:
 
     def _atexit_cleanup(self):
         for server in self._servers.values():
-            if server.config.get("transport", "stdio") == "stdio" and server._cm_transport:
+            if server.config.get("transport", "stdio") == "stdio" and (server._cm_transport or server._stdio_task):
                 try:
                     proc = getattr(server._cm_transport, "process", None)
                     if proc and proc.returncode is None:
                         proc.kill()
                 except Exception:
                     pass
+
