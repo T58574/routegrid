@@ -38,7 +38,7 @@ Web UI opens at `http://localhost:8765`
 After clone, each collaborator should run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Owner 0xT58574
+powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1
 ```
 
 Then use:

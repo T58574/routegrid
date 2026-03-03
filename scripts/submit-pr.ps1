@@ -16,6 +16,33 @@ function Invoke-Git {
     return ($output -join "`n").Trim()
 }
 
+function Invoke-GhRequired {
+    param([string[]]$GhArgs)
+    $output = & gh @GhArgs 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "gh $($GhArgs -join ' ') failed: $($output -join ' ')"
+    }
+    return ($output -join "`n").Trim()
+}
+
+function Invoke-GhOptional {
+    param(
+        [string[]]$GhArgs,
+        [string]$Warning
+    )
+
+    $prevErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & gh @GhArgs *> $null
+        if ($LASTEXITCODE -ne 0 -and -not [string]::IsNullOrWhiteSpace($Warning)) {
+            Write-Host "Warning: $Warning"
+        }
+    } finally {
+        $ErrorActionPreference = $prevErrorActionPreference
+    }
+}
+
 function Test-GitHubCliReady {
     $gh = Get-Command gh -ErrorAction SilentlyContinue
     if (-not $gh) {
@@ -117,10 +144,7 @@ Automated PR from `scripts/submit-pr.ps1`.
 Please review this change.
 "@
 
-$existingRaw = & gh pr list --head $branch --base $defaultBranch --json number,url --limit 1
-if ($LASTEXITCODE -ne 0) {
-    throw "Failed to query existing pull requests."
-}
+$existingRaw = Invoke-GhRequired -GhArgs @("pr", "list", "--head", $branch, "--base", $defaultBranch, "--json", "number,url", "--limit", "1")
 
 $existing = @()
 if (-not [string]::IsNullOrWhiteSpace(($existingRaw -join "`n"))) {
@@ -131,39 +155,24 @@ if ($existing.Count -gt 0) {
     $prNumber = $existing[0].number
     Write-Host "Updating existing PR #$prNumber..."
     if (-not [string]::IsNullOrWhiteSpace($reviewer)) {
-        & gh pr edit $prNumber --add-reviewer $reviewer *> $null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "Warning: could not request reviewer @$reviewer."
-        }
+        Invoke-GhOptional -GhArgs @("pr", "edit", "$prNumber", "--add-reviewer", $reviewer) -Warning "could not request reviewer @$reviewer."
     }
     if (-not $NoAutoMerge) {
-        & gh pr edit $prNumber --add-label automerge *> $null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "Warning: could not add label 'automerge'."
-        }
+        Invoke-GhOptional -GhArgs @("pr", "edit", "$prNumber", "--add-label", "automerge") -Warning "could not add label 'automerge'."
     }
 } else {
     Write-Host "Creating PR..."
-    & gh pr create --base $defaultBranch --head $branch --title $Title --body $prBody
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to create PR."
-    }
+    Invoke-GhRequired -GhArgs @("pr", "create", "--base", $defaultBranch, "--head", $branch, "--title", $Title, "--body", $prBody) | Out-Null
     if (-not [string]::IsNullOrWhiteSpace($reviewer)) {
-        & gh pr edit $branch --add-reviewer $reviewer *> $null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "Warning: could not request reviewer @$reviewer."
-        }
+        Invoke-GhOptional -GhArgs @("pr", "edit", $branch, "--add-reviewer", $reviewer) -Warning "could not request reviewer @$reviewer."
     }
     if (-not $NoAutoMerge) {
-        & gh pr edit $branch --add-label automerge *> $null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "Warning: could not add label 'automerge'."
-        }
+        Invoke-GhOptional -GhArgs @("pr", "edit", $branch, "--add-label", "automerge") -Warning "could not add label 'automerge'."
     }
 }
 
-$url = & gh pr view $branch --json url -q .url
-if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($url -join "`n"))) {
+$url = Invoke-GhRequired -GhArgs @("pr", "view", $branch, "--json", "url", "-q", ".url")
+if (-not [string]::IsNullOrWhiteSpace(($url -join "`n"))) {
     Write-Host "PR ready: $($url -join "`n")"
 } else {
     Write-Host "PR is ready. Open repository Pull Requests tab."
