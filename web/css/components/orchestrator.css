@@ -10,6 +10,7 @@
     opacity: 0.7;
 }
 
+/* Legacy .orch-layout kept as alias */
 .orch-layout {
     display: grid;
     grid-template-columns: minmax(340px, 1fr) minmax(340px, 1fr);
@@ -21,6 +22,55 @@
     grid-template-columns: 1fr 1fr;
     gap: 14px;
     margin-top: 14px;
+}
+
+/* ── New 3-Column Layout ── */
+.orch-layout-v2 {
+    display: grid;
+    grid-template-columns: minmax(300px, 1fr) minmax(380px, 1.8fr) minmax(340px, 1.5fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.orch-col-left {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.orch-col-center {
+    display: flex;
+    flex-direction: column;
+}
+
+.orch-col-right {
+    display: flex;
+    flex-direction: column;
+}
+
+.orch-telemetry-card {
+    min-height: 0;
+}
+
+.orch-result-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.orch-result-card .orch-result-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: radial-gradient(circle at top left, rgba(0, 229, 200, 0.09), rgba(11, 18, 28, 0.98) 45%);
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(122, 208, 255, 0.12);
+    margin-bottom: 10px;
+}
+
+.orch-result-card .orch-result {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
 }
 
 .orch-card {
@@ -418,7 +468,7 @@
     font-size: 0.8rem;
 }
 
-/* ── Agent Flow Visualization ── */
+/* ── Agent Flow Visualization (legacy, kept for compat) ── */
 .orch-agent-flow {
     margin-top: 12px;
     display: flex;
@@ -427,96 +477,201 @@
     align-items: center;
 }
 
-.orch-flow-arrow {
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    opacity: 0.5;
-    padding: 0 2px;
-    user-select: none;
+/* ── SVG Graph Container ── */
+.orch-graph-container {
+    position: relative;
+    min-height: 280px;
+    margin-top: 12px;
 }
 
-.orch-flow-arrow-parallel {
-    color: rgba(138, 43, 226, 0.6);
-}
-
-/* DAG layer support */
-.orch-flow-layer {
+.orch-graph-nodes {
+    position: relative;
+    z-index: 1;
     display: flex;
-    gap: 4px;
+    flex-direction: column;
     align-items: center;
+    gap: 48px;
+    padding: 24px 10px;
+}
+
+.orch-graph-layer {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
     flex-wrap: wrap;
 }
 
-.orch-flow-layer-parallel {
-    padding: 6px 8px;
-    border: 1px dashed rgba(138, 43, 226, 0.25);
-    border-radius: 12px;
+.orch-graph-layer-parallel {
+    padding: 8px 12px;
+    border: 1px dashed rgba(138, 43, 226, 0.3);
+    border-radius: 14px;
     background: rgba(138, 43, 226, 0.04);
 }
 
-.orch-flow-layer-arrow {
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    opacity: 0.4;
-    padding: 2px 4px;
-    user-select: none;
+.orch-graph-svg {
+    position: absolute;
+    top: 0;
+    left: 0;
     width: 100%;
-    text-align: center;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    overflow: visible;
 }
 
-.orch-flow-node {
-    min-width: 110px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px;
-    background: rgba(8, 14, 23, 0.7);
-    padding: 8px;
-    display: grid;
-    gap: 2px;
-    animation: orchFadeIn 0.2s ease;
-    transition: border-color 0.2s, box-shadow 0.2s;
+/* ── Graph Nodes ── */
+.orch-graph-node {
+    min-width: 150px;
+    max-width: 210px;
+    border: 1.5px solid rgba(255, 255, 255, 0.15);
+    border-radius: 12px;
+    background: rgba(8, 14, 23, 0.85);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    animation: orchFadeIn 0.25s ease;
+    transition: border-color 0.3s, box-shadow 0.3s, transform 0.2s;
+    cursor: default;
 }
 
-.orch-flow-index {
-    font-size: 0.64rem;
+.orch-graph-node:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 24px rgba(0, 229, 200, 0.12);
+}
+
+.orch-gn-header {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 0.74rem;
     color: var(--text-muted);
 }
 
-.orch-flow-name {
-    font-size: 0.78rem;
-    color: var(--text-primary);
+.orch-gn-status {
+    font-size: 0.8rem;
 }
 
-.orch-flow-role {
-    font-size: 0.66rem;
+.orch-gn-icon {
+    font-size: 0.8rem;
+}
+
+.orch-gn-idx {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+.orch-gn-name {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orch-gn-role {
+    font-size: 0.68rem;
     color: var(--text-muted);
     text-transform: uppercase;
+    letter-spacing: 0.06em;
 }
 
-.orch-flow-tokens {
-    font-size: 0.58rem;
-    color: rgba(0, 229, 200, 0.7);
-    margin-top: 1px;
-}
-
-.orch-flow-time {
-    font-size: 0.58rem;
-    color: rgba(255, 184, 77, 0.7);
-}
-
-.orch-flow-pending { opacity: 0.72; }
-.orch-flow-running { border-color: rgba(0, 229, 200, 0.5); box-shadow: 0 0 18px rgba(0, 229, 200, 0.2); animation: orchPulse 1s infinite; }
-.orch-flow-done { border-color: rgba(76, 234, 124, 0.45); background: rgba(13, 30, 17, 0.65); }
-
-.orch-flow-synthesis {
-    border-color: rgba(138, 43, 226, 0.35);
-    background: rgba(138, 43, 226, 0.08);
-}
-
-.orch-flow-mismatch {
+.orch-gn-model {
     font-size: 0.64rem;
+    color: rgba(0, 229, 200, 0.8);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orch-gn-tokens {
+    font-size: 0.62rem;
+    color: rgba(138, 43, 226, 0.85);
+}
+
+.orch-gn-time {
+    font-size: 0.62rem;
+    color: rgba(255, 184, 77, 0.85);
+}
+
+.orch-gn-mismatch {
+    font-size: 0.62rem;
     color: #ff8f8f;
     cursor: help;
 }
+
+/* Node states */
+.orch-graph-node-pending {
+    opacity: 0.6;
+    border-color: rgba(255, 255, 255, 0.1);
+}
+
+.orch-graph-node-active {
+    border-color: rgba(0, 229, 200, 0.6);
+    box-shadow: 0 0 22px rgba(0, 229, 200, 0.25), inset 0 0 12px rgba(0, 229, 200, 0.05);
+    animation: orchPulse 1.2s infinite;
+}
+
+.orch-graph-node-done {
+    border-color: rgba(76, 234, 124, 0.5);
+    background: rgba(13, 30, 17, 0.7);
+}
+
+.orch-graph-node-done .orch-gn-model {
+    color: rgba(76, 234, 124, 0.8);
+}
+
+.orch-graph-node-synthesis {
+    border-color: rgba(138, 43, 226, 0.45);
+    background: rgba(138, 43, 226, 0.1);
+    min-width: 130px;
+    text-align: center;
+    align-items: center;
+}
+
+/* ── SVG Edges ── */
+.orch-edge {
+    stroke-width: 2;
+    fill: none;
+    transition: stroke 0.3s;
+}
+
+.orch-edge-pending {
+    stroke: rgba(255, 255, 255, 0.12);
+    stroke-dasharray: 6 4;
+}
+
+.orch-edge-active {
+    stroke: rgba(0, 229, 200, 0.7);
+    stroke-width: 2.5;
+    stroke-dasharray: 8 4;
+    animation: orchEdgeFlow 0.6s linear infinite;
+    filter: drop-shadow(0 0 4px rgba(0, 229, 200, 0.3));
+}
+
+.orch-edge-completed {
+    stroke: rgba(76, 234, 124, 0.45);
+    stroke-width: 2;
+}
+
+.orch-edge-error {
+    stroke: rgba(255, 91, 91, 0.5);
+    stroke-width: 2;
+    stroke-dasharray: 4 3;
+}
+
+@keyframes orchEdgeFlow {
+    from { stroke-dashoffset: 12; }
+    to { stroke-dashoffset: 0; }
+}
+
+/* ── Arrow markers ── */
+.orch-edge-marker-pending { fill: rgba(255, 255, 255, 0.15); }
+.orch-edge-marker-active { fill: rgba(0, 229, 200, 0.7); }
+.orch-edge-marker-completed { fill: rgba(76, 234, 124, 0.5); }
+.orch-edge-marker-error { fill: rgba(255, 91, 91, 0.5); }
 
 .orch-live-hint {
     margin-top: 10px;
@@ -723,16 +878,39 @@
     font-size: 0.78rem;
 }
 
+/* ── Result Status Border ── */
+.orch-result-status-border {
+    height: 3px;
+    border-radius: 2px;
+    margin-bottom: 10px;
+    transition: background 0.4s ease, box-shadow 0.4s ease;
+}
+
+.orch-result-status-border.status-success {
+    background: linear-gradient(90deg, #4cea7c, #66f1ff);
+    box-shadow: 0 0 12px rgba(76, 234, 124, 0.3);
+}
+
+.orch-result-status-border.status-failed {
+    background: linear-gradient(90deg, #ff5b5b, #ff8f8f);
+    box-shadow: 0 0 12px rgba(255, 91, 91, 0.3);
+}
+
+.orch-result-status-border.status-warning {
+    background: linear-gradient(90deg, #ffc773, #ffdb99);
+    box-shadow: 0 0 12px rgba(255, 184, 77, 0.3);
+}
+
 /* Markdown rendered result */
 .orch-result-md {
     border: 1px solid rgba(122, 208, 255, 0.15);
     border-radius: 8px;
     background: rgba(3, 10, 20, 0.5);
-    padding: 12px 14px;
+    padding: 14px 16px;
     color: var(--text-primary);
-    font-size: 0.82rem;
-    line-height: 1.6;
-    max-height: 600px;
+    font-size: 0.86rem;
+    line-height: 1.7;
+    max-height: none;
     overflow: auto;
 }
 
@@ -1164,7 +1342,7 @@
     color: rgba(122, 208, 255, 0.9);
 }
 
-/* ── Model badge in flow nodes ── */
+/* ── Model badge in flow nodes (legacy compat) ── */
 .orch-flow-model {
     font-size: 0.6rem;
     color: rgba(0, 229, 200, 0.8);
@@ -1177,6 +1355,17 @@
 
 .orch-flow-done .orch-flow-model {
     color: rgba(76, 234, 124, 0.8);
+}
+
+/* ── Graph empty state ── */
+.orch-graph-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    opacity: 0.6;
 }
 
 /* ── Model badge in timeline events ── */
@@ -1261,6 +1450,15 @@
 }
 
 /* ── Responsive ── */
+@media (max-width: 1200px) {
+    .orch-layout-v2 {
+        grid-template-columns: minmax(280px, 1fr) minmax(350px, 1.5fr);
+    }
+    .orch-col-right {
+        grid-column: 1 / -1;
+    }
+}
+
 @media (max-width: 1100px) {
     .orch-layout {
         grid-template-columns: 1fr;
@@ -1270,6 +1468,18 @@
     }
     .orch-kpis {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 800px) {
+    .orch-layout-v2 {
+        grid-template-columns: 1fr;
+    }
+    .orch-col-right {
+        grid-column: auto;
+    }
+    .orch-graph-node {
+        min-width: 120px;
     }
 }
 
@@ -1286,8 +1496,8 @@
     .orch-agent-top {
         flex-wrap: wrap;
     }
-    .orch-flow-node {
-        min-width: 90px;
+    .orch-graph-node {
+        min-width: 100px;
     }
     .orch-timeline-header {
         flex-direction: column;
