@@ -1,0 +1,4 @@
+{"ts": "2026-03-03T13:58:02.545", "level": "ERROR", "name": "DIAGNOSTIC", "msg": "Error message test"}
+{"ts": "2026-03-03T13:58:02.548", "level": "ERROR", "name": "DIAGNOSTIC", "msg": "Error with traceback", "exc": "Traceback (most recent call last):\n  File \"C:\\Users\\ПК\\NEXUS\\diagnose_logging.py\", line 74, in main\n    raise ValueError(\"Test exception for traceback\")\nValueError: Test exception for traceback"}
+{"ts": "2026-03-03T13:58:09.416", "level": "ERROR", "name": "TEST", "msg": "Error message - testing error level"}
+{"ts": "2026-03-03T13:58:09.418", "level": "ERROR", "name": "TEST", "msg": "Error with traceback", "exc": "Traceback (most recent call last):\n  File \"C:\\Users\\ПК\\NEXUS\\test_logging.py\", line 43, in test_logging\n    raise ValueError(\"Test error for logging\")\nValueError: Test error for logging"}
