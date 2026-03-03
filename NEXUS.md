@@ -48,6 +48,9 @@
 - Multi-step: AgentPlanner → 2-5 step plan. Parallel: SubAgentCoordinator via asyncio.gather()
 - Sub-agent: own messages, shared router+tools, Semaphore(3), max 5 rounds, 120s timeout
 - Self-correction: 3/session, 2 retries/tool. Context: summarize >30 msgs or >12K tokens.
+- Multi-Orchestrator preflight sanitizes agent model/provider overrides before run and emits warnings.
+- Invalid model IDs auto-fallback once to backend default model (Codex/provider_api paths).
+- If all agents fail, synthesis is skipped and a deterministic failure report is returned (no fabricated plan).
 
 ### Code Editing
 1. `list_project` — explore (depth 1-4, excludes __pycache__/.git)

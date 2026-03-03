@@ -1120,7 +1120,7 @@ window.NexusOrchestrator = (function() {
         if (_eventFilter !== 'all') {
             var show = true;
             if (_eventFilter === 'steps') show = e.type === 'step_started' || e.type === 'step_done';
-            else if (_eventFilter === 'errors') show = e.type === 'error' || e.type === 'cancelled';
+            else if (_eventFilter === 'errors') show = e.type === 'error' || e.type === 'cancelled' || e.type === 'synthesis_skipped';
             else if (_eventFilter === 'rounds') show = e.type === 'round_started' || e.type === 'round_done' || e.type === 'synthesis_started' || e.type === 'synthesis_done';
             else if (_eventFilter === 'layers') show = e.type === 'layer_started' || e.type === 'layer_done' || e.type === 'step_done';
             if (!show) d.style.display = 'none';
@@ -1152,6 +1152,7 @@ window.NexusOrchestrator = (function() {
         }
         if (t === 'synthesis_started') return '🔬 ' + _L.eventTitles.synthesis_started;
         if (t === 'synthesis_done') return '🔬 ' + _L.eventTitles.synthesis_done;
+        if (t === 'synthesis_skipped') return '⚠ Синтез пропущен';
         if (t === 'execution_started') return '🛠 Исполнение начато: ' + (e.agent_name || 'Executor');
         if (t === 'execution_done') return '🛠 Исполнение завершено: ' + (e.agent_name || 'Executor');
         if (t === 'run_done') return '🏁 ' + _L.eventTitles.run_done + (e.total_input_tokens ? ' (' + _fmtTokens(e.total_input_tokens + e.total_output_tokens) + ' tok)' : '');
@@ -1191,6 +1192,7 @@ window.NexusOrchestrator = (function() {
         if (e.type === 'run_done') return 'Выполнено шагов: ' + (e.steps_count || 0);
         if (e.type === 'execution_done') return _short(e.preview || '', 160);
         if (e.type === 'synthesis_done') return _short(e.preview || '', 160);
+        if (e.type === 'synthesis_skipped') return e.reason ? ('Причина: ' + e.reason) : '';
         if (e.type === 'layer_started') return (e.agents_in_layer || 0) + ' агентов выполняются параллельно';
         if (e.type === 'error' || e.type === 'cancelled') return e.message || '';
         if (e.type === 'decompose') return e.message || '';

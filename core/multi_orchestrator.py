@@ -24,7 +24,7 @@ import re
 import time
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator
 
@@ -191,6 +191,189 @@ class MultiOrchestrator:
             "layer_map": layer_map,
             "total_layers": len(layers),
         }
+
+    @staticmethod
+    def _is_error_meta(meta: dict[str, Any] | None) -> bool:
+        provider = str((meta or {}).get("provider", "")).strip().lower()
+        return provider == "error"
+
+    @staticmethod
+    def _classify_error_message(message: str) -> str:
+        text = (message or "").lower()
+        if any(token in text for token in (
+            "model_not_found",
+            "invalid_model",
+            "invalid model",
+            "invalid model id",
+            "unknown model",
+            "unsupported model",
+        )):
+            return "invalid_model"
+        if "timed out" in text or "timeout" in text:
+            return "timeout"
+        if any(token in text for token in (
+            "no available provider",
+            "cli not found",
+            "not found in path",
+            "connection error",
+        )):
+            return "infra_unavailable"
+        return "runtime"
+
+    @staticmethod
+    def _collect_provider_models(provider: Any) -> set[str]:
+        models: set[str] = set()
+        for attr in ("MODEL_CHAINS", "MODEL_CHAINS_LIGHT"):
+            chains = getattr(provider, attr, {}) or {}
+            if not isinstance(chains, dict):
+                continue
+            for _, chain in chains.items():
+                if not isinstance(chain, list):
+                    continue
+                for model in chain:
+                    model_id = str(model or "").strip()
+                    if model_id:
+                        models.add(model_id)
+        return models
+
+    @staticmethod
+    def _build_failure_entry(agent: AgentSpec, meta: dict[str, Any], output: str) -> dict[str, str]:
+        raw_message = str(meta.get("error_message", "") or "").strip()
+        if not raw_message:
+            raw_message = str(output or "").strip()
+        if raw_message.startswith("[ERROR:") and raw_message.endswith("]"):
+            raw_message = raw_message[7:-1].strip()
+        if not raw_message:
+            raw_message = "unknown failure"
+        kind = str(meta.get("error_kind", "") or "").strip() or "runtime"
+        return {
+            "agent": agent.name,
+            "backend": agent.backend,
+            "kind": kind,
+            "message": raw_message,
+        }
+
+    @staticmethod
+    def _build_failure_report(goal: str, failures: list[dict[str, str]]) -> str:
+        lines = [
+            "Run failed: no agent produced a successful output.",
+            "",
+            "Goal:",
+            goal.strip() or "(empty goal)",
+            "",
+            "Observed failures:",
+        ]
+        if failures:
+            for idx, failure in enumerate(failures[:12], start=1):
+                agent = failure.get("agent", "Agent")
+                backend = failure.get("backend", "unknown")
+                kind = failure.get("kind", "runtime")
+                message = failure.get("message", "unknown failure")
+                lines.append(f"{idx}. {agent} [{backend}] {kind}: {message}")
+            if len(failures) > 12:
+                lines.append(f"... and {len(failures) - 12} more failures.")
+        else:
+            lines.append("1. No detailed failure payload was captured.")
+
+        lines.extend([
+            "",
+            "Immediate recovery actions:",
+            "1. Validate model IDs for each backend before full orchestration run.",
+            "2. Run a 1-agent smoke task (same backend/model) before running a large graph.",
+            "3. Lower per-agent timeout or split heavy tasks into smaller stages.",
+        ])
+        return "\n".join(lines).strip()
+
+    async def _preflight_sanitize_agents(
+        self,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> tuple[list[AgentSpec], list[str]]:
+        """Sanitize agent specs before execution and emit warnings for risky config."""
+        sanitized = list(agents)
+        warnings: list[str] = []
+
+        for idx, agent in enumerate(sanitized):
+            if agent.backend != "provider_api":
+                continue
+
+            if agent.model and not agent.provider:
+                warnings.append(
+                    f"Preflight: agent '{agent.name}' specified model '{agent.model}' without provider; "
+                    "model override removed and router default will be used."
+                )
+                sanitized[idx] = replace(agent, model="")
+                agent = sanitized[idx]
+
+            if agent.provider and agent.provider not in self.router.providers:
+                warnings.append(
+                    f"Preflight: agent '{agent.name}' references unknown provider '{agent.provider}'; "
+                    "provider/model overrides removed."
+                )
+                sanitized[idx] = replace(agent, provider="", model="")
+                continue
+
+            if agent.provider and agent.model:
+                provider = self.router.providers.get(agent.provider)
+                declared_models = self._collect_provider_models(provider) if provider else set()
+                if declared_models and agent.model not in declared_models:
+                    warnings.append(
+                        f"Preflight: agent '{agent.name}' requested model '{agent.model}' not present in "
+                        f"provider '{agent.provider}' chains; model override removed."
+                    )
+                    sanitized[idx] = replace(agent, model="")
+
+        codex_agent_indices = [i for i, a in enumerate(sanitized) if a.backend == "codex_cli"]
+        if codex_agent_indices:
+            requested_codex_models = {
+                str(sanitized[i].model or "").strip()
+                for i in codex_agent_indices
+                if str(sanitized[i].model or "").strip()
+            }
+            default_codex_model = str(cli_settings.get("codex_model", "") or "").strip()
+            if default_codex_model:
+                requested_codex_models.add(default_codex_model)
+
+            if requested_codex_models:
+                bridge = CodexBridge(
+                    model=default_codex_model,
+                    sandbox=str(cli_settings.get("codex_sandbox", "workspace-write") or "workspace-write"),
+                    approval=str(cli_settings.get("codex_approval", "never") or "never"),
+                    working_dir=str(cli_settings.get("codex_working_dir", "") or ""),
+                    skip_git_repo_check=True,
+                )
+
+                if not bridge.is_available:
+                    warnings.append("Preflight: Codex CLI is not available in PATH.")
+                else:
+                    codex_models_result = await bridge.list_models()
+                    if codex_models_result.get("ok"):
+                        available_codex_models = {
+                            str(item.get("id", "") or "").strip()
+                            for item in codex_models_result.get("models", [])
+                            if isinstance(item, dict) and str(item.get("id", "") or "").strip()
+                        }
+                        if available_codex_models:
+                            if default_codex_model and default_codex_model not in available_codex_models:
+                                cli_settings["codex_model"] = ""
+                                warnings.append(
+                                    f"Preflight: default Codex model '{default_codex_model}' is not available; "
+                                    "falling back to Codex CLI default model."
+                                )
+                            for idx in codex_agent_indices:
+                                requested = str(sanitized[idx].model or "").strip()
+                                if requested and requested not in available_codex_models:
+                                    warnings.append(
+                                        f"Preflight: agent '{sanitized[idx].name}' requested unavailable Codex model "
+                                        f"'{requested}'; model override removed."
+                                    )
+                                    sanitized[idx] = replace(sanitized[idx], model="")
+                    else:
+                        warnings.append(
+                            f"Preflight: Codex model validation skipped ({codex_models_result.get('error', 'unknown error')})."
+                        )
+
+        return sanitized, warnings
 
     def recommend_mode(self, goal: str) -> dict[str, str]:
         """Recommend the best orchestration mode for a given goal.
@@ -769,6 +952,7 @@ class MultiOrchestrator:
         run_id = str(run_id or uuid.uuid4())
         started_at = datetime.now(timezone.utc).isoformat()
         agent_specs = self._normalize_agents(agents)
+        cli_cfg = dict(cli_settings or {})
         if not goal.strip():
             yield {"type": "error", "run_id": run_id, "message": "Goal is required"}
             return
@@ -780,6 +964,8 @@ class MultiOrchestrator:
         if mode not in {"task_chain", "pipeline", "orchestration", "agentic_loop"}:
             yield {"type": "error", "run_id": run_id, "message": f"Unsupported mode: {mode}"}
             return
+
+        agent_specs, preflight_warnings = await self._preflight_sanitize_agents(agent_specs, cli_cfg)
 
         # Setup cancel event
         cancel_event = asyncio.Event()
@@ -799,13 +985,20 @@ class MultiOrchestrator:
             "apply_changes": bool(apply_changes),
             "started_at": started_at,
             "dag": dag_info,
+            "preflight_warnings": preflight_warnings,
         }
+
+        for warning in preflight_warnings:
+            yield {
+                "type": "info",
+                "run_id": run_id,
+                "message": warning,
+            }
 
         final_text = ""
         steps_count = 0
         total_tokens = {"input": 0, "output": 0}
         stream: AsyncGenerator[dict[str, Any], None]
-        cli_cfg = cli_settings or {}
         if mode == "task_chain":
             stream = self._run_task_chain_stream(goal, agent_specs, cli_cfg, run_id)
         elif mode == "pipeline":
@@ -878,6 +1071,8 @@ class MultiOrchestrator:
         prev = ""
         total = len(agents)
         steps_count = 0
+        failures: list[dict[str, str]] = []
+        successful_outputs = 0
 
         # Use topological sort to respect dependencies even in chain mode
         layers = self._topological_sort(agents)
@@ -898,7 +1093,11 @@ class MultiOrchestrator:
                 t0 = time.monotonic()
                 output, meta = await self._execute_agent_with_timeout(agent, prompt, cli_settings)
                 elapsed_s = round(time.monotonic() - t0, 2)
-                prev = output.strip() or prev
+                if self._is_error_meta(meta):
+                    failures.append(self._build_failure_entry(agent, meta, output))
+                else:
+                    prev = output.strip() or prev
+                    successful_outputs += 1
                 steps_count += 1
                 step = self._make_step(idx, total, agent, output, meta)
                 step["type"] = "step_done"
@@ -906,7 +1105,8 @@ class MultiOrchestrator:
                 step["elapsed_s"] = elapsed_s
                 yield step
 
-        yield {"type": "mode_done", "final_output": prev, "steps_count": steps_count}
+        final_output = prev if successful_outputs > 0 else self._build_failure_report(goal, failures)
+        yield {"type": "mode_done", "final_output": final_output, "steps_count": steps_count}
 
     async def _run_pipeline_stream(
         self,
@@ -919,6 +1119,8 @@ class MultiOrchestrator:
         steps_count = 0
         # Cumulative output per agent index for dependency resolution
         outputs: dict[int, str] = {}
+        failures: list[dict[str, str]] = []
+        successful_outputs = 0
 
         # Use DAG layers for dependency-aware pipeline execution
         layers = self._topological_sort(agents)
@@ -950,7 +1152,13 @@ class MultiOrchestrator:
                 t0 = time.monotonic()
                 output, meta = await self._execute_agent_with_timeout(agent, prompt, cli_settings)
                 elapsed_s = round(time.monotonic() - t0, 2)
-                outputs[agent_idx] = output.strip() or stage_input
+                if self._is_error_meta(meta):
+                    failures.append(self._build_failure_entry(agent, meta, output))
+                    # Keep pipeline input stable even on failed stage.
+                    outputs[agent_idx] = stage_input
+                else:
+                    outputs[agent_idx] = output.strip() or stage_input
+                    successful_outputs += 1
                 steps_count += 1
                 step = self._make_step(idx, total, agent, output, meta)
                 step["type"] = "step_done"
@@ -958,9 +1166,12 @@ class MultiOrchestrator:
                 step["elapsed_s"] = elapsed_s
                 yield step
 
-        # Final output is from the last layer's last agent
-        last_idx = layers[-1][-1] if layers and layers[-1] else 0
-        final = outputs.get(last_idx, goal)
+        if successful_outputs <= 0:
+            final = self._build_failure_report(goal, failures)
+        else:
+            # Final output is from the last layer's last agent
+            last_idx = layers[-1][-1] if layers and layers[-1] else 0
+            final = outputs.get(last_idx, goal)
         yield {"type": "mode_done", "final_output": final, "steps_count": steps_count}
 
     async def _run_orchestration_stream(
@@ -990,8 +1201,10 @@ class MultiOrchestrator:
         layers = self._topological_sort(analysis_specs)
 
         ordered_outputs: dict[int, str] = {}
+        ordered_meta: dict[int, dict[str, Any]] = {}
         steps_count = 0
         step_times: list[float] = []
+        failures: list[dict[str, str]] = []
 
         for layer_idx, layer in enumerate(layers):
             if self._check_cancelled(run_id):
@@ -1047,15 +1260,26 @@ class MultiOrchestrator:
                 for done in done_set:
                     agent_idx, agent = pending.pop(done)
                     idx = agent_idx + 1
-                    t0_meta = time.monotonic()
                     try:
                         output, meta = await done
                     except Exception as e:
-                        output = f"[ОШИБКА: {e}]"
-                        meta = {"provider": "error", "model": "", "tools": []}
+                        message = str(e).strip() or "unknown failure"
+                        output = f"[ERROR: {message}]"
+                        meta = {
+                            "provider": "error",
+                            "model": "",
+                            "tools": [],
+                            "error_kind": self._classify_error_message(message),
+                            "error_message": message,
+                            "input_tokens": 0,
+                            "output_tokens": 0,
+                        }
                     elapsed_s = round(meta.get("elapsed_s", 0), 2)
                     step_times.append(elapsed_s)
                     ordered_outputs[agent_idx] = output
+                    ordered_meta[agent_idx] = meta
+                    if self._is_error_meta(meta):
+                        failures.append(self._build_failure_entry(agent, meta, output))
                     steps_count += 1
                     step = self._make_step(idx, total, agent, output, meta)
                     step["type"] = "step_done"
@@ -1077,12 +1301,34 @@ class MultiOrchestrator:
 
         assembled = []
         for idx in sorted(ordered_outputs):
+            if self._is_error_meta(ordered_meta.get(idx)):
+                continue
             assembled.append(f"Agent {idx+1}:\n{ordered_outputs[idx]}")
         merged_input = "\n\n".join(assembled)
 
         if self._check_cancelled(run_id):
             yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена перед синтезом"}
             return
+
+        if not merged_input.strip():
+            summary = self._build_failure_report(goal, failures)
+            yield {
+                "type": "synthesis_skipped",
+                "reason": "all_agents_failed",
+                "failed_agents": len(failures),
+            }
+            yield {"type": "mode_done", "final_output": summary, "steps_count": steps_count}
+            return
+
+        if failures:
+            failure_lines = [
+                f"- {f.get('agent', 'Agent')} [{f.get('backend', 'unknown')}] {f.get('kind', 'runtime')}: {f.get('message', '')}"
+                for f in failures[:8]
+            ]
+            merged_input = (
+                f"{merged_input}\n\nFailed agent diagnostics:\n"
+                + "\n".join(failure_lines)
+            )
 
         yield {"type": "synthesis_started", "steps_count": steps_count}
         summary = await self._synthesize(goal, merged_input)
@@ -1151,6 +1397,8 @@ class MultiOrchestrator:
         step_idx = 0
         total_steps = max(1, max_rounds) * 3
         round_times: list[float] = []
+        failures: list[dict[str, str]] = []
+        successful_steps = 0
 
         for round_num in range(1, max(1, max_rounds) + 1):
             if self._check_cancelled(run_id):
@@ -1177,6 +1425,10 @@ class MultiOrchestrator:
             plan_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
             plan_step["elapsed_s"] = elapsed_s
             yield plan_step
+            if self._is_error_meta(plan_meta):
+                failures.append(self._build_failure_entry(planner, plan_meta, plan_out))
+            else:
+                successful_steps += 1
 
             if self._check_cancelled(run_id):
                 yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
@@ -1196,6 +1448,10 @@ class MultiOrchestrator:
             work_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
             work_step["elapsed_s"] = elapsed_s
             yield work_step
+            if self._is_error_meta(work_meta):
+                failures.append(self._build_failure_entry(worker, work_meta, work_out))
+            else:
+                successful_steps += 1
 
             if self._check_cancelled(run_id):
                 yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
@@ -1217,6 +1473,10 @@ class MultiOrchestrator:
             review_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
             review_step["elapsed_s"] = elapsed_s
             yield review_step
+            if self._is_error_meta(review_meta):
+                failures.append(self._build_failure_entry(critic, review_meta, review_out))
+            else:
+                successful_steps += 1
 
             context = (
                 f"Goal:\n{goal}\n\n"
@@ -1243,12 +1503,32 @@ class MultiOrchestrator:
                 "round_elapsed_s": round_elapsed,
                 "eta_s": eta_s,
             }
+            if successful_steps <= 0 and round_num == 1:
+                yield {
+                    "type": "synthesis_skipped",
+                    "reason": "all_agents_failed",
+                    "failed_agents": len(failures),
+                }
+                yield {
+                    "type": "mode_done",
+                    "final_output": self._build_failure_report(goal, failures),
+                    "steps_count": step_idx,
+                }
+                return
             if complete:
                 break
 
-        yield {"type": "synthesis_started", "steps_count": step_idx}
-        summary = await self._synthesize(goal, context)
-        yield {"type": "synthesis_done", "preview": summary[:280]}
+        if successful_steps <= 0:
+            summary = self._build_failure_report(goal, failures)
+            yield {
+                "type": "synthesis_skipped",
+                "reason": "all_agents_failed",
+                "failed_agents": len(failures),
+            }
+        else:
+            yield {"type": "synthesis_started", "steps_count": step_idx}
+            summary = await self._synthesize(goal, context)
+            yield {"type": "synthesis_done", "preview": summary[:280]}
         yield {"type": "mode_done", "final_output": summary, "steps_count": step_idx}
 
     async def _run_task_chain(
@@ -1407,6 +1687,8 @@ class MultiOrchestrator:
             # Token tracking
             "input_tokens": meta.get("input_tokens", 0),
             "output_tokens": meta.get("output_tokens", 0),
+            "error_kind": meta.get("error_kind", ""),
+            "error_message": meta.get("error_message", ""),
         }
         if round_num is not None:
             step["round"] = round_num
@@ -1427,33 +1709,71 @@ class MultiOrchestrator:
     ) -> tuple[str, dict[str, Any]]:
         """Execute an agent with optional timeout and retry on failure."""
         timeout = agent.timeout if agent.timeout > 0 else None
-        last_error: Exception | None = None
+        max_attempts = max(1, retries)
+        attempt = 0
+        fallback_retry_pending = bool(agent.model)
+        active_agent = agent
+        last_error_message = ""
+        last_error_kind = "runtime"
+        used_model_fallback = False
 
-        for attempt in range(max(1, retries)):
+        while True:
+            attempt += 1
             try:
                 t0 = time.monotonic()
                 if timeout:
                     output, meta = await asyncio.wait_for(
-                        self._execute_agent(agent, prompt, cli_settings),
+                        self._execute_agent(active_agent, prompt, cli_settings),
                         timeout=timeout,
                     )
                 else:
-                    output, meta = await self._execute_agent(agent, prompt, cli_settings)
+                    output, meta = await self._execute_agent(active_agent, prompt, cli_settings)
                 meta["elapsed_s"] = round(time.monotonic() - t0, 2)
-                meta["attempt"] = attempt + 1
+                meta["attempt"] = attempt
+                if used_model_fallback:
+                    meta["used_fallback_model"] = True
                 return output, meta
             except asyncio.TimeoutError:
-                last_error = TimeoutError(f"Agent '{agent.name}' timed out after {timeout}s")
+                last_error_message = f"Agent '{active_agent.name}' timed out after {timeout}s"
+                last_error_kind = "timeout"
                 logger.warning("Agent '%s' timed out after %ds (attempt %d/%d)",
-                               agent.name, timeout, attempt + 1, retries)
+                               active_agent.name, timeout, attempt, max_attempts)
             except Exception as e:
-                last_error = e
+                last_error_message = str(e).strip() or "unknown failure"
+                last_error_kind = self._classify_error_message(last_error_message)
                 logger.warning("Agent '%s' failed (attempt %d/%d): %s",
-                               agent.name, attempt + 1, retries, e)
+                               active_agent.name, attempt, max_attempts, e)
 
-        # All retries exhausted
-        error_msg = f"[ОШИБКА: {last_error}]" if last_error else "[ОШИБКА: неизвестная]"
-        return error_msg, {"provider": "error", "model": "", "tools": [], "elapsed_s": 0, "input_tokens": 0, "output_tokens": 0}
+                if (
+                    last_error_kind == "invalid_model"
+                    and fallback_retry_pending
+                    and bool(active_agent.model)
+                ):
+                    logger.warning(
+                        "Agent '%s' failed with invalid model '%s'; retrying with backend default model.",
+                        active_agent.name, active_agent.model,
+                    )
+                    active_agent = replace(active_agent, model="")
+                    fallback_retry_pending = False
+                    used_model_fallback = True
+                    continue
+
+            if attempt >= max_attempts:
+                break
+
+        error_msg = f"[ERROR: {last_error_message or 'unknown failure'}]"
+        return error_msg, {
+            "provider": "error",
+            "model": "",
+            "tools": [],
+            "elapsed_s": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "error_kind": last_error_kind,
+            "error_message": last_error_message or "unknown failure",
+            "attempt": attempt,
+            "used_fallback_model": used_model_fallback,
+        }
 
     @staticmethod
     def _pick_execution_agent(agents: list[AgentSpec]) -> AgentSpec | None:
@@ -1487,6 +1807,8 @@ class MultiOrchestrator:
         return payload
 
     async def _synthesize(self, goal: str, combined: str) -> str:
+        if not (combined or "").strip():
+            return "Synthesis skipped: no successful agent output."
         route = self.router.select_provider(TaskType.REASONING, prefer_light=False, needs_tools=False)
         if not route:
             return combined
@@ -1495,8 +1817,9 @@ class MultiOrchestrator:
             Message(
                 role="system",
                 content=(
-                    "You are a synthesis orchestrator. Merge multi-agent outputs into one coherent final answer. "
-                    "Preserve concrete details and remove duplication."
+                    "You are a synthesis orchestrator. Merge agent outputs into one coherent final answer. "
+                    "Use only facts present in the input. Do not fabricate completed work. "
+                    "If diagnostics indicate failures, preserve them explicitly."
                 ),
             ),
             Message(
@@ -1504,8 +1827,12 @@ class MultiOrchestrator:
                 content=f"Goal:\n{goal}\n\nAgent outputs:\n{combined}\n\nReturn final merged answer.",
             ),
         ]
-        result = await provider.complete(messages=messages, model=model, tools=None)
-        return (result.content or combined).strip()
+        try:
+            result = await provider.complete(messages=messages, model=model, tools=None)
+            return (result.content or combined).strip()
+        except Exception as e:
+            logger.warning("Synthesis failed, returning merged input directly: %s", e)
+            return combined
 
     async def _execute_agent(
         self,
