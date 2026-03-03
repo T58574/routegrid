@@ -1,4 +1,4 @@
-﻿window.NexusChat = (function() {
+window.NexusChat = (function() {
     var TOOL_ICONS = {
         "web_search": "search", "fetch_webpage": "globe", "execute_python": "code",
         "execute_shell": "terminal", "take_screenshot": "camera", "get_weather": "cloud-sun",
@@ -17,26 +17,26 @@
     };
 
     var TOOL_LABELS = {
-        "web_search": "РџРѕРёСЃРє РІ РёРЅС‚РµСЂРЅРµС‚Рµ", "fetch_webpage": "Р§С‚РµРЅРёРµ СЃС‚СЂР°РЅРёС†С‹",
-        "execute_python": "Р’С‹РїРѕР»РЅРµРЅРёРµ РєРѕРґР°", "execute_shell": "Р’С‹РїРѕР»РЅРµРЅРёРµ РєРѕРјР°РЅРґС‹",
-        "take_screenshot": "РЎРєСЂРёРЅС€РѕС‚", "get_weather": "РџРѕРіРѕРґР°",
-        "get_exchange_rate": "РљСѓСЂСЃ РІР°Р»СЋС‚", "get_news": "РќРѕРІРѕСЃС‚Рё",
-        "open_application": "Р—Р°РїСѓСЃРє РїСЂРёР»РѕР¶РµРЅРёСЏ", "close_application": "Р—Р°РєСЂС‹С‚РёРµ РїСЂРёР»РѕР¶РµРЅРёСЏ",
-        "get_system_info": "РЎРёСЃС‚РµРјРЅР°СЏ РёРЅС„РѕСЂРјР°С†РёСЏ", "list_running_apps": "РЎРїРёСЃРѕРє РїСЂРѕС†РµСЃСЃРѕРІ",
-        "git_command": "Git", "create_file": "РЎРѕР·РґР°РЅРёРµ С„Р°Р№Р»Р°",
-        "create_folder": "РЎРѕР·РґР°РЅРёРµ РїР°РїРєРё", "delete_file": "РЈРґР°Р»РµРЅРёРµ С„Р°Р№Р»Р°",
-        "delete_folder": "РЈРґР°Р»РµРЅРёРµ РїР°РїРєРё", "rename": "РџРµСЂРµРёРјРµРЅРѕРІР°РЅРёРµ",
-        "copy_file": "РљРѕРїРёСЂРѕРІР°РЅРёРµ С„Р°Р№Р»Р°", "list_directory": "РЎРїРёСЃРѕРє С„Р°Р№Р»РѕРІ",
-        "read_file": "Р§С‚РµРЅРёРµ С„Р°Р№Р»Р°",
-        "list_windows": "РЎРїРёСЃРѕРє РѕРєРѕРЅ", "focus_window": "Р¤РѕРєСѓСЃ РѕРєРЅР°",
-        "minimize_window": "РЎРІРѕСЂР°С‡РёРІР°РЅРёРµ РѕРєРЅР°", "maximize_window": "Р Р°Р·РІРѕСЂР°С‡РёРІР°РЅРёРµ РѕРєРЅР°",
-        "close_window": "Р—Р°РєСЂС‹С‚РёРµ РѕРєРЅР°", "move_window": "РџРµСЂРµРјРµС‰РµРЅРёРµ РѕРєРЅР°",
-        "set_volume": "Р“СЂРѕРјРєРѕСЃС‚СЊ", "get_volume": "Р“СЂРѕРјРєРѕСЃС‚СЊ", "set_mute": "Р‘РµР· Р·РІСѓРєР°",
-        "create_note": "РЎРѕР·РґР°РЅРёРµ Р·Р°РјРµС‚РєРё", "list_notes": "РЎРїРёСЃРѕРє Р·Р°РјРµС‚РѕРє",
-        "toggle_note": "РћС‚РјРµС‚РєР° Р·Р°РјРµС‚РєРё", "delete_note": "РЈРґР°Р»РµРЅРёРµ Р·Р°РјРµС‚РєРё",
-        "create_reminder": "РЎРѕР·РґР°РЅРёРµ РЅР°РїРѕРјРёРЅР°РЅРёСЏ", "list_reminders": "РЎРїРёСЃРѕРє РЅР°РїРѕРјРёРЅР°РЅРёР№",
-        "delete_reminder": "РЈРґР°Р»РµРЅРёРµ РЅР°РїРѕРјРёРЅР°РЅРёСЏ", "auto_continue": "Р”СѓРјР°СЋ...",
-        "manage_feed": "РЈРїСЂР°РІР»РµРЅРёРµ С„РёРґР°РјРё", "check_feed_now": "РџСЂРѕРІРµСЂРєР° С„РёРґР°",
+        "web_search": "Поиск в интернете", "fetch_webpage": "Чтение страницы",
+        "execute_python": "Выполнение кода", "execute_shell": "Выполнение команды",
+        "take_screenshot": "Скриншот", "get_weather": "Погода",
+        "get_exchange_rate": "Курс валют", "get_news": "Новости",
+        "open_application": "Запуск приложения", "close_application": "Закрытие приложения",
+        "get_system_info": "Системная информация", "list_running_apps": "Список процессов",
+        "git_command": "Git", "create_file": "Создание файла",
+        "create_folder": "Создание папки", "delete_file": "Удаление файла",
+        "delete_folder": "Удаление папки", "rename": "Переименование",
+        "copy_file": "Копирование файла", "list_directory": "Список файлов",
+        "read_file": "Чтение файла",
+        "list_windows": "Список окон", "focus_window": "Фокус окна",
+        "minimize_window": "Сворачивание окна", "maximize_window": "Разворачивание окна",
+        "close_window": "Закрытие окна", "move_window": "Перемещение окна",
+        "set_volume": "Громкость", "get_volume": "Громкость", "set_mute": "Без звука",
+        "create_note": "Создание заметки", "list_notes": "Список заметок",
+        "toggle_note": "Отметка заметки", "delete_note": "Удаление заметки",
+        "create_reminder": "Создание напоминания", "list_reminders": "Список напоминаний",
+        "delete_reminder": "Удаление напоминания", "auto_continue": "Думаю...",
+        "manage_feed": "Управление фидами", "check_feed_now": "Проверка фида",
     };
 
     var SVG_PATHS = {
@@ -80,14 +80,14 @@
         return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
     }
 
-    // в”Ђв”Ђ Text processing helpers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Text processing helpers ─────────────────────────────────
 
     function _processThinkingBlocks(text) {
-        // Complete <think>/<thinking> blocks в†’ collapsed details
+        // Complete <think>/<thinking> blocks → collapsed details
         text = text.replace(/<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/g, function(m, content) {
             return '<details class="thinking-block"><summary>\ud83d\udcad Thinking</summary>\n\n' + content.trim() + '\n\n</details>';
         });
-        // Incomplete block still streaming в†’ open details
+        // Incomplete block still streaming → open details
         text = text.replace(/<think(?:ing)?>([\s\S]*)$/, function(m, content) {
             return '<details class="thinking-block" open><summary>\ud83d\udcad Thinking...</summary>\n\n' + content.trim() + '\n\n</details>';
         });
@@ -167,11 +167,11 @@
         sessionsHeader.className = 'sessions-header';
 
         var sessionsTitle = document.createElement('span');
-        sessionsTitle.textContent = 'Р§Р°С‚С‹';
+        sessionsTitle.textContent = 'Чаты';
 
         var newChatBtn = document.createElement('button');
         newChatBtn.className = 'new-chat-btn';
-        newChatBtn.title = 'РќРѕРІС‹Р№ С‡Р°С‚';
+        newChatBtn.title = 'Новый чат';
         newChatBtn.textContent = '+';
         newChatBtn.addEventListener('click', _startNewSession);
 
@@ -200,7 +200,7 @@
 
         _imgBtn = document.createElement('button');
         _imgBtn.className = 'mic-btn img-btn';
-        _imgBtn.title = 'РџСЂРёРєСЂРµРїРёС‚СЊ РёР·РѕР±СЂР°Р¶РµРЅРёРµ';
+        _imgBtn.title = 'Прикрепить изображение';
         _imgBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
 
         _imgInput = document.createElement('input');
@@ -213,12 +213,12 @@
 
         _inputEl = document.createElement('textarea');
         _inputEl.id = 'chat-input';
-        _inputEl.placeholder = 'РќР°РїРёС€Рё СЃРѕРѕР±С‰РµРЅРёРµ...';
+        _inputEl.placeholder = 'Напиши сообщение...';
         _inputEl.rows = 1;
 
         _sendBtn = document.createElement('button');
         _sendBtn.id = 'send-btn';
-        _sendBtn.textContent = 'вћ¤';
+        _sendBtn.textContent = '➤';
         inputArea.appendChild(_imgBtn);
         inputArea.appendChild(_imgInput);
         inputArea.appendChild(_inputEl);
@@ -233,14 +233,14 @@
         _workingProjectEl.id = 'working-project';
         _workingProjectEl.addEventListener('click', _showWorkspaceSelector);
 
-        // в”Ђв”Ђ Chat container header with logs toggle в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+        // ── Chat container header with logs toggle ─────────────────
         var chatContainerHeader = document.createElement('div');
         chatContainerHeader.className = 'chat-container-header';
 
         _logsBtn = document.createElement('button');
         _logsBtn.className = 'chat-logs-toggle-btn';
-        _logsBtn.title = 'Р›РѕРіРё СЃРёСЃС‚РµРјС‹';
-        _logsBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Р›РѕРіРё';
+        _logsBtn.title = 'Логи системы';
+        _logsBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Логи';
         _logsBtn.addEventListener('click', function() {
             if (_logsActive) { showChat(); } else { showLogs(); }
         });
@@ -249,14 +249,14 @@
         var debugBtn = document.createElement('button');
         debugBtn.className = 'chat-logs-toggle-btn chat-debug-btn';
         debugBtn.title = 'Open diagnostics page';
-        debugBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg> Р”РёР°РіРЅРѕСЃС‚РёРєР°';
+        debugBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg> Диагностика';
         debugBtn.addEventListener('click', function() {
             NexusApp.navigate('logs');
         });
         chatContainerHeader.appendChild(debugBtn);
         chatContainer.appendChild(chatContainerHeader);
 
-        // в”Ђв”Ђ Logs panel (initially hidden) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+        // ── Logs panel (initially hidden) ──────────────────────────
         _logsViewEl = document.createElement('div');
         _logsViewEl.className = 'chat-logs-panel';
         _logsViewEl.style.display = 'none';
@@ -314,7 +314,7 @@
         _inputEl.style.height = Math.min(_inputEl.scrollHeight, 120) + 'px';
     }
 
-    // в”Ђв”Ђ Session management в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Session management ─────────────────────────────────────────
 
     async function _loadSessions() {
         try {
@@ -335,12 +335,12 @@
 
             var nameEl = document.createElement('span');
             nameEl.className = 'session-item-name';
-            nameEl.textContent = s.name || 'РќРѕРІС‹Р№ С‡Р°С‚';
+            nameEl.textContent = s.name || 'Новый чат';
 
             var delBtn = document.createElement('button');
             delBtn.className = 'session-delete-btn';
-            delBtn.title = 'РЈРґР°Р»РёС‚СЊ';
-            delBtn.textContent = 'Г—';
+            delBtn.title = 'Удалить';
+            delBtn.textContent = '×';
             delBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
                 _deleteSession(s.id);
@@ -405,7 +405,7 @@
         });
     }
 
-    // в”Ђв”Ђ Message sending в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Message sending ───────────────────────────────────────────
 
     function sendMessage() {
         if (_isStreaming) return;
@@ -438,7 +438,7 @@
 
     function _sendImageMessage(caption) {
         var file = _pendingImage;
-        var displayCaption = caption || 'РР·РѕР±СЂР°Р¶РµРЅРёРµ';
+        var displayCaption = caption || 'зображение';
         _lastUserMessage = displayCaption;
         _inputEl.value = '';
         _inputEl.style.height = 'auto';
@@ -478,11 +478,11 @@
             })
             .catch(function(err) {
                 console.error('Image upload error:', err);
-                onError('РћС€РёР±РєР° Р·Р°РіСЂСѓР·РєРё РёР·РѕР±СЂР°Р¶РµРЅРёСЏ');
+                onError('Ошибка загрузки изображения');
             });
     }
 
-    // в”Ђв”Ђ DOM helpers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── DOM helpers ───────────────────────────────────────────────
 
     function _addUserBubble(text) {
         var msg = document.createElement('div');
@@ -563,7 +563,7 @@
         if (el) el.remove();
     }
 
-    // в”Ђв”Ђ Tool cards в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Tool cards ────────────────────────────────────────────────
 
     function _addToolCard(toolName) {
         var resp = _getOrCreateAgentResponse();
@@ -619,7 +619,7 @@
         }
         _toolSummaryEl.innerHTML =
             '<span class="tool-summary-spinner"></span>' +
-            '<span class="tool-summary-label">Claude СЂР°Р±РѕС‚Р°РµС‚</span>' +
+            '<span class="tool-summary-label">Claude работает</span>' +
             '<span class="tool-summary-total">' + total + '</span>' +
             '<div class="tool-summary-detail">' + parts.join('<span class="tool-summary-sep">\u00b7</span>') + '</div>';
         _scrollToBottom();
@@ -652,7 +652,7 @@
             }
             _toolSummaryEl.innerHTML =
                 '<span class="tool-summary-check"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span>' +
-                '<span class="tool-summary-label">Р’С‹РїРѕР»РЅРµРЅРѕ</span>' +
+                '<span class="tool-summary-label">Выполнено</span>' +
                 '<span class="tool-summary-total">' + total + '</span>' +
                 '<div class="tool-summary-detail">' + parts.join('<span class="tool-summary-sep">\u00b7</span>') + '</div>';
         }
@@ -660,7 +660,7 @@
         _toolSummaryEl = null;
     }
 
-    // в”Ђв”Ђ Plan rendering в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Plan rendering ────────────────────────────────────────────
 
     function _escapeHTML(str) {
         var el = document.createElement('span');
@@ -677,7 +677,7 @@
 
     function _renderPlanHTML(plan) {
         var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
-        var html = '<div class="plan-header">РџР»Р°РЅ</div>';
+        var html = '<div class="plan-header">План</div>';
         html += '<div class="plan-steps">';
         for (var i = 0; i < plan.steps.length; i++) {
             var s = plan.steps[i];
@@ -720,16 +720,16 @@
         _scrollToBottom();
     }
 
-    // в”Ђв”Ђ Parallel plan в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Parallel plan ─────────────────────────────────────────────
 
     function _renderParallelPlanHTML(plan) {
         var validStatuses = ['pending', 'in_progress', 'completed', 'failed'];
-        var html = '<div class="plan-header">РџР°СЂР°Р»Р»РµР»СЊРЅРѕРµ РІС‹РїРѕР»РЅРµРЅРёРµ</div>';
+        var html = '<div class="plan-header">Параллельное выполнение</div>';
         html += '<div class="parallel-lanes">';
         for (var gi = 0; gi < plan.groups.length; gi++) {
             var group = plan.groups[gi];
             if (plan.groups.length > 1) {
-                html += '<div class="parallel-group-label">Р“СЂСѓРїРїР° ' + group.id + '</div>';
+                html += '<div class="parallel-group-label">Группа ' + group.id + '</div>';
             }
             for (var si = 0; si < group.steps.length; si++) {
                 var step = group.steps[si];
@@ -782,7 +782,7 @@
             lane.className = 'parallel-lane parallel-lane-failed';
             if (iconEl) iconEl.innerHTML = _planStepIconSvg('failed');
             var toolEl3 = lane.querySelector('.parallel-lane-tool');
-            if (toolEl3) toolEl3.textContent = event.error || 'РѕС€РёР±РєР°';
+            if (toolEl3) toolEl3.textContent = event.error || 'ошибка';
         }
         _scrollToBottom();
     }
@@ -794,7 +794,7 @@
         _scrollToBottom();
     }
 
-    // в”Ђв”Ђ Streaming chunk rendering (throttled 50ms) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Streaming chunk rendering (throttled 50ms) ────────────────
 
     function _renderMarkdown() {
         var resp = _agentResponseEl;
@@ -831,7 +831,7 @@
         }
     }
 
-    // в”Ђв”Ђ WebSocket event handlers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── WebSocket event handlers ──────────────────────────────────
 
     function onTool(toolName) {
         _removeTyping();
@@ -879,13 +879,13 @@
                 docsLabel +
                 '<span class="wp-path">' + _escapeHtml(_currentWorkingProject.path) + '</span>' +
                 '<span class="wp-change">' + changeSvg + '</span>';
-            _workingProjectEl.title = 'Р Р°Р±РѕС‡Р°СЏ Р·РѕРЅР°: ' + _currentWorkingProject.path + ' (РЅР°Р¶РјРё С‡С‚РѕР±С‹ СЃРјРµРЅРёС‚СЊ)';
+            _workingProjectEl.title = 'Рабочая зона: ' + _currentWorkingProject.path + ' (нажми чтобы сменить)';
         } else {
             _workingProjectEl.innerHTML =
                 '<span class="wp-icon" style="opacity:0.4">' + folderSvg + '</span>' +
-                '<span class="wp-empty">Р Р°Р±РѕС‡Р°СЏ Р·РѕРЅР° РЅРµ РІС‹Р±СЂР°РЅР°</span>' +
+                '<span class="wp-empty">Рабочая зона не выбрана</span>' +
                 '<span class="wp-change">' + changeSvg + '</span>';
-            _workingProjectEl.title = 'Р’С‹Р±СЂР°С‚СЊ СЂР°Р±РѕС‡СѓСЋ Р·РѕРЅСѓ';
+            _workingProjectEl.title = 'Выбрать рабочую зону';
         }
     }
 
@@ -904,7 +904,7 @@
         var header = document.createElement('div');
         header.className = 'modal-header';
         header.innerHTML =
-            '<span class="modal-label">Р РђР‘РћР§РђРЇ Р—РћРќРђ</span>' +
+            '<span class="modal-label">РАБОЧАЯ ЗОНА</span>' +
             '<button class="modal-close" id="ws-modal-close">&times;</button>';
 
         var body = document.createElement('div');
@@ -912,7 +912,7 @@
 
         var desc = document.createElement('p');
         desc.className = 'workspace-desc';
-        desc.textContent = 'РЈРєР°Р¶Рё РїСѓС‚СЊ Рє РїСЂРѕРµРєС‚Сѓ. NEXUS Р·Р°РіСЂСѓР·РёС‚ CLAUDE.md/NEXUS.md Рё Р±СѓРґРµС‚ РёСЃРїРѕР»СЊР·РѕРІР°С‚СЊ РµРіРѕ РєР°Рє РєРѕРЅС‚РµРєСЃС‚.';
+        desc.textContent = 'Укажи путь к проекту. NEXUS загрузит CLAUDE.md/NEXUS.md и будет использовать его как контекст.';
 
         var inputRow = document.createElement('div');
         inputRow.className = 'workspace-input-row';
@@ -925,16 +925,16 @@
 
         var browseBtn = document.createElement('button');
         browseBtn.className = 'workspace-browse-btn';
-        browseBtn.title = 'Р’С‹Р±СЂР°С‚СЊ РІ РїСЂРѕРІРѕРґРЅРёРєРµ';
+        browseBtn.title = 'Выбрать в проводнике';
         browseBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/></svg>';
 
         var setBtn = document.createElement('button');
         setBtn.className = 'workspace-set-btn';
-        setBtn.textContent = 'Р—Р°РґР°С‚СЊ';
+        setBtn.textContent = 'Задать';
 
         var clearBtn = document.createElement('button');
         clearBtn.className = 'workspace-clear-btn';
-        clearBtn.textContent = 'РЎР±СЂРѕСЃРёС‚СЊ';
+        clearBtn.textContent = 'Сбросить';
         if (!_currentWorkingProject) clearBtn.style.display = 'none';
 
         var statusEl = document.createElement('div');
@@ -970,7 +970,7 @@
 
         browseBtn.addEventListener('click', function() {
             browseBtn.disabled = true;
-            statusEl.textContent = 'РћС‚РєСЂС‹РІР°СЋ РїСЂРѕРІРѕРґРЅРёРє...';
+            statusEl.textContent = 'Открываю проводник...';
             statusEl.className = 'workspace-status';
             NexusAPI.post('/api/workspace/browse', {}).then(function(data) {
                 browseBtn.disabled = false;
@@ -979,12 +979,12 @@
                     statusEl.textContent = '';
                     setBtn.click();
                 } else {
-                    statusEl.textContent = 'РћС‚РјРµРЅРµРЅРѕ';
+                    statusEl.textContent = 'Отменено';
                     statusEl.className = 'workspace-status ws-warn';
                 }
             }).catch(function(err) {
                 browseBtn.disabled = false;
-                statusEl.textContent = err.message || 'РћС€РёР±РєР°';
+                statusEl.textContent = err.message || 'Ошибка';
                 statusEl.className = 'workspace-status ws-error';
             });
         });
@@ -992,22 +992,22 @@
         setBtn.addEventListener('click', function() {
             var path = input.value.trim();
             if (!path) return;
-            statusEl.textContent = 'Р—Р°РіСЂСѓР·РєР°...';
+            statusEl.textContent = 'Загрузка...';
             statusEl.className = 'workspace-status';
             NexusAPI.post('/api/workspace', { path: path }).then(function(data) {
                 if (data && data.has_docs) {
                     _currentWorkingProject = data;
-                    statusEl.textContent = 'CLAUDE.md Р·Р°РіСЂСѓР¶РµРЅ!';
+                    statusEl.textContent = 'CLAUDE.md загружен!';
                     statusEl.className = 'workspace-status ws-success';
                 } else {
                     _currentWorkingProject = data;
-                    statusEl.textContent = 'РџР°РїРєР° Р·Р°РґР°РЅР° (CLAUDE.md РЅРµ РЅР°Р№РґРµРЅ)';
+                    statusEl.textContent = 'Папка задана (CLAUDE.md не найден)';
                     statusEl.className = 'workspace-status ws-warn';
                 }
                 _renderWorkspaceIndicator();
                 setTimeout(close, 800);
             }).catch(function(err) {
-                statusEl.textContent = err.message || 'РћС€РёР±РєР°';
+                statusEl.textContent = err.message || 'Ошибка';
                 statusEl.className = 'workspace-status ws-error';
             });
         });
@@ -1018,7 +1018,7 @@
                 _renderWorkspaceIndicator();
                 close();
             }).catch(function(err) {
-                statusEl.textContent = err.message || 'РћС€РёР±РєР°';
+                statusEl.textContent = err.message || 'Ошибка';
                 statusEl.className = 'workspace-status ws-error';
             });
         });
@@ -1121,7 +1121,7 @@
         var item = _sessionsListEl.querySelector('[data-id="' + data.session_id + '"]');
         if (item) {
             var nameEl = item.querySelector('.session-item-name');
-            if (nameEl) nameEl.textContent = data.name || 'РќРѕРІС‹Р№ С‡Р°С‚';
+            if (nameEl) nameEl.textContent = data.name || 'Новый чат';
         }
     }
 
@@ -1140,7 +1140,7 @@
         if (_lastUserMessage) {
             var retryBtn = document.createElement('button');
             retryBtn.className = 'retry-btn';
-            retryBtn.textContent = 'РџРѕРІС‚РѕСЂРёС‚СЊ';
+            retryBtn.textContent = 'Повторить';
             retryBtn.addEventListener('click', function() {
                 errEl.remove();
                 var lastMsg = _lastUserMessage;
@@ -1171,7 +1171,7 @@
         }
     }
 
-    // в”Ђв”Ђ Actions в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Actions ───────────────────────────────────────────────────
 
     function _showActions() {
         _actionsEl.innerHTML = '';
@@ -1179,16 +1179,16 @@
 
         var continueBtn = document.createElement('button');
         continueBtn.className = 'action-btn';
-        continueBtn.textContent = '\u25b6 РџСЂРѕРґРѕР»Р¶РёС‚СЊ';
+        continueBtn.textContent = '\u25b6 Продолжить';
         continueBtn.addEventListener('click', function() {
             _hideActions();
-            _inputEl.value = 'РџСЂРѕРґРѕР»Р¶Рё';
+            _inputEl.value = 'Продолжи';
             sendMessage();
         });
 
         var retryBtn = document.createElement('button');
         retryBtn.className = 'action-btn';
-        retryBtn.textContent = '\u21bb РџРѕРІС‚РѕСЂРёС‚СЊ';
+        retryBtn.textContent = '\u21bb Повторить';
         retryBtn.addEventListener('click', function() {
             if (_lastUserMessage) {
                 _hideActions();
@@ -1211,7 +1211,7 @@
         _actionsEl.style.display = 'flex';
         var stopBtn = document.createElement('button');
         stopBtn.className = 'action-btn stop-btn';
-        stopBtn.textContent = '\u23f9 РЎС‚РѕРї';
+        stopBtn.textContent = '\u23f9 Стоп';
         stopBtn.addEventListener('click', function() {
             NexusAPI.cancelMessage();
         });
@@ -1238,7 +1238,7 @@
         }
     }
 
-    // в”Ђв”Ђ Image upload в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Image upload ──────────────────────────────────────────────
 
     function _onImageSelected() {
         var file = _imgInput.files[0];
@@ -1251,8 +1251,8 @@
         img.className = 'img-preview-thumb';
         var removeBtn = document.createElement('button');
         removeBtn.className = 'img-preview-remove';
-        removeBtn.textContent = 'Г—';
-        removeBtn.title = 'РЈР±СЂР°С‚СЊ РёР·РѕР±СЂР°Р¶РµРЅРёРµ';
+        removeBtn.textContent = '×';
+        removeBtn.title = 'Убрать изображение';
         removeBtn.addEventListener('click', _clearImagePreview);
         _imgPreviewEl.appendChild(img);
         _imgPreviewEl.appendChild(removeBtn);
@@ -1265,12 +1265,12 @@
         _imgPreviewEl.innerHTML = '';
     }
 
-    // в”Ђв”Ђ TTS в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
-    // в”Ђв”Ђ Tool results в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── TTS ───────────────────────────────────────────────────────
+    // ── Tool results ──────────────────────────────────────────────
 
     function _extractToolSummary(toolName, result) {
-        if (!result || result === '(no output)') return 'Р“РѕС‚РѕРІРѕ';
-        if (result.startsWith('Error')) return ('РћС€РёР±РєР°: ' + result.split('\n')[0]).slice(0, 120);
+        if (!result || result === '(no output)') return 'Готово';
+        if (result.startsWith('Error')) return ('Ошибка: ' + result.split('\n')[0]).slice(0, 120);
         if (result.startsWith('DANGEROUS')) return '';
         return result.split('\n')[0].slice(0, 120);
     }
@@ -1284,7 +1284,7 @@
 
         var label = document.createElement('div');
         label.className = 'dangerous-label';
-        label.textContent = 'РћРїР°СЃРЅР°СЏ РєРѕРјР°РЅРґР°:';
+        label.textContent = 'Опасная команда:';
 
         var cmdEl = document.createElement('code');
         cmdEl.className = 'dangerous-cmd';
@@ -1295,28 +1295,28 @@
 
         var approveBtn = document.createElement('button');
         approveBtn.className = 'dangerous-btn approve';
-        approveBtn.textContent = 'РџРѕРґС‚РІРµСЂРґРёС‚СЊ';
+        approveBtn.textContent = 'Подтвердить';
         approveBtn.addEventListener('click', function() {
             var status = document.createElement('span');
             status.className = 'dangerous-status approved';
-            status.textContent = 'РџРѕРґС‚РІРµСЂР¶РґРµРЅРѕ';
+            status.textContent = 'Подтверждено';
             btns.replaceWith(status);
             _isStreaming = true;
             _updateSendButton();
-            NexusAPI.sendMessage('Р”Р°, РІС‹РїРѕР»РЅРё', _currentSessionId);
+            NexusAPI.sendMessage('Да, выполни', _currentSessionId);
         });
 
         var denyBtn = document.createElement('button');
         denyBtn.className = 'dangerous-btn deny';
-        denyBtn.textContent = 'РћС‚РјРµРЅРёС‚СЊ';
+        denyBtn.textContent = 'Отменить';
         denyBtn.addEventListener('click', function() {
             var status = document.createElement('span');
             status.className = 'dangerous-status denied';
-            status.textContent = 'РћС‚РјРµРЅРµРЅРѕ';
+            status.textContent = 'Отменено';
             btns.replaceWith(status);
             _isStreaming = true;
             _updateSendButton();
-            NexusAPI.sendMessage('РћС‚РјРµРЅР°, РЅРµ РІС‹РїРѕР»РЅСЏР№', _currentSessionId);
+            NexusAPI.sendMessage('Отмена, не выполняй', _currentSessionId);
         });
 
         btns.appendChild(approveBtn);
@@ -1379,7 +1379,7 @@
         _scrollToBottom();
     }
 
-    // в”Ђв”Ђ Quick actions & clear в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    // ── Quick actions & clear ─────────────────────────────────────
 
     function sendQuickAction(text) {
         if (_isStreaming || !_messagesEl) return;

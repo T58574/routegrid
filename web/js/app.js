@@ -1,4 +1,4 @@
-﻿window.NexusApp = (function() {
+window.NexusApp = (function() {
     let currentSection = 'home';
     const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress', 'hooks', 'pipelines', 'claude-settings', 'soul', 'logs'];
     function init() {
@@ -10,7 +10,7 @@
             });
         });
 
-        // Logo click → home
+        // Logo click  home
         document.getElementById('logo-home').addEventListener('click', function() {
             navigate('home');
         });
@@ -33,7 +33,7 @@
                 NexusChat.clearChat();
             }).catch(function(err) {
                 console.error(err);
-                _showToast('Не удалось очистить контекст');
+                _showToast('   ');
             });
         });
 
@@ -166,9 +166,9 @@
         if (!window.NexusLogs || typeof NexusLogs.render !== 'function' || typeof NexusLogs.init !== 'function') {
             content.innerHTML =
                 '<div class="logs-page">' +
-                    '<div class="logs-empty">Модуль логов не загружен. Обновите страницу.</div>' +
+                    '<div class="logs-empty">   .  .</div>' +
                 '</div>';
-            _showToast('Модуль логов не загружен');
+            _showToast('   ');
             return;
         }
         try {
@@ -179,13 +179,13 @@
             console.error('Failed to render logs section:', err);
             content.innerHTML =
                 '<div class="logs-page">' +
-                    '<div class="logs-empty">Не удалось отрисовать страницу логов: ' + (err && err.message ? err.message : 'unknown error') + '</div>' +
+                    '<div class="logs-empty">    : ' + (err && err.message ? err.message : 'unknown error') + '</div>' +
                 '</div>';
-            _showToast('Ошибка рендера страницы логов');
+            _showToast('   ');
         }
     }
 
-    // ── Header info ───────────────────────────────────────────────
+    //  Header info 
     function _updateHeaderTime() {
         var el = document.getElementById('header-time');
         if (el) el.textContent = new Date().toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
@@ -195,8 +195,8 @@
         NexusAPI.get('/api/weather').then(function(data) {
             var el = document.getElementById('header-weather');
             if (!el) return;
-            var emoji = window.NexusWeather ? NexusWeather.emoji(data.weather_code) : '🌡️';
-            el.innerHTML = '<span class="weather-emoji">' + emoji + '</span><span class="weather-temp">' + data.temp_c + '°</span>';
+            var emoji = window.NexusWeather ? NexusWeather.emoji(data.weather_code) : '';
+            el.innerHTML = '<span class="weather-emoji">' + emoji + '</span><span class="weather-temp">' + data.temp_c + '</span>';
         }).catch(function() { /* expected: weather API unavailable or no key configured */ });
     }
 
@@ -209,7 +209,7 @@
         }).catch(function() { /* expected: mode endpoint unavailable on startup */ });
     }
 
-    // ── More panel ────────────────────────────────────────────────
+    //  More panel 
     function _initMorePanel() {
         var toggle = document.getElementById('more-panel-toggle');
         var overlay = document.getElementById('more-panel-overlay');
@@ -239,7 +239,7 @@
                 var mode = this.dataset.mode;
                 NexusAPI.post('/api/mode', { mode: mode }).catch(function(err) {
                     console.error(err);
-                    _showToast('Не удалось сменить режим');
+                    _showToast('   ');
                 });
                 var badge = document.getElementById('header-mode');
                 if (badge) badge.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
@@ -278,7 +278,7 @@
         }
     }
 
-    // ── Volume / Media controls ──────────────────────────────────────
+    //  Volume / Media controls 
     function _initMediaControls() {
         var slider = document.getElementById('volume-slider');
         var muteBtn = document.getElementById('mute-toggle');
@@ -306,7 +306,7 @@
             }).catch(function(err) {
                 console.error(err);
                 _muted = !_muted; // revert optimistic update
-                _showToast('Не удалось изменить звук');
+                _showToast('   ');
             });
         });
 
@@ -315,7 +315,7 @@
                 var action = this.dataset.media;
                 NexusAPI.post('/api/media', { action: action }).catch(function(err) {
                     console.error(err);
-                    _showToast('Не удалось выполнить медиа-действие');
+                    _showToast('   -');
                 });
             });
         });
@@ -331,7 +331,7 @@
         }
     }
 
-    // ── Notification toasts ────────────────────────────────────────
+    //  Notification toasts 
     function _showToast(text) {
         var container = document.getElementById('toast-container');
         if (!container) {
@@ -354,7 +354,7 @@
         setTimeout(function() { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 300);
     }
 
-    // ── Daily briefing ──────────────────────────────────────────
+    //  Daily briefing 
     function _fetchBriefing() {
         NexusAPI.get('/api/briefing').then(function(data) {
             if (data && data.show && data.text) {
@@ -368,7 +368,7 @@
     function _showBriefingModal(text) {
         var hour = new Date().getHours();
         var icon = (hour >= 6 && hour < 18) ? '\u2600\uFE0F' : '\uD83C\uDF19';
-        var greeting = (hour >= 6 && hour < 12) ? 'Доброе утро' : (hour >= 12 && hour < 18) ? 'Добрый день' : 'Добрый вечер';
+        var greeting = (hour >= 6 && hour < 12) ? ' ' : (hour >= 12 && hour < 18) ? ' ' : ' ';
 
         var overlay = document.createElement('div');
         overlay.className = 'briefing-overlay';
@@ -381,8 +381,8 @@
                 '</div>' +
                 '<div class="briefing-body"></div>' +
                 '<div class="briefing-actions">' +
-                    '<button class="briefing-btn briefing-btn-discuss">Обсудить с Нексусом</button>' +
-                    '<button class="briefing-btn briefing-btn-close">Закрыть</button>' +
+                    '<button class="briefing-btn briefing-btn-discuss">  </button>' +
+                    '<button class="briefing-btn briefing-btn-close"></button>' +
                 '</div>' +
             '</div>';
 
@@ -421,7 +421,7 @@
                 if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
                 if (currentSection !== 'chat') navigate('chat');
                 setTimeout(function() {
-                    NexusChat.sendQuickAction('Вот мой утренний брифинг, давай обсудим:\n\n' + context);
+                    NexusChat.sendQuickAction('   ,  :\n\n' + context);
                 }, 150);
             }, 300);
         });
@@ -436,7 +436,7 @@
         document.addEventListener('keydown', onKey);
     }
 
-    // ── Global Escape handler for overlays ───────────────────────
+    //  Global Escape handler for overlays 
     document.addEventListener('keydown', function(e) {
         if (e.key !== 'Escape') return;
         // Timeline overlay
