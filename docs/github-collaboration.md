@@ -12,13 +12,13 @@ This repository now supports a simple team flow:
 Run from repo root:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Owner 0xT58574
+powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1
 ```
 
 This configures:
 - `pre-push` hook: blocks direct push to `main`/`master`
 - local git alias: `git submit`
-- target owner for review requests
+- reviewer login (auto-detected from `.github/CODEOWNERS`)
 
 ## Daily flow for your friend
 
@@ -33,7 +33,7 @@ This configures:
 - commit local changes (if needed)
 - push branch
 - create or update PR to `main`
-- request review from owner (`@0xT58574`)
+- request review from CODEOWNERS reviewer (for this repo: `@T58574`)
 - add `automerge` label (optional behavior, can be disabled with `git submit -- -NoAutoMerge`)
 
 ## Owner notifications
@@ -52,4 +52,5 @@ To always get alerts:
 
 - If owner username changes, update:
   - `.github/CODEOWNERS`
-  - setup command `-Owner ...`
+  - or run setup with explicit reviewer:
+    - `powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1 -Reviewer <github_login>`
