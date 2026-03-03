@@ -12,9 +12,11 @@ window.NexusOrchestrator = (function() {
     var _sessionOverride = '';
     var _tick = null;
     var _eventFilter = 'all';  // all | steps | errors | rounds | layers
+    var _historyFilter = 'all'; // all | completed | failed | cancelled | running
     var _dragIdx = -1;
     var _autoScroll = true;
     var _historyVisible = false;
+    var _historyRunsCache = [];
     var _state = {
         runId: '',
         sessionId: '',
@@ -33,6 +35,8 @@ window.NexusOrchestrator = (function() {
         eta_s: null,
         stepTimes: [],
         nextCommands: [],
+        lastReportText: '',
+        lastReportStatus: '',
     };
 
     // ── Russian labels ──
@@ -89,6 +93,15 @@ window.NexusOrchestrator = (function() {
         nextCommandsHint: 'Выберите одну из 3 команд, сгенерированных из итогового отчёта:',
         commandSent: 'Команда отправлена в чат',
         commandFilled: 'Команда подставлена в цель',
+
+        autoFixRun: '\u0410\u0432\u0442\u043e-\u0438\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435',
+        autoFixReady: '\u041f\u043e\u0434\u0433\u043e\u0442\u043e\u0432\u043b\u0435\u043d \u0430\u0432\u0442\u043e-\u0440\u0435\u043c\u043e\u043d\u0442\u043d\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a',
+        autoFixMissing: '\u041d\u0435\u0442 \u0438\u0442\u043e\u0433\u043e\u0432\u043e\u0433\u043e \u043e\u0442\u0447\u0435\u0442\u0430 \u0434\u043b\u044f \u0430\u0432\u0442\u043e-\u0438\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u044f',
+        historyFilterAll: '\u0412\u0441\u0435',
+        historyFilterCompleted: '\u0423\u0441\u043f\u0435\u0448\u043d\u044b\u0435',
+        historyFilterFailed: '\u041e\u0448\u0438\u0431\u043a\u0438',
+        historyFilterCancelled: '\u041e\u0442\u043c\u0435\u043d\u0451\u043d\u043d\u044b\u0435',
+        historyFilterRunning: '\u0410\u043a\u0442\u0438\u0432\u043d\u044b\u0435',
         filterAll: 'Все',
         filterSteps: 'Шаги',
         filterErrors: 'Ошибки',
@@ -206,6 +219,13 @@ window.NexusOrchestrator = (function() {
                 // ── History Panel (hidden by default) ──
                 '<div id="orch-history-panel" class="orch-card orch-history-panel" style="display:none">' +
                     '<div class="orch-card-title">' + _L.history + '</div>' +
+                    '<div id="orch-history-filters" class="orch-history-filters">' +
+                        '<button class="orch-history-filter-btn orch-history-filter-active" data-history-filter="all">' + _L.historyFilterAll + '</button>' +
+                        '<button class="orch-history-filter-btn" data-history-filter="completed">' + _L.historyFilterCompleted + '</button>' +
+                        '<button class="orch-history-filter-btn" data-history-filter="failed">' + _L.historyFilterFailed + '</button>' +
+                        '<button class="orch-history-filter-btn" data-history-filter="cancelled">' + _L.historyFilterCancelled + '</button>' +
+                        '<button class="orch-history-filter-btn" data-history-filter="running">' + _L.historyFilterRunning + '</button>' +
+                    '</div>' +
                     '<div id="orch-history-list" class="orch-history-list"></div>' +
                 '</div>' +
                 '<div class="orch-bottom">' +
@@ -229,6 +249,7 @@ window.NexusOrchestrator = (function() {
                         '<div class="orch-result-header">' +
                             '<div class="orch-card-title">' + _L.finalOutput + '</div>' +
                             '<div class="orch-result-actions">' +
+                                '<button id="orch-autofix-btn" class="orch-copy-btn orch-autofix-btn" title="' + _esc(_L.autoFixRun) + '" style="display:none">' + _L.autoFixRun + '</button>' +
                                 '<button id="orch-export-btn" class="orch-copy-btn" title="Экспорт в Markdown" style="display:none">' + _L.exportMd + '</button>' +
                                 '<button id="orch-copy-btn" class="orch-copy-btn" title="' + _esc(_L.copyOutput) + '" style="display:none">' + _L.copyOutput + '</button>' +
                             '</div>' +
@@ -294,6 +315,7 @@ window.NexusOrchestrator = (function() {
         _on('orch-apply', 'change', _saveDraft);
         _on('orch-decompose-btn', 'click', _smartDecompose);
         _on('orch-copy-btn', 'click', _copyOutput);
+        _on('orch-autofix-btn', 'click', _runAutoFix);
         _on('orch-export-btn', 'click', _exportMarkdown);
         _on('orch-history-btn', 'click', _toggleHistory);
         _on('orch-next-actions', 'click', function(e) {
@@ -302,6 +324,18 @@ window.NexusOrchestrator = (function() {
             var idx = parseInt(btn.getAttribute('data-index') || '-1', 10);
             if (!Number.isFinite(idx) || idx < 0) return;
             _applyNextCommand(idx);
+        });
+        _on('orch-history-filters', 'click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('.orch-history-filter-btn') : null;
+            if (!btn) return;
+            _historyFilter = btn.getAttribute('data-history-filter') || 'all';
+            var parent = _el('orch-history-filters');
+            if (parent) {
+                var all = parent.querySelectorAll('.orch-history-filter-btn');
+                all.forEach(function(b) { b.classList.remove('orch-history-filter-active'); });
+            }
+            btn.classList.add('orch-history-filter-active');
+            _renderHistoryList(_historyRunsCache);
         });
 
         // ── Auto-scroll toggle ──
@@ -858,38 +892,52 @@ window.NexusOrchestrator = (function() {
             var url = '/api/orchestrator/runs?limit=20';
             if (sid) url += '&session_id=' + encodeURIComponent(sid);
             var res = await NexusAPI.get(url);
-            var runs = (res && res.runs) || [];
-            if (!runs.length) {
-                list.innerHTML = '<div style="color:var(--text-muted);font-size:0.78rem">' + _L.noHistory + '</div>';
-                return;
-            }
-            list.innerHTML = '';
-            runs.forEach(function(run) {
-                var row = document.createElement('div');
-                row.className = 'orch-history-row';
-                var statusCls = 'status-' + (run.status || 'idle');
-                var modeName = _L.modeNames[run.mode] || run.mode || '?';
-                var goalPreview = _short(run.goal || '', 80);
-                var timeStr = run.created_at ? new Date(run.created_at).toLocaleString('ru-RU') : '—';
-                row.innerHTML =
-                    '<div class="orch-history-main">' +
-                        '<span class="orch-badge ' + statusCls + '" style="font-size:0.66rem">' + _esc(_L.statuses[run.status] || run.status) + '</span> ' +
-                        '<span class="orch-history-mode">' + _esc(modeName) + '</span> ' +
-                        '<span class="orch-history-goal">' + _esc(goalPreview) + '</span>' +
-                    '</div>' +
-                    '<div class="orch-history-meta">' +
-                        '<span>' + timeStr + '</span>' +
-                        '<span>Шагов: ' + (run.steps_count || 0) + '</span>' +
-                        '<button class="orch-history-view-btn" data-run-id="' + _esc(run.id) + '">Загрузить</button>' +
-                    '</div>';
-                list.appendChild(row);
-                row.querySelector('.orch-history-view-btn').addEventListener('click', function() {
-                    _loadHistoryRun(this.dataset.runId);
-                });
-            });
+            _historyRunsCache = (res && res.runs) || [];
+            _renderHistoryList(_historyRunsCache);
         } catch (e) {
             list.innerHTML = '<div style="color:#ff8f8f;font-size:0.78rem">Ошибка загрузки: ' + _esc(e.message || e) + '</div>';
         }
+    }
+
+    function _renderHistoryList(runs) {
+        var list = _el('orch-history-list');
+        if (!list) return;
+        var filtered = (runs || []).filter(_matchHistoryFilter);
+        if (!filtered.length) {
+            list.innerHTML = '<div style="color:var(--text-muted);font-size:0.78rem">' + _L.noHistory + '</div>';
+            return;
+        }
+        list.innerHTML = '';
+        filtered.forEach(function(run) {
+            var row = document.createElement('div');
+            row.className = 'orch-history-row';
+            var status = run.status || 'idle';
+            var statusCls = 'status-' + status;
+            var modeName = _L.modeNames[run.mode] || run.mode || '?';
+            var goalPreview = _short(run.goal || '', 80);
+            var timeStr = run.created_at ? new Date(run.created_at).toLocaleString('ru-RU') : '—';
+            row.innerHTML =
+                '<div class="orch-history-main">' +
+                    '<span class="orch-badge ' + statusCls + '" style="font-size:0.66rem">' + _esc(_L.statuses[status] || status) + '</span> ' +
+                    '<span class="orch-history-mode">' + _esc(modeName) + '</span> ' +
+                    '<span class="orch-history-goal">' + _esc(goalPreview) + '</span>' +
+                '</div>' +
+                '<div class="orch-history-meta">' +
+                    '<span>' + timeStr + '</span>' +
+                    '<span>Шагов: ' + (run.steps_count || 0) + '</span>' +
+                    '<button class="orch-history-view-btn" data-run-id="' + _esc(run.id) + '">Загрузить</button>' +
+                '</div>';
+            list.appendChild(row);
+            row.querySelector('.orch-history-view-btn').addEventListener('click', function() {
+                _loadHistoryRun(this.dataset.runId);
+            });
+        });
+    }
+
+    function _matchHistoryFilter(run) {
+        if (!run || _historyFilter === 'all') return true;
+        var status = String(run.status || '').toLowerCase();
+        return status === _historyFilter;
     }
 
     async function _loadHistoryRun(runId) {
@@ -1312,7 +1360,10 @@ window.NexusOrchestrator = (function() {
         var r = _el('orch-result'); if (!r) return;
         var copyBtn = _el('orch-copy-btn');
         var exportBtn = _el('orch-export-btn');
+        var autoFixBtn = _el('orch-autofix-btn');
         var runStatus = meta && meta.status ? meta.status : _state.status;
+        _state.lastReportText = String(text || '');
+        _state.lastReportStatus = String(runStatus || '');
         if (text) {
             // Render markdown if marked.js is available, otherwise plain text
             if (window.marked) {
@@ -1328,11 +1379,16 @@ window.NexusOrchestrator = (function() {
             }
             if (copyBtn) copyBtn.style.display = 'inline-block';
             if (exportBtn) exportBtn.style.display = 'inline-block';
+            if (autoFixBtn) {
+                var outcome = _classifyOutcome(text, runStatus);
+                autoFixBtn.style.display = outcome === 'success' ? 'none' : 'inline-block';
+            }
             _renderNextActions(text, runStatus);
         } else {
             r.innerHTML = '<div class="orch-result-empty">' + _L.noOutput + '</div>';
             if (copyBtn) copyBtn.style.display = 'none';
             if (exportBtn) exportBtn.style.display = 'none';
+            if (autoFixBtn) autoFixBtn.style.display = 'none';
             _renderNextActions('', runStatus);
         }
     }
@@ -1375,6 +1431,52 @@ window.NexusOrchestrator = (function() {
         var goal = _el('orch-goal');
         if (goal && typeof goal.focus === 'function') goal.focus();
         _hint(_L.commandFilled);
+    }
+
+    function _runAutoFix() {
+        if (_running) return;
+        var report = String(_state.lastReportText || '').trim();
+        if (!report) {
+            var result = _el('orch-result');
+            report = result ? String(result.textContent || '').trim() : '';
+        }
+        if (!report) {
+            _hint(_L.autoFixMissing);
+            return;
+        }
+        var autoGoal = _buildAutoFixGoal(report);
+        if (!autoGoal) {
+            _hint(_L.autoFixMissing);
+            return;
+        }
+        _setVal('orch-goal', autoGoal);
+        _saveDraft();
+        _hint(_L.autoFixReady);
+        _run();
+    }
+
+    function _buildAutoFixGoal(reportText) {
+        var report = String(reportText || '').trim();
+        if (!report) return '';
+        var baseGoal = String(_val('orch-goal') || '').trim();
+        var issues = _extractReportItems(report, 5, 'issue');
+        if (!issues.length) {
+            var normalized = _normalizeReportLine(report.split(/\r?\n/)[0] || '');
+            if (normalized) issues.push(normalized);
+        }
+        var issueLines = issues.map(function(x) { return '- ' + x; }).join('\n');
+        var clippedReport = report.length > 2400 ? report.slice(0, 2400) + '\n...[clipped]' : report;
+        return (
+            'Goal: fix issues from the previous orchestrator run and finish successfully.\n\n' +
+            'Original goal:\n' + (baseGoal || '(not provided)') + '\n\n' +
+            'Critical issues from the report:\n' + (issueLines || '- Analyze and resolve key issues from the report.') + '\n\n' +
+            'Previous run report:\n' + clippedReport + '\n\n' +
+            'Response requirements:\n' +
+            '1) root cause for each issue\n' +
+            '2) precise file changes (files/patch)\n' +
+            '3) verification commands\n' +
+            '4) residual risks'
+        );
     }
 
     function _buildNextCommands(reportText, runStatus) {

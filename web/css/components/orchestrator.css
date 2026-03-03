@@ -696,6 +696,17 @@
     color: var(--accent);
 }
 
+.orch-autofix-btn {
+    border-color: rgba(255, 184, 77, 0.35);
+    color: rgba(255, 184, 77, 0.9);
+}
+
+.orch-autofix-btn:hover {
+    background: rgba(255, 184, 77, 0.12);
+    border-color: rgba(255, 184, 77, 0.55);
+    color: #ffd28f;
+}
+
 .orch-result {
     min-height: 180px;
 }
@@ -873,6 +884,35 @@
 .orch-history-panel {
     margin-top: 14px;
     animation: orchFadeIn 0.25s ease;
+}
+
+.orch-history-filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.orch-history-filter-btn {
+    padding: 3px 10px;
+    border: 1px solid rgba(122, 208, 255, 0.22);
+    border-radius: 999px;
+    background: rgba(3, 10, 20, 0.45);
+    color: var(--text-secondary);
+    font-size: 0.66rem;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.orch-history-filter-btn:hover {
+    border-color: rgba(122, 208, 255, 0.42);
+    color: var(--text-primary);
+}
+
+.orch-history-filter-active {
+    border-color: rgba(0, 229, 200, 0.5);
+    background: rgba(0, 229, 200, 0.1);
+    color: var(--accent);
 }
 
 .orch-history-list {
@@ -1261,6 +1301,9 @@
     .orch-history-row {
         flex-direction: column;
         align-items: flex-start;
+    }
+    .orch-history-filters {
+        gap: 4px;
     }
     .orch-history-meta {
         flex-wrap: wrap;

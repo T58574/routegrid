@@ -52,6 +52,8 @@
 - Invalid model IDs auto-fallback once to backend default model (Codex/provider_api paths).
 - If all agents fail, synthesis is skipped and a deterministic failure report is returned (no fabricated plan).
 - Web Orchestrator UI shows 3 interactive "next-step commands" generated from final report text (failure/partial/success aware).
+- Web Orchestrator history includes status filters (`all/completed/failed/cancelled/running`) for fast diagnostics lookup.
+- Web Orchestrator has one-click `Авто-исправление` rerun that builds a remediation goal from the previous report.
 - Orchestrator runs are persisted for all terminal outcomes (`completed`, `failed`, `cancelled`) with final diagnostic text for history restore.
 
 ### Code Editing
