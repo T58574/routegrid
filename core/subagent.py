@@ -404,7 +404,14 @@ class ResultAggregator:
     @staticmethod
     def build_synthesis_prompt(task: str, results: list[SubAgentResult]) -> str:
         parts = [
-            "You executed multiple sub-tasks in parallel. Synthesize the results into a unified, natural response for the user.",
+            "Synthesize the sub-task results into one unified, natural response for the user. "
+            "CRITICAL RULES:\n"
+            "- Go straight to the answer content.\n"
+            "- Never narrate your synthesis process.\n"
+            "- Never produce status-report headers ('Общий статус:', 'Статус интеграции:', "
+            "'Overall result:', 'Partially successful').\n"
+            "- Do NOT classify the outcome as success/failure/partial — just give the answer.\n"
+            "- No 'We received…', 'Synthesizing…', 'Based on agent results…'.",
             f"\nOriginal request: {task}\n",
             "Sub-task results:",
         ]
@@ -416,5 +423,9 @@ class ResultAggregator:
             elif r.status in ("failed", "timeout"):
                 parts.append(f"\n[Step {r.step_id}: {r.description}] — FAILED: {r.error}")
 
-        parts.append("\nCombine all successful results into one coherent response. Mention failures briefly. Respond in the user's language.")
+        parts.append(
+            "\nCombine all successful results into one coherent response. "
+            "If some steps failed, note it briefly at the end — do not let failures dominate the answer. "
+            "Respond in the user's language."
+        )
         return "\n".join(parts)

@@ -1525,6 +1525,17 @@ window.NexusOrchestrator = (function() {
         var warnHits = _countMarkerHits(lower, warnMarkers);
         var successHits = _countMarkerHits(lower, successMarkers);
 
+        // Backend said 'completed' — trust it unless text has overwhelming evidence of failure.
+        // LLM synthesis often contains words like "partially", "problem", "critical" as part of
+        // normal analysis output — these should NOT override a successful backend status.
+        if (status === 'completed') {
+            // Only override to failed if there are MANY fail markers AND they outweigh success markers
+            if (failHits >= 4 && failHits > successHits * 2) return 'failed';
+            if (failHits >= 2 && successHits === 0 && lower.indexOf('run failed') >= 0) return 'warning';
+            if (successHits > 0 || failHits < 2) return 'success';
+            return 'warning';
+        }
+
         if (failHits >= 2 || lower.indexOf('critical') >= 0 || lower.indexOf('критичес') >= 0) return 'failed';
         if (warnHits > 0 || failHits > 0) return 'warning';
         if (successHits > 0) return 'success';
@@ -1572,6 +1583,10 @@ window.NexusOrchestrator = (function() {
             .trim();
         if (!cleaned) return '';
         if (/^(implementation plan|execution report|actions taken|recommendations|next steps|observed failures|goal|final output|действия|рекомендации|причины отказа)$/i.test(cleaned)) {
+            return '';
+        }
+        // Filter out LLM meta-narration and status-report headers
+        if (/^(общий статус|статус интеграции|integration status|overall (status|result)|synthesis|синтез|we received|мы получили|synthesizing|частично успешн|partially successful)/i.test(cleaned)) {
             return '';
         }
         return cleaned;

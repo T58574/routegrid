@@ -1322,11 +1322,14 @@ class MultiOrchestrator:
 
         if failures:
             failure_lines = [
-                f"- {f.get('agent', 'Agent')} [{f.get('backend', 'unknown')}] {f.get('kind', 'runtime')}: {f.get('message', '')}"
+                f"- {f.get('agent', 'Agent')}: {f.get('kind', 'runtime')} — {f.get('message', '')}"
                 for f in failures[:8]
             ]
             merged_input = (
-                f"{merged_input}\n\nFailed agent diagnostics:\n"
+                f"{merged_input}\n\n"
+                "---\n"
+                "NOTE (not part of the answer — for context only): "
+                "the following agents did not produce output:\n"
                 + "\n".join(failure_lines)
             )
 
@@ -1819,7 +1822,16 @@ class MultiOrchestrator:
                 content=(
                     "You are a synthesis orchestrator. Merge agent outputs into one coherent final answer. "
                     "Use only facts present in the input. Do not fabricate completed work. "
-                    "If diagnostics indicate failures, preserve them explicitly."
+                    "If some agents failed (timeout, error), mention it in ONE sentence at the very end. "
+                    "Do NOT let failures dominate — lead with successful results.\n"
+                    "CRITICAL OUTPUT RULES:\n"
+                    "- Never narrate your synthesis process.\n"
+                    "- Never produce status-report headers like 'Общий статус:', 'Статус интеграции:', "
+                    "'Integration status:', 'Overall result:'.\n"
+                    "- Do NOT start with 'We received…', 'Synthesizing…', 'Based on agent results…', "
+                    "'Partially successful…'.\n"
+                    "- Do NOT classify the result (success/failure/partial) — just give the answer.\n"
+                    "- Start directly with the substantive content."
                 ),
             ),
             Message(
