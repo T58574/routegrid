@@ -15,7 +15,7 @@ window.NexusArchitecture = (function () {
     };
     const NODE_R_MIN = 25, NODE_R_MAX = 55;
 
-    let _svg, _sim, _container, _selectedNode = null, _graphData = null;
+    let _svg, _sim, _container, _selectedNode = null, _graphData = null, _audit = null;
     let _locMin = 0, _locMax = 1;
 
     function _cacheLocRange(nodes) {
@@ -115,6 +115,42 @@ window.NexusArchitecture = (function () {
         `;
         container.appendChild(panel);
         return panel;
+    }
+
+    function _renderAuditSummary(container, audit) {
+        var old = container.querySelector('.arch-audit-summary-wrap');
+        if (old) old.remove();
+        if (!audit || !audit.totals) return;
+
+        var totals = audit.totals;
+        var top = (((audit.hotspots || {}).modules) || []).slice(0, 3);
+        var wrap = document.createElement('div');
+        wrap.className = 'arch-audit-summary-wrap';
+        wrap.style.cssText = 'padding:0 14px 10px 14px;';
+        wrap.innerHTML =
+            '<div class="arch-audit-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">' +
+                '<div style="padding:8px 12px;border:1px solid rgba(255,255,255,0.07);border-radius:10px;background:rgba(255,255,255,0.03);">' +
+                    '<div style="font-size:10px;color:#777;">Architecture score</div>' +
+                    '<div style="font-size:18px;font-weight:700;color:#00e5c8;">' + _esc(String(totals.architecture_score || 0)) + '</div>' +
+                '</div>' +
+                '<div style="padding:8px 12px;border:1px solid rgba(255,255,255,0.07);border-radius:10px;background:rgba(255,255,255,0.03);">' +
+                    '<div style="font-size:10px;color:#777;">Modules</div>' +
+                    '<div style="font-size:18px;font-weight:700;color:#4a9eff;">' + _esc(String(totals.modules || 0)) + '</div>' +
+                '</div>' +
+                '<div style="padding:8px 12px;border:1px solid rgba(255,255,255,0.07);border-radius:10px;background:rgba(255,255,255,0.03);">' +
+                    '<div style="font-size:10px;color:#777;">Total LOC</div>' +
+                    '<div style="font-size:18px;font-weight:700;color:#f0a030;">' + _esc(String(totals.loc || 0)) + '</div>' +
+                '</div>' +
+            '</div>' +
+            (top.length ? ('<div style="padding:10px;border:1px solid rgba(255,68,102,0.25);border-radius:10px;background:rgba(255,68,102,0.06);">' +
+                '<div style="font-size:11px;color:#ff98aa;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">Optimization hotspots</div>' +
+                top.map(function(h) {
+                    return '<div style="font-size:12px;color:#e0e0e0;margin-bottom:4px;">' +
+                        _esc(h.module) + ': ' + _esc(String(h.loc)) + ' LOC, score ' + _esc(String(h.health_score)) +
+                    '</div>';
+                }).join('') +
+            '</div>') : '');
+        container.appendChild(wrap);
     }
 
     function _buildDiscussPrompt(node, impItems, action) {
@@ -300,6 +336,11 @@ window.NexusArchitecture = (function () {
         const priColor = { high: '#ff4466', medium: '#f0a030', low: '#00e5c8' };
         const effortColor = { high: '#ff4466', medium: '#f0a030', low: '#7c5dfa' };
         var moduleId = node.id;
+        var candidates = ((node.metrics && node.metrics.optimization_candidates) || []).slice(0, 4);
+        var issues = ((node.metrics && node.metrics.issues) || []).slice(0, 3);
+        var health = (node.metrics && node.metrics.health_score) || 0;
+        var deps = (node.metrics && node.metrics.outbound_deps) || 0;
+        var maxFn = (node.metrics && node.metrics.max_function_loc) || 0;
 
         // Build header + metrics (static part)
         panel.innerHTML =
@@ -330,6 +371,16 @@ window.NexusArchitecture = (function () {
                         'border:1px solid ' + (STATUS_COLORS[node.status] || '#555') + '44;">' +
                         _esc(node.status || 'unknown') +
                     '</span>' +
+                '</div>' +
+                '<div style="margin-bottom:14px;padding:10px;border:1px solid rgba(255,255,255,0.07);border-radius:10px;background:rgba(255,255,255,0.03);">' +
+                    '<div style="font-size:11px;color:#777;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.08em;">Audit</div>' +
+                    '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">' +
+                        '<span style="font-size:12px;color:#00e5c8;">score: ' + _esc(String(health)) + '</span>' +
+                        '<span style="font-size:12px;color:#4a9eff;">deps: ' + _esc(String(deps)) + '</span>' +
+                        '<span style="font-size:12px;color:#f0a030;">max fn: ' + _esc(String(maxFn)) + '</span>' +
+                    '</div>' +
+                    (issues.length ? ('<div style="font-size:12px;color:#ff98aa;line-height:1.45;">' + issues.map(function(it) { return _esc(it.title || 'Issue'); }).join(' · ') + '</div>') : '<div style="font-size:12px;color:#888;">No critical issues detected.</div>') +
+                    (candidates.length ? ('<ul style="margin:8px 0 0 18px;padding:0;color:#ccc;font-size:12px;line-height:1.45;">' + candidates.map(function(it) { return '<li>' + _esc(it) + '</li>'; }).join('') + '</ul>') : '') +
                 '</div>' +
                 '<div id="arch-improvements-section"></div>' +
                 '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid rgba(255,255,255,0.06);padding-top:16px;">' +
@@ -475,7 +526,7 @@ window.NexusArchitecture = (function () {
 
         var headerRow = document.createElement('div');
         headerRow.className = 'section-header-row';
-        headerRow.innerHTML = '<h2 class="section-title">\uD83D\uDD2C \u0410\u0440\u0445\u0438\u0442\u0435\u043A\u0442\u0443\u0440\u0430</h2><button class="what-is-btn" id="arch-explain-btn">\u2753 \u0427\u0442\u043E \u044D\u0442\u043E?</button>';
+        headerRow.innerHTML = '<h2 class="section-title">\uD83D\uDD2C \u0410\u0440\u0445\u0438\u0442\u0435\u043A\u0442\u0443\u0440\u0430</h2><div style="display:flex;gap:8px;"><button class="what-is-btn" id="arch-refresh-btn">Refresh</button><button class="what-is-btn" id="arch-explain-btn">\u2753 \u0427\u0442\u043E \u044D\u0442\u043E?</button></div>';
         container.appendChild(headerRow);
 
         headerRow.querySelector('#arch-explain-btn').addEventListener('click', function() {
@@ -483,6 +534,7 @@ window.NexusArchitecture = (function () {
             NexusApp.navigate('chat');
             setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
         });
+        var refreshBtn = headerRow.querySelector('#arch-refresh-btn');
 
         var graphWrap = document.createElement('div');
         graphWrap.style.cssText = 'position:relative;flex:1;';
@@ -504,14 +556,31 @@ window.NexusArchitecture = (function () {
         loading.innerHTML = '<div style="width:40px;height:40px;border:2px solid rgba(0,229,200,0.15);border-top-color:#00e5c8;border-radius:50%;animation:arch-spin 0.8s linear infinite;margin:0 auto 12px;"></div><div style="color:#666;font-size:13px;font-family:Inter,sans-serif;">Loading architecture...</div>';
         graphWrap.appendChild(loading);
 
-        NexusAPI.get('/api/architecture').then(function(data) {
-            graphWrap.removeChild(loading);
-            _graphData = data;
-            _drawGraph(graphWrap, panel, data, W, H);
-        }).catch(function(err) {
-            loading.innerHTML = '<div style="color:#ff4466;font-family:Inter,sans-serif;">Failed to load architecture data</div>';
-            console.error('Architecture load error:', err);
-        });
+        function loadArchitecture(refresh) {
+            if (refresh && refreshBtn) {
+                refreshBtn.disabled = true;
+                refreshBtn.textContent = '...';
+            }
+            NexusAPI.get('/api/architecture' + (refresh ? '?refresh=1' : '')).then(function(data) {
+                if (loading.parentNode === graphWrap) graphWrap.removeChild(loading);
+                graphWrap.querySelectorAll('svg').forEach(function(el) { el.remove(); });
+                _graphData = data;
+                _audit = data && data.audit ? data.audit : null;
+                _renderAuditSummary(container, _audit);
+                _drawGraph(graphWrap, panel, data, W, H);
+            }).catch(function(err) {
+                loading.innerHTML = '<div style="color:#ff4466;font-family:Inter,sans-serif;">Failed to load architecture data</div>';
+                console.error('Architecture load error:', err);
+            }).finally(function() {
+                if (refreshBtn) {
+                    refreshBtn.disabled = false;
+                    refreshBtn.textContent = 'Refresh';
+                }
+            });
+        }
+
+        refreshBtn.addEventListener('click', function() { loadArchitecture(true); });
+        loadArchitecture(false);
     }
 
     function _drawGraph(container, panel, data, W, H) {

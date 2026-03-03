@@ -30,6 +30,7 @@ from memory.db import get_connection, get_graph_data, get_node_links
 from memory.graph_builder import build_session_links
 from scheduler.metrics import scheduler_metrics
 from core.orchestrator import TOOL_MARKER, ACTIVITY_MARKER
+from core.architecture_audit import build_architecture_audit, ARCH_MODULE_DIRS
 from providers.loader import (
     reload_config,
     create_providers,
@@ -2369,72 +2370,20 @@ def create_web_app(
 
     _arch_cache: dict = {"ts": 0.0, "data": None}
 
-    def _count_loc_files(
-        dir_path: str, extensions: tuple = (".py",)
-    ) -> tuple[int, int]:
-        loc = 0
-        files = 0
-        if not os.path.isdir(dir_path):
-            return 0, 0
-        for root, _, filenames in os.walk(dir_path):
-            for fname in filenames:
-                if any(fname.endswith(ext) for ext in extensions):
-                    files += 1
-                    try:
-                        with open(
-                            os.path.join(root, fname), encoding="utf-8", errors="ignore"
-                        ) as f:
-                            loc += sum(1 for ln in f if ln.strip())
-                    except OSError:
-                        pass
-        return loc, files
-
     @app.get("/api/architecture")
-    async def get_architecture(_=Depends(auth_dep)):
+    async def get_architecture(refresh: bool = Query(False), _=Depends(auth_dep)):
         import time
 
         now = time.time()
-        if _arch_cache["data"] and now - _arch_cache["ts"] < 60:
+        if not refresh and _arch_cache["data"] and now - _arch_cache["ts"] < 60:
             return _arch_cache["data"]
 
         root = os.path.dirname(os.path.dirname(__file__))
+        audit = build_architecture_audit(root, ARCH_MODULE_DIRS)
+        module_metrics = audit.get("modules", {})
 
-        def loc(subdir: str, exts: tuple = (".py",)) -> tuple[int, int]:
-            return _count_loc_files(os.path.join(root, subdir), exts)
-
-        core_loc, core_files = loc("core")
-        prov_loc, prov_files = loc("providers")
-        tools_loc, tools_files = loc("tools")
-        audio_loc, audio_files = loc("audio")
-        mem_loc, mem_files = loc("memory")
-        iface_loc, iface_files = loc("interfaces")
-        sym_loc, sym_files = loc("symbiont")
-        sched_loc, sched_files = loc("scheduler")
-        mcp_loc, mcp_files = loc("mcp_client")
-        web_loc, web_files = loc("web", (".js", ".css", ".html"))
-        cli_loc, cli_files = loc("cli")
-        data_loc, data_files = loc("data", (".yaml", ".json"))
-        utils_loc, utils_files = loc("utils")
-
-        # Count classes per module (approximate via grep-style scan)
-        def count_classes(subdir: str) -> int:
-            count = 0
-            d = os.path.join(root, subdir)
-            if not os.path.isdir(d):
-                return 0
-            for r, _, fnames in os.walk(d):
-                for fn in fnames:
-                    if fn.endswith(".py"):
-                        try:
-                            with open(
-                                os.path.join(r, fn), encoding="utf-8", errors="ignore"
-                            ) as f:
-                                count += sum(
-                                    1 for ln in f if ln.lstrip().startswith("class ")
-                                )
-                        except OSError:
-                            pass
-            return count
+        def m(module_id: str) -> dict:
+            return module_metrics.get(module_id, {})
 
         nodes = [
             {
@@ -2442,13 +2391,11 @@ def create_web_app(
                 "label": "Core",
                 "group": "engine",
                 "metrics": {
-                    "loc": core_loc,
-                    "files": core_files,
-                    "classes": count_classes("core"),
+                    **m("core"),
                 },
-                "status": "healthy",
+                "status": m("core").get("status", "healthy"),
                 "description": "ReAct orchestrator loop, multi-step planner, parallel sub-agents, context management, LLM router",
-                "icon": "⚙️",
+                "icon": "\u2699",
                 "x_hint": 0.5,
                 "y_hint": 0.3,
             },
@@ -2457,13 +2404,11 @@ def create_web_app(
                 "label": "Providers",
                 "group": "engine",
                 "metrics": {
-                    "loc": prov_loc,
-                    "files": prov_files,
-                    "classes": count_classes("providers"),
+                    **m("providers"),
                 },
-                "status": "healthy",
+                "status": m("providers").get("status", "healthy"),
                 "description": "Multi-provider LLM abstraction: Anthropic, Gemini, OpenAI-compatible (Groq, Cerebras, OpenRouter). Config-driven routing and failover.",
-                "icon": "🤖",
+                "icon": "\U0001F916",
                 "x_hint": 0.7,
                 "y_hint": 0.2,
             },
@@ -2472,13 +2417,11 @@ def create_web_app(
                 "label": "Tools",
                 "group": "capabilities",
                 "metrics": {
-                    "loc": tools_loc,
-                    "files": tools_files,
-                    "classes": count_classes("tools"),
+                    **m("tools"),
                 },
-                "status": "healthy",
+                "status": m("tools").get("status", "healthy"),
                 "description": "50+ LLM-callable async tools: PC control, file management, shell, notes, reminders, window management. Group-based filtering.",
-                "icon": "🛠",
+                "icon": "\U0001F6E0",
                 "x_hint": 0.3,
                 "y_hint": 0.5,
             },
@@ -2487,13 +2430,11 @@ def create_web_app(
                 "label": "Audio",
                 "group": "capabilities",
                 "metrics": {
-                    "loc": audio_loc,
-                    "files": audio_files,
-                    "classes": count_classes("audio"),
+                    **m("audio"),
                 },
-                "status": "needs_work",
+                "status": m("audio").get("status", "needs_work"),
                 "description": "STT via Groq Whisper / Speechmatics. TTS via edge-tts and ElevenLabs.",
-                "icon": "🎙",
+                "icon": "\U0001F399",
                 "x_hint": 0.2,
                 "y_hint": 0.3,
             },
@@ -2502,13 +2443,11 @@ def create_web_app(
                 "label": "Memory",
                 "group": "data",
                 "metrics": {
-                    "loc": mem_loc,
-                    "files": mem_files,
-                    "classes": count_classes("memory"),
+                    **m("memory"),
                 },
-                "status": "healthy",
+                "status": m("memory").get("status", "healthy"),
                 "description": "SQLite + FTS5 memory store. Non-destructive summarization, TTL/LFU eviction, fact store, observability metrics.",
-                "icon": "🧠",
+                "icon": "\U0001F9E0",
                 "x_hint": 0.5,
                 "y_hint": 0.7,
             },
@@ -2517,13 +2456,11 @@ def create_web_app(
                 "label": "Interfaces",
                 "group": "interface",
                 "metrics": {
-                    "loc": iface_loc,
-                    "files": iface_files,
-                    "classes": count_classes("interfaces"),
+                    **m("interfaces"),
                 },
-                "status": "healthy",
+                "status": m("interfaces").get("status", "healthy"),
                 "description": "FastAPI web server (REST + WebSocket streaming), Telegram alert bot, WebSocket notification broadcaster.",
-                "icon": "🌐",
+                "icon": "\U0001F310",
                 "x_hint": 0.8,
                 "y_hint": 0.5,
             },
@@ -2532,13 +2469,11 @@ def create_web_app(
                 "label": "Symbiont",
                 "group": "intelligence",
                 "metrics": {
-                    "loc": sym_loc,
-                    "files": sym_files,
-                    "classes": count_classes("symbiont"),
+                    **m("symbiont"),
                 },
-                "status": "healthy",
+                "status": m("symbiont").get("status", "healthy"),
                 "description": "Background intelligence: 3 monitors (system/crypto/news), habit tracker, LLM morning briefing, 9 content feed sources.",
-                "icon": "🔮",
+                "icon": "\U0001F52E",
                 "x_hint": 0.2,
                 "y_hint": 0.7,
             },
@@ -2547,14 +2482,12 @@ def create_web_app(
                 "label": "Scheduler",
                 "group": "intelligence",
                 "metrics": {
-                    "loc": sched_loc,
-                    "files": sched_files,
-                    "classes": count_classes("scheduler"),
+                    **m("scheduler"),
                     **_get_scheduler_runtime_metrics(),
                 },
-                "status": _get_scheduler_status(),
+                "status": m("scheduler").get("status", _get_scheduler_status()),
                 "description": "APScheduler-driven jobs: feed polling, reminder delivery, mood check, morning briefing trigger.",
-                "icon": "⏰",
+                "icon": "\u23F0",
                 "x_hint": 0.1,
                 "y_hint": 0.5,
             },
@@ -2563,13 +2496,11 @@ def create_web_app(
                 "label": "MCP Client",
                 "group": "capabilities",
                 "metrics": {
-                    "loc": mcp_loc,
-                    "files": mcp_files,
-                    "classes": count_classes("mcp_client"),
+                    **m("mcp_client"),
                 },
-                "status": "healthy",
-                "description": "Model Context Protocol client — connects to external MCP servers, auto-discovers and registers their tools as toggleable groups.",
-                "icon": "🔌",
+                "status": m("mcp_client").get("status", "healthy"),
+                "description": "Model Context Protocol client - connects to external MCP servers, auto-discovers and registers their tools as toggleable groups.",
+                "icon": "\U0001F50C",
                 "x_hint": 0.15,
                 "y_hint": 0.15,
             },
@@ -2577,10 +2508,12 @@ def create_web_app(
                 "id": "web",
                 "label": "Web UI",
                 "group": "interface",
-                "metrics": {"loc": web_loc, "files": web_files, "classes": 0},
-                "status": "healthy",
-                "description": "Vanilla JS SPA — dark glassmorphism theme. IIFE modules: NexusChat, NexusDashboard, NexusAPI, NexusApp. Markdown via marked.js + DOMPurify.",
-                "icon": "🖥",
+                "metrics": {
+                    **m("web"),
+                },
+                "status": m("web").get("status", "healthy"),
+                "description": "Vanilla JS SPA - dark glassmorphism theme. IIFE modules: NexusChat, NexusDashboard, NexusAPI, NexusApp. Markdown via marked.js + DOMPurify.",
+                "icon": "\U0001F5A5",
                 "x_hint": 0.95,
                 "y_hint": 0.3,
             },
@@ -2589,13 +2522,11 @@ def create_web_app(
                 "label": "CLI",
                 "group": "interface",
                 "metrics": {
-                    "loc": cli_loc,
-                    "files": cli_files,
-                    "classes": count_classes("cli"),
+                    **m("cli"),
                 },
-                "status": "healthy",
+                "status": m("cli").get("status", "healthy"),
                 "description": "Rich-based TUI (Textual), startup display, setup commands for API keys and configuration.",
-                "icon": "💻",
+                "icon": "\U0001F4BB",
                 "x_hint": 0.95,
                 "y_hint": 0.7,
             },
@@ -2603,10 +2534,12 @@ def create_web_app(
                 "id": "data",
                 "label": "Config & Data",
                 "group": "data",
-                "metrics": {"loc": data_loc, "files": data_files, "classes": 0},
-                "status": "healthy",
+                "metrics": {
+                    **m("data"),
+                },
+                "status": m("data").get("status", "healthy"),
                 "description": "models.yaml (all LLM routing config), mcp_servers.yaml, apps.json, nexus.db (SQLite). Single source of truth for provider/model config.",
-                "icon": "📊",
+                "icon": "\U0001F4CA",
                 "x_hint": 0.5,
                 "y_hint": 0.9,
             },
@@ -2615,59 +2548,17 @@ def create_web_app(
                 "label": "Utils",
                 "group": "engine",
                 "metrics": {
-                    "loc": utils_loc,
-                    "files": utils_files,
-                    "classes": count_classes("utils"),
+                    **m("utils"),
                 },
-                "status": "healthy",
-                "description": "Shared utilities: output formatting, RU→EN translator (Google Translate) to reduce LLM tokenization cost on Cyrillic input.",
-                "icon": "🧰",
+                "status": m("utils").get("status", "healthy"),
+                "description": "Shared utilities: output formatting, RU->EN translator (Google Translate) to reduce LLM tokenization cost on Cyrillic input.",
+                "icon": "\U0001F9F0",
                 "x_hint": 0.65,
                 "y_hint": 0.5,
             },
         ]
 
-        # Edges derived from actual import analysis
-        edges = [
-            # core.orchestrator imports
-            {"source": "core", "target": "providers", "label": "routes via"},
-            {"source": "core", "target": "tools", "label": "executes"},
-            {"source": "core", "target": "memory", "label": "stores/retrieves"},
-            {"source": "core", "target": "utils", "label": "translates input"},
-            # core.subagent imports
-            {"source": "core", "target": "mcp_client", "label": "sub-agent tools"},
-            # interfaces.web_server imports
-            {"source": "interfaces", "target": "core", "label": "dispatches to"},
-            {"source": "interfaces", "target": "memory", "label": "reads db"},
-            {"source": "interfaces", "target": "providers", "label": "reloads config"},
-            {"source": "interfaces", "target": "tools", "label": "notes/reminders"},
-            # web frontend
-            {"source": "web", "target": "interfaces", "label": "REST + WS"},
-            # symbiont imports
-            {"source": "symbiont", "target": "providers", "label": "LLM briefing"},
-            {"source": "symbiont", "target": "memory", "label": "habits + feeds"},
-            # tools imports
-            {"source": "tools", "target": "symbiont", "label": "symbiont_tools"},
-            {"source": "tools", "target": "memory", "label": "notes/reminders db"},
-            {"source": "tools", "target": "scheduler", "label": "reminder jobs"},
-            # mcp_client imports
-            {"source": "mcp_client", "target": "tools", "label": "registers tools"},
-            # providers imports
-            {"source": "providers", "target": "data", "label": "reads models.yaml"},
-            # symbiont config
-            {"source": "symbiont", "target": "data", "label": "feed configs"},
-            # mcp config
-            {
-                "source": "mcp_client",
-                "target": "data",
-                "label": "reads mcp_servers.yaml",
-            },
-            # scheduler triggers
-            {"source": "scheduler", "target": "symbiont", "label": "triggers briefing"},
-            {"source": "scheduler", "target": "interfaces", "label": "sends alerts"},
-            # memory summarizer
-            {"source": "memory", "target": "providers", "label": "LLM summarization"},
-        ]
+        edges = audit.get("edges", [])
 
         # Fetch improvements from DB, grouped by module_id
         db = await get_connection()
@@ -2694,10 +2585,22 @@ def create_web_app(
             {"module": mid, "items": items} for mid, items in grouped.items()
         ]
 
-        result = {"nodes": nodes, "edges": edges, "improvements": improvements}
+        result = {
+            "nodes": nodes,
+            "edges": edges,
+            "improvements": improvements,
+            "audit": audit,
+        }
         _arch_cache["ts"] = now
         _arch_cache["data"] = result
         return result
+
+    @app.get("/api/architecture/audit")
+    async def get_architecture_audit(refresh: bool = Query(False), _=Depends(auth_dep)):
+        if not refresh and _arch_cache["data"] and _arch_cache["data"].get("audit"):
+            return _arch_cache["data"]["audit"]
+        root = os.path.dirname(os.path.dirname(__file__))
+        return build_architecture_audit(root, ARCH_MODULE_DIRS)
 
     @app.get("/api/architecture/improvements")
     async def get_improvements(module_id: str = Query(None), _=Depends(auth_dep)):
@@ -2778,21 +2681,7 @@ def create_web_app(
         finally:
             await db.close()
 
-    _ARCH_MODULE_DIRS = {
-        "core": ("core", (".py",)),
-        "providers": ("providers", (".py",)),
-        "tools": ("tools", (".py",)),
-        "audio": ("audio", (".py",)),
-        "memory": ("memory", (".py",)),
-        "interfaces": ("interfaces", (".py",)),
-        "symbiont": ("symbiont", (".py",)),
-        "scheduler": ("scheduler", (".py",)),
-        "mcp_client": ("mcp_client", (".py",)),
-        "web": ("web", (".js", ".css", ".html")),
-        "cli": ("cli", (".py",)),
-        "data": ("data", (".yaml", ".json")),
-        "utils": ("utils", (".py",)),
-    }
+    _ARCH_MODULE_DIRS = ARCH_MODULE_DIRS
 
     @app.post("/api/architecture/research/{module_id}")
     async def research_module(module_id: str, _=Depends(auth_dep)):
