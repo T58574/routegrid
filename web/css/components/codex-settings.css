@@ -1,0 +1,84 @@
+/* ── Codex Settings ─────────────────────────────────────────── */
+
+/* Cards container — reuses .claude-card / .claude-card-header / .claude-card-body */
+.codex-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 0 20px 20px;
+}
+
+/* Hint text under inputs */
+.codex-hint {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+}
+
+/* Radio items (sandbox + approval) */
+.codex-radio-item {
+    display: flex;
+    align-items: flex-start;
+    padding: 10px 14px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    margin-bottom: 6px;
+}
+
+.codex-radio-item:last-child {
+    margin-bottom: 0;
+}
+
+.codex-radio-item:hover {
+    border-color: var(--border-accent);
+    background: rgba(0, 229, 200, 0.04);
+}
+
+.codex-radio-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    width: 100%;
+}
+
+.codex-radio-label input[type="radio"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+
+.codex-radio-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.codex-radio-text strong {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.codex-radio-desc {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* Danger highlight for danger-full-access */
+.codex-radio-item.danger-active {
+    background: rgba(255, 68, 102, 0.08);
+    border-color: rgba(255, 68, 102, 0.35);
+}
+
+.codex-radio-item.danger-active strong {
+    color: var(--red);
+}
+
+.codex-radio-item.danger-active input[type="radio"] {
+    accent-color: var(--red);
+}
