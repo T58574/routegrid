@@ -121,7 +121,7 @@ class ClaudeBridge:
             return
 
         session_id = ""
-        model = "claude"
+        model = self._model or "claude"  # Start with explicitly configured model
         total_cost = 0.0
         got_stream_events = False  # Track if we got partial deltas
 

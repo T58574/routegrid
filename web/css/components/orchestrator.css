@@ -2,6 +2,14 @@
     padding: 0 20px 24px;
 }
 
+.orch-shortcuts-bar {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    padding: 4px 0 8px;
+    letter-spacing: 0.02em;
+    opacity: 0.7;
+}
+
 .orch-layout {
     display: grid;
     grid-template-columns: minmax(340px, 1fr) minmax(340px, 1fr);
@@ -37,6 +45,16 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.08em;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.orch-agent-count {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    opacity: 0.7;
+    font-weight: 400;
 }
 
 .orch-label {
@@ -49,6 +67,47 @@
 .orch-goal {
     min-height: 110px;
     resize: vertical;
+}
+
+/* ── Complexity Bar ── */
+.orch-complexity-bar {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(122, 208, 255, 0.15);
+    background: rgba(3, 10, 20, 0.5);
+    animation: orchFadeIn 0.25s ease;
+}
+
+.orch-complexity-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+
+.orch-complexity-label b {
+    color: var(--text-primary);
+}
+
+.orch-complexity-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    margin-bottom: 4px;
+}
+
+.orch-complexity-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.4s ease, background 0.4s ease;
+    box-shadow: 0 0 8px currentColor;
+}
+
+.orch-complexity-factors {
+    font-size: 0.66rem;
+    color: var(--text-muted);
+    opacity: 0.8;
 }
 
 .orch-inline-fields {
@@ -79,22 +138,126 @@
     flex-wrap: wrap;
 }
 
+/* ── Agent Cards ── */
 .orch-agent {
     border: 1px solid rgba(122, 208, 255, 0.2);
     border-radius: 10px;
     padding: 10px;
     background: rgba(3, 10, 20, 0.6);
     margin-bottom: 10px;
+    transition: box-shadow 0.2s, border-color 0.2s, opacity 0.2s;
+}
+
+.orch-agent:hover {
+    border-color: rgba(122, 208, 255, 0.35);
+}
+
+.orch-agent-dragging {
+    opacity: 0.5;
+    border-color: rgba(0, 229, 200, 0.5);
+    box-shadow: 0 0 20px rgba(0, 229, 200, 0.2);
+}
+
+/* Agent live status indicators */
+.orch-agent-active {
+    border-color: rgba(0, 229, 200, 0.5) !important;
+    box-shadow: 0 0 16px rgba(0, 229, 200, 0.2);
+    animation: orchPulse 1.2s infinite;
+}
+
+.orch-agent-done {
+    border-color: rgba(76, 234, 124, 0.4) !important;
+    background: rgba(13, 30, 17, 0.5);
 }
 
 .orch-agent-top {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     margin-bottom: 8px;
+    align-items: center;
+}
+
+.orch-agent-drag {
+    cursor: grab;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    padding: 0 4px;
+    user-select: none;
+    opacity: 0.5;
+    transition: opacity 0.15s;
+}
+
+.orch-agent-drag:hover {
+    opacity: 1;
+    color: var(--accent);
 }
 
 .orch-agent-name {
     flex: 1;
+    min-width: 0;
+}
+
+.orch-agent-prio {
+    display: flex;
+    gap: 1px;
+    font-size: 0.72rem;
+}
+
+.orch-priority-star {
+    cursor: pointer;
+    color: rgba(255, 255, 255, 0.15);
+    transition: color 0.12s;
+}
+
+.orch-priority-star.active {
+    color: #ffc773;
+}
+
+.orch-priority-star:hover {
+    color: #ffc773;
+}
+
+.orch-agent-btns {
+    display: flex;
+    gap: 2px;
+}
+
+.orch-move-btn {
+    padding: 2px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.7rem;
+    transition: all 0.12s;
+}
+
+.orch-move-btn:hover:not(:disabled) {
+    border-color: rgba(0, 229, 200, 0.4);
+    color: var(--accent);
+}
+
+.orch-move-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.orch-remove-btn {
+    padding: 2px 6px;
+    border: 1px solid rgba(255, 91, 91, 0.2);
+    background: transparent;
+    color: rgba(255, 91, 91, 0.6);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.7rem;
+    transition: all 0.12s;
+}
+
+.orch-remove-btn:hover {
+    border-color: rgba(255, 91, 91, 0.5);
+    color: #ff5b5b;
+    background: rgba(255, 91, 91, 0.1);
 }
 
 .orch-agent-grid {
@@ -103,11 +266,32 @@
     gap: 8px;
 }
 
+.orch-agent-deps {
+    margin-top: 6px;
+    font-size: 0.66rem;
+    color: rgba(138, 43, 226, 0.8);
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(138, 43, 226, 0.08);
+    border: 1px solid rgba(138, 43, 226, 0.15);
+}
+
+.orch-agent-tokens {
+    margin-top: 4px;
+    font-size: 0.66rem;
+    color: rgba(0, 229, 200, 0.7);
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(0, 229, 200, 0.06);
+    border: 1px solid rgba(0, 229, 200, 0.12);
+}
+
 .orch-system {
     margin-top: 8px;
     min-height: 54px;
 }
 
+/* ── Recommendation Bar ── */
 .orch-recommend {
     display: flex;
     align-items: center;
@@ -118,6 +302,10 @@
     border: 1px solid rgba(0, 229, 200, 0.25);
     background: rgba(0, 229, 200, 0.1);
     animation: orchFadeIn 0.2s ease;
+}
+
+.orch-rec-emoji {
+    font-size: 1.1rem;
 }
 
 .orch-rec-reason {
@@ -133,8 +321,14 @@
     color: var(--accent);
     border-radius: 6px;
     cursor: pointer;
+    transition: all 0.15s;
 }
 
+.orch-rec-apply:hover {
+    background: rgba(0, 229, 200, 0.15);
+}
+
+/* ── Live Telemetry Header ── */
 .orch-live-top {
     display: flex;
     align-items: center;
@@ -160,11 +354,13 @@
 .status-running { background: rgba(0, 229, 200, 0.14); color: #66ffe8; border-color: rgba(0, 229, 200, 0.4); animation: orchPulse 1.2s infinite; }
 .status-completed { background: rgba(76, 234, 124, 0.13); color: #86f7ac; border-color: rgba(76, 234, 124, 0.35); }
 .status-failed { background: rgba(255, 91, 91, 0.14); color: #ff8f8f; border-color: rgba(255, 91, 91, 0.35); }
+.status-cancelled { background: rgba(255, 184, 77, 0.1); color: #ffc773; border-color: rgba(255, 184, 77, 0.3); }
 
 .socket-connected { background: rgba(76, 234, 124, 0.12); color: #86f7ac; border-color: rgba(76, 234, 124, 0.35); }
 .socket-connecting { background: rgba(255, 184, 77, 0.12); color: #ffc773; border-color: rgba(255, 184, 77, 0.35); }
 .socket-disconnected, .socket-error { background: rgba(255, 91, 91, 0.12); color: #ff8f8f; border-color: rgba(255, 91, 91, 0.35); }
 
+/* ── Progress Bar ── */
 .orch-progress-wrap {
     margin-top: 12px;
     height: 10px;
@@ -172,6 +368,7 @@
     background: rgba(255, 255, 255, 0.06);
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.08);
+    position: relative;
 }
 
 .orch-progress-fill {
@@ -182,9 +379,21 @@
     transition: width 0.28s ease;
 }
 
+.orch-progress-label {
+    position: absolute;
+    right: 6px;
+    top: -1px;
+    font-size: 0.56rem;
+    color: var(--text-primary);
+    font-weight: 600;
+    line-height: 10px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+}
+
+/* ── KPIs ── */
 .orch-kpis {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
     margin-top: 10px;
 }
@@ -209,15 +418,54 @@
     font-size: 0.8rem;
 }
 
+/* ── Agent Flow Visualization ── */
 .orch-agent-flow {
     margin-top: 12px;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px;
+    align-items: center;
+}
+
+.orch-flow-arrow {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    opacity: 0.5;
+    padding: 0 2px;
+    user-select: none;
+}
+
+.orch-flow-arrow-parallel {
+    color: rgba(138, 43, 226, 0.6);
+}
+
+/* DAG layer support */
+.orch-flow-layer {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.orch-flow-layer-parallel {
+    padding: 6px 8px;
+    border: 1px dashed rgba(138, 43, 226, 0.25);
+    border-radius: 12px;
+    background: rgba(138, 43, 226, 0.04);
+}
+
+.orch-flow-layer-arrow {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    opacity: 0.4;
+    padding: 2px 4px;
+    user-select: none;
+    width: 100%;
+    text-align: center;
 }
 
 .orch-flow-node {
-    min-width: 120px;
+    min-width: 110px;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 10px;
     background: rgba(8, 14, 23, 0.7);
@@ -225,6 +473,7 @@
     display: grid;
     gap: 2px;
     animation: orchFadeIn 0.2s ease;
+    transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .orch-flow-index {
@@ -243,9 +492,31 @@
     text-transform: uppercase;
 }
 
+.orch-flow-tokens {
+    font-size: 0.58rem;
+    color: rgba(0, 229, 200, 0.7);
+    margin-top: 1px;
+}
+
+.orch-flow-time {
+    font-size: 0.58rem;
+    color: rgba(255, 184, 77, 0.7);
+}
+
 .orch-flow-pending { opacity: 0.72; }
 .orch-flow-running { border-color: rgba(0, 229, 200, 0.5); box-shadow: 0 0 18px rgba(0, 229, 200, 0.2); animation: orchPulse 1s infinite; }
 .orch-flow-done { border-color: rgba(76, 234, 124, 0.45); background: rgba(13, 30, 17, 0.65); }
+
+.orch-flow-synthesis {
+    border-color: rgba(138, 43, 226, 0.35);
+    background: rgba(138, 43, 226, 0.08);
+}
+
+.orch-flow-mismatch {
+    font-size: 0.64rem;
+    color: #ff8f8f;
+    cursor: help;
+}
 
 .orch-live-hint {
     margin-top: 10px;
@@ -253,8 +524,50 @@
     color: var(--text-muted);
 }
 
+/* ── Timeline ── */
+.orch-timeline-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.orch-timeline-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.orch-event-filters {
+    display: flex;
+    gap: 4px;
+}
+
+.orch-filter-btn {
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 6px;
+    font-size: 0.66rem;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.orch-filter-btn:hover {
+    border-color: rgba(0, 229, 200, 0.3);
+    color: var(--text-secondary);
+}
+
+.orch-filter-btn.orch-filter-active {
+    border-color: rgba(0, 229, 200, 0.5);
+    background: rgba(0, 229, 200, 0.1);
+    color: #66ffe8;
+}
+
 .orch-timeline-stream {
-    max-height: 320px;
+    max-height: 360px;
     overflow: auto;
     display: flex;
     flex-direction: column;
@@ -286,6 +599,101 @@
     color: var(--text-muted);
     font-size: 0.66rem;
     margin-top: 4px;
+    opacity: 0.7;
+}
+
+/* ── Expandable details ── */
+.orch-event-expandable {
+    margin-top: 6px;
+}
+
+.orch-event-preview {
+    margin: 0;
+    padding: 8px;
+    border: 1px solid rgba(122, 208, 255, 0.15);
+    border-radius: 6px;
+    background: rgba(3, 10, 20, 0.6);
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow: auto;
+    font-family: Consolas, monospace;
+}
+
+.orch-event-expand-btn {
+    margin-top: 4px;
+    padding: 2px 8px;
+    border: 1px solid rgba(122, 208, 255, 0.2);
+    background: transparent;
+    color: rgba(122, 208, 255, 0.7);
+    border-radius: 4px;
+    font-size: 0.64rem;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.orch-event-expand-btn:hover {
+    background: rgba(122, 208, 255, 0.1);
+    border-color: rgba(122, 208, 255, 0.4);
+}
+
+/* ── Model mismatch warning ── */
+.orch-event-mismatch {
+    margin-top: 4px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    background: rgba(255, 91, 91, 0.08);
+    border: 1px solid rgba(255, 91, 91, 0.2);
+    color: #ff8f8f;
+}
+
+.orch-event-mismatch b {
+    color: #ffc773;
+}
+
+/* ── Token badge in timeline ── */
+.orch-event-token-badge {
+    display: inline-block;
+    margin-top: 4px;
+    margin-left: 4px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.64rem;
+    background: rgba(138, 43, 226, 0.08);
+    border: 1px solid rgba(138, 43, 226, 0.2);
+    color: rgba(138, 43, 226, 0.85);
+}
+
+/* ── Result panel ── */
+.orch-result-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.orch-result-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.orch-copy-btn {
+    padding: 3px 10px;
+    border: 1px solid rgba(122, 208, 255, 0.3);
+    background: transparent;
+    color: rgba(122, 208, 255, 0.7);
+    border-radius: 6px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.orch-copy-btn:hover {
+    background: rgba(122, 208, 255, 0.1);
+    border-color: rgba(122, 208, 255, 0.5);
+    color: var(--accent);
 }
 
 .orch-result {
@@ -304,6 +712,81 @@
     font-size: 0.78rem;
 }
 
+/* Markdown rendered result */
+.orch-result-md {
+    border: 1px solid rgba(122, 208, 255, 0.15);
+    border-radius: 8px;
+    background: rgba(3, 10, 20, 0.5);
+    padding: 12px 14px;
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    line-height: 1.6;
+    max-height: 600px;
+    overflow: auto;
+}
+
+.orch-result-md h1,
+.orch-result-md h2,
+.orch-result-md h3 {
+    color: var(--accent);
+    margin-top: 12px;
+    margin-bottom: 6px;
+}
+
+.orch-result-md code {
+    background: rgba(0, 229, 200, 0.1);
+    border: 1px solid rgba(0, 229, 200, 0.2);
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 0.85em;
+    font-family: Consolas, monospace;
+}
+
+.orch-result-md pre {
+    background: rgba(3, 10, 20, 0.8);
+    border: 1px solid rgba(122, 208, 255, 0.2);
+    border-radius: 8px;
+    padding: 10px;
+    overflow-x: auto;
+}
+
+.orch-result-md pre code {
+    background: none;
+    border: none;
+    padding: 0;
+}
+
+.orch-result-md ul,
+.orch-result-md ol {
+    padding-left: 20px;
+    margin: 6px 0;
+}
+
+.orch-result-md blockquote {
+    border-left: 3px solid rgba(138, 43, 226, 0.4);
+    padding-left: 12px;
+    margin: 8px 0;
+    color: var(--text-secondary);
+}
+
+.orch-result-md table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 8px 0;
+}
+
+.orch-result-md th,
+.orch-result-md td {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 6px 10px;
+    font-size: 0.78rem;
+}
+
+.orch-result-md th {
+    background: rgba(0, 229, 200, 0.08);
+    color: var(--accent);
+}
+
 .orch-result-empty {
     color: var(--text-muted);
     font-size: 0.78rem;
@@ -317,6 +800,111 @@
     margin-top: 0;
 }
 
+/* ── History Panel ── */
+.orch-history-panel {
+    margin-top: 14px;
+    animation: orchFadeIn 0.25s ease;
+}
+
+.orch-history-list {
+    max-height: 300px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.orch-history-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    background: rgba(3, 10, 20, 0.4);
+    gap: 10px;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.orch-history-row:hover {
+    border-color: rgba(122, 208, 255, 0.25);
+    background: rgba(3, 10, 20, 0.6);
+}
+
+.orch-history-main {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+}
+
+.orch-history-mode {
+    font-size: 0.74rem;
+    color: var(--accent);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.orch-history-goal {
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orch-history-meta {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.orch-history-view-btn {
+    padding: 3px 10px;
+    border: 1px solid rgba(0, 229, 200, 0.3);
+    background: transparent;
+    color: var(--accent);
+    border-radius: 6px;
+    font-size: 0.66rem;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.orch-history-view-btn:hover {
+    background: rgba(0, 229, 200, 0.12);
+    border-color: rgba(0, 229, 200, 0.5);
+}
+
+/* ── Cancel Button ── */
+.orch-btn-cancel {
+    background: linear-gradient(135deg, rgba(255, 91, 91, 0.2), rgba(255, 184, 77, 0.15));
+    border: 1px solid rgba(255, 91, 91, 0.4) !important;
+    color: #ff8f8f !important;
+    transition: all 0.2s ease;
+}
+
+.orch-btn-cancel:hover {
+    background: linear-gradient(135deg, rgba(255, 91, 91, 0.35), rgba(255, 184, 77, 0.25));
+    border-color: rgba(255, 91, 91, 0.7) !important;
+    box-shadow: 0 0 14px rgba(255, 91, 91, 0.25);
+}
+
+/* ── History Button ── */
+.orch-btn-history {
+    border-color: rgba(138, 43, 226, 0.3) !important;
+    color: rgba(138, 43, 226, 0.8) !important;
+}
+
+.orch-btn-history:hover {
+    border-color: rgba(138, 43, 226, 0.5) !important;
+    background: rgba(138, 43, 226, 0.1) !important;
+}
+
+/* ── Animations ── */
 @keyframes orchFadeIn {
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
@@ -328,12 +916,251 @@
     100% { box-shadow: 0 0 0 rgba(0, 229, 200, 0.1); }
 }
 
+@keyframes orchSlideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+/* ── Smart Decomposition Button ── */
+.orch-btn-decompose {
+    background: linear-gradient(135deg, rgba(138, 43, 226, 0.25), rgba(0, 229, 200, 0.2));
+    border: 1px solid rgba(138, 43, 226, 0.45);
+    color: #c8a2ff;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.orch-btn-decompose:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(138, 43, 226, 0.4), rgba(0, 229, 200, 0.3));
+    border-color: rgba(138, 43, 226, 0.7);
+    box-shadow: 0 0 18px rgba(138, 43, 226, 0.3);
+}
+
+.orch-btn-decompose:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+/* ── Run Button ── */
+.orch-btn-run {
+    background: linear-gradient(135deg, rgba(0, 229, 200, 0.25), rgba(76, 234, 124, 0.2));
+    border: 1px solid rgba(0, 229, 200, 0.45);
+    color: #66ffe8;
+    transition: all 0.2s ease;
+}
+
+.orch-btn-run:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(0, 229, 200, 0.4), rgba(76, 234, 124, 0.3));
+    border-color: rgba(0, 229, 200, 0.7);
+    box-shadow: 0 0 18px rgba(0, 229, 200, 0.3);
+}
+
+.orch-btn-run:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+/* ── Decomposition Result Panel ── */
+.orch-decompose-result {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(138, 43, 226, 0.3);
+    background: linear-gradient(135deg, rgba(138, 43, 226, 0.08), rgba(0, 229, 200, 0.05));
+    animation: orchFadeIn 0.3s ease;
+}
+
+.orch-decompose-header {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #c8a2ff;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.orch-decompose-reasoning {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+    line-height: 1.4;
+}
+
+.orch-decompose-meta {
+    display: flex;
+    gap: 12px;
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+}
+
+.orch-decompose-meta b {
+    color: var(--accent);
+}
+
+.orch-decompose-complexity b {
+    color: #ffc773;
+}
+
+.orch-decompose-agents-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.orch-decompose-agent {
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(122, 208, 255, 0.2);
+    background: rgba(3, 10, 20, 0.5);
+    font-size: 0.72rem;
+    color: var(--text-primary);
+    animation: orchSlideIn 0.2s ease;
+}
+
+.orch-decompose-agent small {
+    color: var(--text-muted);
+}
+
+.orch-decompose-agent-num {
+    color: rgba(0, 229, 200, 0.7);
+    font-weight: 600;
+}
+
+/* ── Tooltip icon ── */
+.orch-tip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(122, 208, 255, 0.3);
+    background: rgba(122, 208, 255, 0.08);
+    color: rgba(122, 208, 255, 0.6);
+    font-size: 0.58rem;
+    font-weight: 700;
+    cursor: help;
+    vertical-align: middle;
+    margin-left: 4px;
+    transition: all 0.15s;
+}
+
+.orch-tip-icon:hover {
+    background: rgba(122, 208, 255, 0.2);
+    border-color: rgba(122, 208, 255, 0.5);
+    color: rgba(122, 208, 255, 0.9);
+}
+
+/* ── Model badge in flow nodes ── */
+.orch-flow-model {
+    font-size: 0.6rem;
+    color: rgba(0, 229, 200, 0.8);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 160px;
+}
+
+.orch-flow-done .orch-flow-model {
+    color: rgba(76, 234, 124, 0.8);
+}
+
+/* ── Model badge in timeline events ── */
+.orch-event-model-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    font-family: Consolas, monospace;
+    background: rgba(0, 229, 200, 0.1);
+    border: 1px solid rgba(0, 229, 200, 0.25);
+    color: rgba(0, 229, 200, 0.85);
+}
+
+.orch-event-step_done .orch-event-model-badge {
+    background: rgba(76, 234, 124, 0.08);
+    border-color: rgba(76, 234, 124, 0.25);
+    color: rgba(76, 234, 124, 0.85);
+}
+
+/* ── Timeline event type colors ── */
+.orch-event-decompose {
+    border-color: rgba(138, 43, 226, 0.3);
+    background: rgba(138, 43, 226, 0.06);
+}
+
+.orch-event-decompose .orch-event-title {
+    color: #c8a2ff;
+}
+
+.orch-event-step_started {
+    border-left: 3px solid rgba(0, 229, 200, 0.4);
+}
+
+.orch-event-step_done {
+    border-left: 3px solid rgba(76, 234, 124, 0.4);
+}
+
+.orch-event-error {
+    border-left: 3px solid rgba(255, 91, 91, 0.5);
+    background: rgba(255, 91, 91, 0.04);
+}
+
+.orch-event-cancelled {
+    border-left: 3px solid rgba(255, 184, 77, 0.5);
+    background: rgba(255, 184, 77, 0.04);
+}
+
+.orch-event-run_started {
+    border-left: 3px solid rgba(255, 184, 77, 0.4);
+}
+
+.orch-event-run_done {
+    border-left: 3px solid rgba(76, 234, 124, 0.5);
+    background: rgba(76, 234, 124, 0.04);
+}
+
+.orch-event-round_started,
+.orch-event-round_done {
+    border-left: 3px solid rgba(138, 43, 226, 0.35);
+}
+
+.orch-event-synthesis_started,
+.orch-event-synthesis_done {
+    border-left: 3px solid rgba(122, 208, 255, 0.35);
+}
+
+.orch-event-layer_started,
+.orch-event-layer_done {
+    border-left: 3px solid rgba(138, 43, 226, 0.4);
+    background: rgba(138, 43, 226, 0.04);
+}
+
+.orch-event-layer_started .orch-event-title,
+.orch-event-layer_done .orch-event-title {
+    color: #c8a2ff;
+}
+
+.orch-event-info {
+    border-left: 3px solid rgba(122, 208, 255, 0.3);
+}
+
+/* ── Responsive ── */
 @media (max-width: 1100px) {
     .orch-layout {
         grid-template-columns: 1fr;
     }
     .orch-bottom {
         grid-template-columns: 1fr;
+    }
+    .orch-kpis {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 
@@ -346,5 +1173,27 @@
     }
     .orch-agent-grid {
         grid-template-columns: 1fr;
+    }
+    .orch-agent-top {
+        flex-wrap: wrap;
+    }
+    .orch-flow-node {
+        min-width: 90px;
+    }
+    .orch-timeline-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+    }
+    .orch-timeline-controls {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .orch-history-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .orch-history-meta {
+        flex-wrap: wrap;
     }
 }

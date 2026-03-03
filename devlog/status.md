@@ -49,3 +49,9 @@
 - [ ] Steam price monitor
 - [ ] LLM-powered content ranking по привычкам
 - [ ] Smart delivery timing по паттернам активности
+
+## Latest Update (Session 46, 2026-03-03)
+- Codex settings page now loads available models directly from Codex CLI app-server (model/list).
+- Added live model picker + manual custom model fallback in Codex UI.
+- Added backend response fields: vailable_models, models_error, and reliable connected detection for Codex CLI.
+

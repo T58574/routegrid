@@ -648,7 +648,22 @@ def create_web_app(
                     )
                     continue
 
-                if msg.get("type") != "run":
+                msg_type = msg.get("type", "")
+
+                # Handle cancel command
+                if msg_type == "cancel":
+                    cancel_run_id = str(msg.get("run_id", "")).strip()
+                    if cancel_run_id:
+                        mo = app.state.multi_orchestrator
+                        cancelled = mo.cancel_run(cancel_run_id)
+                        await websocket.send_text(json.dumps({
+                            "type": "cancel_ack",
+                            "run_id": cancel_run_id,
+                            "ok": cancelled,
+                        }))
+                    continue
+
+                if msg_type != "run":
                     await websocket.send_text(
                         json.dumps(
                             {
@@ -905,7 +920,7 @@ def create_web_app(
     @app.post("/api/orchestrator/decompose")
     async def decompose_orchestrator_goal(request: Request, _=Depends(auth_dep)):
         """Smart auto-decomposition: analyzes the goal via LLM and returns
-        optimal mode, agents, max_rounds, and reasoning."""
+        optimal mode, agents, max_rounds, reasoning, and complexity."""
         body = await request.json()
         goal = str(body.get("goal", "")).strip()
         if not goal:
@@ -913,6 +928,42 @@ def create_web_app(
         mo = app.state.multi_orchestrator
         result = await mo.auto_decompose(goal)
         return result
+
+    @app.post("/api/orchestrator/complexity")
+    async def estimate_orchestrator_complexity(request: Request, _=Depends(auth_dep)):
+        """Quick complexity estimate without full LLM decomposition."""
+        body = await request.json()
+        goal = str(body.get("goal", "")).strip()
+        if not goal:
+            return {"score": 0, "factors": [], "domains": [], "suggested_agents": 2}
+        mo = app.state.multi_orchestrator
+        return mo.estimate_complexity(goal)
+
+    @app.post("/api/orchestrator/cancel")
+    async def cancel_orchestrator_run(request: Request, _=Depends(auth_dep)):
+        """Cancel a running orchestration by run_id."""
+        body = await request.json()
+        run_id = str(body.get("run_id", "")).strip()
+        if not run_id:
+            return {"ok": False, "error": "run_id is required"}
+        mo = app.state.multi_orchestrator
+        cancelled = mo.cancel_run(run_id)
+        if cancelled:
+            store = app.state.orchestrator_store
+            await store.complete_run(
+                run_id,
+                status="cancelled",
+                final_output="",
+                steps_count=0,
+                error_message="Отменено пользователем",
+            )
+        return {"ok": cancelled, "run_id": run_id}
+
+    @app.get("/api/orchestrator/active")
+    async def get_active_orchestrator_runs(_=Depends(auth_dep)):
+        """List currently active orchestrator runs."""
+        mo = app.state.multi_orchestrator
+        return {"runs": mo.get_active_runs()}
 
     @app.get("/api/orchestrator/runs")
     async def get_orchestrator_runs(

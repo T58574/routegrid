@@ -7,9 +7,14 @@ window.NexusOrchestrator = (function() {
     var _templates = [];
     var _agents = [];
     var _running = false;
+    var _decomposing = false;
     var _opts = {};
     var _sessionOverride = '';
     var _tick = null;
+    var _eventFilter = 'all';  // all | steps | errors | rounds | layers
+    var _dragIdx = -1;
+    var _autoScroll = true;
+    var _historyVisible = false;
     var _state = {
         runId: '',
         sessionId: '',
@@ -20,44 +25,210 @@ window.NexusOrchestrator = (function() {
         startedAt: 0,
         doneAgents: {},
         activeAgent: '',
+        agentMeta: {},
+        complexity: null,
+        dag: null,
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+        eta_s: null,
+        stepTimes: [],
+    };
+
+    // ── Russian labels ──
+    var _L = {
+        title: 'Мульти-Агентный Оркестратор',
+        control: 'Управление',
+        goal: 'Цель',
+        goalPlaceholder: 'Опишите задачу для агентов... (Ctrl+Enter — запуск, Ctrl+D — декомпозиция)',
+        mode: 'Режим',
+        rounds: 'Раунды',
+        execToggle: 'Применять изменения кода в рабочем пространстве',
+        agents: 'Агенты',
+        addAgent: '+ Агент',
+        run: '▶ Запустить',
+        running: '⏳ Выполняется...',
+        cancel: '⏹ Отменить',
+        clear: 'Очистить',
+        smartDecompose: '🧠 Умная декомпозиция',
+        decomposing: '🔄 Анализирую...',
+        liveTelemetry: 'Телеметрия (Live)',
+        session: 'Сессия',
+        runLabel: 'Запуск',
+        progress: 'Прогресс',
+        elapsed: 'Время',
+        tokens: 'Токены',
+        eta: 'ETA',
+        complexity: 'Сложность',
+        timeline: 'Хронология событий',
+        finalOutput: 'Итоговый результат',
+        waitingForRun: 'Ожидание запуска...',
+        noOutput: 'Результат ещё не получен.',
+        goalRequired: 'Укажите цель',
+        addOneAgent: 'Добавьте хотя бы одного агента',
+        socketNotConnected: 'Сокет не подключён',
+        submitting: 'Отправка запуска...',
+        runInProgress: 'Выполнение...',
+        completed: 'Завершено',
+        cancelled: 'Отменено',
+        restoredSession: 'Восстановлена активная сессия',
+        executingChanges: 'Применение изменений в рабочем пространстве...',
+        executionDone: 'Шаг выполнения завершён',
+        remove: '✕',
+        moveUp: '↑',
+        moveDown: '↓',
+        providerOpt: 'провайдер (опц.)',
+        modelOpt: 'модель (опц.)',
+        systemPromptOpt: 'доп. системный промпт (опционально)',
+        recommended: 'Рекомендуется',
+        apply: 'Применить',
+        copyOutput: 'Копировать',
+        copied: 'Скопировано!',
+        filterAll: 'Все',
+        filterSteps: 'Шаги',
+        filterErrors: 'Ошибки',
+        filterRounds: 'Раунды',
+        filterLayers: 'Слои',
+        expandDetail: 'Подробнее',
+        collapseDetail: 'Свернуть',
+        history: '📋 История',
+        hideHistory: 'Скрыть историю',
+        noHistory: 'Нет предыдущих запусков',
+        exportMd: '📄 Экспорт MD',
+        autoScrollOn: '📜 Авто-прокрутка: вкл',
+        autoScrollOff: '📜 Авто-прокрутка: выкл',
+        shortcutsHint: 'Ctrl+Enter — запуск · Ctrl+D — декомпозиция · Ctrl+L — очистить · Esc — отмена',
+        // Mode names
+        modeNames: {
+            task_chain: 'Цепочка задач',
+            pipeline: 'Конвейер',
+            orchestration: 'Оркестрация',
+            agentic_loop: 'Агентный цикл',
+        },
+        // Mode descriptions
+        modeDesc: {
+            task_chain: 'Последовательная передача вывода каждого агента следующему (с учётом зависимостей)',
+            pipeline: 'Каждая стадия видит результаты зависимых агентов целиком',
+            orchestration: 'Параллельная работа агентов по DAG-слоям с финальным синтезом',
+            agentic_loop: 'Итеративный цикл: Планировщик → Исполнитель → Критик',
+        },
+        // Status badges
+        statuses: {
+            idle: 'Ожидание',
+            starting: 'Запуск',
+            accepted: 'Принято',
+            running: 'Работает',
+            completed: 'Завершено',
+            failed: 'Ошибка',
+            cancelled: 'Отменено',
+        },
+        // Timeline event titles
+        eventTitles: {
+            socket: 'Сокет подключён',
+            run_accepted: 'Запуск принят',
+            run_done: 'Выполнение завершено',
+            synthesis_started: 'Синтез начат',
+            synthesis_done: 'Синтез завершён',
+            error: 'Ошибка',
+            cancelled: 'Отменено',
+        },
+        // Tooltips
+        tips: {
+            goal: 'Опишите задачу максимально подробно. AI проанализирует цель и подберёт оптимальных агентов.',
+            mode: 'Цепочка — последовательно с зависимостями. Конвейер — стадии с контекстом зависимостей. Оркестрация — DAG-параллельно. Агентный цикл — итеративно до идеала.',
+            rounds: 'Максимальное количество итераций для агентного цикла (Планировщик → Исполнитель → Критик).',
+            execToggle: 'Если включено — один из агентов применит изменения к файлам в рабочей директории проекта.',
+            addAgent: 'Добавить нового агента вручную. Каждый агент может использовать разный бэкенд и роль.',
+            smartDecompose: 'AI проанализирует вашу цель и автоматически создаст оптимальный набор агентов, выберет режим и настроит параметры.',
+            run: 'Запустить оркестрацию с текущими настройками (Ctrl+Enter).',
+            cancel: 'Отменить текущую оркестрацию (Esc).',
+            clear: 'Очистить результаты и сбросить состояние (Ctrl+L).',
+            agentBackend: 'Provider API — быстрые LLM через API. Claude CLI — Claude с доступом к файлам. Codex CLI — Codex в песочнице.',
+            agentRole: 'Роль определяет системный промпт и поведение агента.',
+            telemetry: 'Отображение в реальном времени: какой агент работает, какую модель использует, прогресс, токены, время.',
+            dragReorder: 'Перетащите для изменения порядка агентов',
+            history: 'Показать историю предыдущих запусков оркестрации.',
+        },
     };
 
     function render(container, options) {
         _opts = _normOptions(options || {});
         container.innerHTML =
             '<div class="orch-page ' + (_opts.embedded ? 'orch-embedded' : '') + '">' +
-                '<h2 class="section-title">Multi-Agent Orchestrator</h2>' +
+                '<h2 class="section-title">' + _L.title + '</h2>' +
+                '<div class="orch-shortcuts-bar">' + _L.shortcutsHint + '</div>' +
                 '<div class="orch-layout">' +
+                    // ── Left: Control Panel ──
                     '<div class="orch-card">' +
-                        '<div class="orch-card-title">Control</div>' +
-                        '<label class="orch-label">Goal</label>' +
-                        '<textarea id="orch-goal" class="crud-input orch-goal" placeholder="Describe objective..."></textarea>' +
+                        '<div class="orch-card-title">' + _L.control + '</div>' +
+                        '<label class="orch-label" title="' + _esc(_L.tips.goal) + '">' + _L.goal + ' <span class="orch-tip-icon">?</span></label>' +
+                        '<textarea id="orch-goal" class="crud-input orch-goal" placeholder="' + _esc(_L.goalPlaceholder) + '" title="' + _esc(_L.tips.goal) + '"></textarea>' +
+                        '<div id="orch-complexity-bar" class="orch-complexity-bar" style="display:none"></div>' +
                         '<div id="orch-recommend" class="orch-recommend" style="display:none"></div>' +
+                        '<div id="orch-decompose-result" class="orch-decompose-result" style="display:none"></div>' +
                         '<div class="orch-inline-fields">' +
-                            '<div><label class="orch-label">Mode</label><select id="orch-mode" class="crud-input"><option value="task_chain">Task Chain</option><option value="pipeline">Pipeline</option><option value="orchestration">Orchestration</option><option value="agentic_loop">Agentic Loop</option></select></div>' +
-                            '<div><label class="orch-label">Rounds</label><input id="orch-rounds" class="crud-input" type="number" min="1" max="10" value="3" /></div>' +
+                            '<div><label class="orch-label" title="' + _esc(_L.tips.mode) + '">' + _L.mode + ' <span class="orch-tip-icon">?</span></label><select id="orch-mode" class="crud-input" title="' + _esc(_L.tips.mode) + '">' + _modeOptions() + '</select></div>' +
+                            '<div><label class="orch-label" title="' + _esc(_L.tips.rounds) + '">' + _L.rounds + ' <span class="orch-tip-icon">?</span></label><input id="orch-rounds" class="crud-input" type="number" min="1" max="10" value="3" title="' + _esc(_L.tips.rounds) + '" /></div>' +
                         '</div>' +
-                        '<label class="orch-exec-toggle"><input id="orch-apply" type="checkbox" checked /> Execute code changes in workspace</label>' +
-                        '<div class="orch-card-subtitle">Agents</div>' +
+                        '<label class="orch-exec-toggle" title="' + _esc(_L.tips.execToggle) + '"><input id="orch-apply" type="checkbox" checked /> ' + _L.execToggle + '</label>' +
+                        '<div class="orch-card-subtitle">' + _L.agents + ' <span id="orch-agent-count" class="orch-agent-count"></span></div>' +
                         '<div id="orch-agents" class="orch-agents"></div>' +
-                        '<div class="orch-actions"><button id="orch-add-agent" class="crud-btn-cancel">Add Agent</button><button id="orch-run-btn" class="crud-btn-submit">Run</button><button id="orch-clear-btn" class="crud-btn-cancel">Clear</button></div>' +
+                        '<div class="orch-actions">' +
+                            '<button id="orch-add-agent" class="crud-btn-cancel" title="' + _esc(_L.tips.addAgent) + '">' + _L.addAgent + '</button>' +
+                            '<button id="orch-decompose-btn" class="crud-btn-submit orch-btn-decompose" title="' + _esc(_L.tips.smartDecompose) + '">' + _L.smartDecompose + '</button>' +
+                            '<button id="orch-run-btn" class="crud-btn-submit orch-btn-run" title="' + _esc(_L.tips.run) + '">' + _L.run + '</button>' +
+                            '<button id="orch-cancel-btn" class="crud-btn-cancel orch-btn-cancel" title="' + _esc(_L.tips.cancel) + '" style="display:none">' + _L.cancel + '</button>' +
+                            '<button id="orch-clear-btn" class="crud-btn-cancel" title="' + _esc(_L.tips.clear) + '">' + _L.clear + '</button>' +
+                            '<button id="orch-history-btn" class="crud-btn-cancel orch-btn-history" title="' + _esc(_L.tips.history) + '">' + _L.history + '</button>' +
+                        '</div>' +
                     '</div>' +
+                    // ── Right: Live Telemetry ──
                     '<div class="orch-card">' +
-                        '<div class="orch-live-top"><div class="orch-card-title">Live Telemetry</div><div class="orch-badges"><span id="orch-run-status" class="orch-badge status-idle">Idle</span><span id="orch-socket-status" class="orch-badge socket-disconnected">Socket: disconnected</span></div></div>' +
-                        '<div class="orch-progress-wrap"><div id="orch-progress-fill" class="orch-progress-fill"></div></div>' +
+                        '<div class="orch-live-top"><div class="orch-card-title" title="' + _esc(_L.tips.telemetry) + '">' + _L.liveTelemetry + '</div><div class="orch-badges"><span id="orch-run-status" class="orch-badge status-idle">' + _L.statuses.idle + '</span><span id="orch-socket-status" class="orch-badge socket-disconnected">Сокет: отключён</span></div></div>' +
+                        '<div class="orch-progress-wrap"><div id="orch-progress-fill" class="orch-progress-fill"></div><span id="orch-progress-label" class="orch-progress-label"></span></div>' +
                         '<div class="orch-kpis">' +
-                            '<div class="orch-kpi"><span>Session</span><b id="orch-kpi-session">-</b></div>' +
-                            '<div class="orch-kpi"><span>Run</span><b id="orch-kpi-run">-</b></div>' +
-                            '<div class="orch-kpi"><span>Progress</span><b id="orch-kpi-progress">0/0</b></div>' +
-                            '<div class="orch-kpi"><span>Elapsed</span><b id="orch-kpi-elapsed">00:00</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.session + '</span><b id="orch-kpi-session">-</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.runLabel + '</span><b id="orch-kpi-run">-</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.progress + '</span><b id="orch-kpi-progress">0/0</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.elapsed + '</span><b id="orch-kpi-elapsed">00:00</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.tokens + '</span><b id="orch-kpi-tokens">0</b></div>' +
+                            '<div class="orch-kpi"><span>' + _L.eta + '</span><b id="orch-kpi-eta">—</b></div>' +
                         '</div>' +
                         '<div id="orch-agent-flow" class="orch-agent-flow"></div>' +
-                        '<div id="orch-live-hint" class="orch-live-hint">Waiting for run...</div>' +
+                        '<div id="orch-live-hint" class="orch-live-hint">' + _L.waitingForRun + '</div>' +
                     '</div>' +
                 '</div>' +
+                // ── History Panel (hidden by default) ──
+                '<div id="orch-history-panel" class="orch-card orch-history-panel" style="display:none">' +
+                    '<div class="orch-card-title">' + _L.history + '</div>' +
+                    '<div id="orch-history-list" class="orch-history-list"></div>' +
+                '</div>' +
                 '<div class="orch-bottom">' +
-                    '<div class="orch-card"><div class="orch-card-title">Timeline</div><div id="orch-timeline" class="orch-timeline-stream"></div></div>' +
-                    '<div class="orch-card"><div class="orch-card-title">Final Output</div><div id="orch-result" class="orch-result"></div></div>' +
+                    '<div class="orch-card">' +
+                        '<div class="orch-timeline-header">' +
+                            '<div class="orch-card-title">' + _L.timeline + '</div>' +
+                            '<div class="orch-timeline-controls">' +
+                                '<div class="orch-event-filters">' +
+                                    '<button class="orch-filter-btn orch-filter-active" data-filter="all">' + _L.filterAll + '</button>' +
+                                    '<button class="orch-filter-btn" data-filter="steps">' + _L.filterSteps + '</button>' +
+                                    '<button class="orch-filter-btn" data-filter="errors">' + _L.filterErrors + '</button>' +
+                                    '<button class="orch-filter-btn" data-filter="rounds">' + _L.filterRounds + '</button>' +
+                                    '<button class="orch-filter-btn" data-filter="layers">' + _L.filterLayers + '</button>' +
+                                '</div>' +
+                                '<button id="orch-autoscroll-btn" class="orch-filter-btn orch-filter-active" title="Авто-прокрутка">' + _L.autoScrollOn + '</button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div id="orch-timeline" class="orch-timeline-stream"></div>' +
+                    '</div>' +
+                    '<div class="orch-card">' +
+                        '<div class="orch-result-header">' +
+                            '<div class="orch-card-title">' + _L.finalOutput + '</div>' +
+                            '<div class="orch-result-actions">' +
+                                '<button id="orch-export-btn" class="orch-copy-btn" title="Экспорт в Markdown" style="display:none">' + _L.exportMd + '</button>' +
+                                '<button id="orch-copy-btn" class="orch-copy-btn" title="' + _esc(_L.copyOutput) + '" style="display:none">' + _L.copyOutput + '</button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div id="orch-result" class="orch-result"></div>' +
+                    '</div>' +
                 '</div>' +
             '</div>';
 
@@ -85,6 +256,13 @@ window.NexusOrchestrator = (function() {
         _refreshFromSession();
     }
 
+    function _modeOptions() {
+        var modes = ['task_chain', 'pipeline', 'orchestration', 'agentic_loop'];
+        return modes.map(function(m) {
+            return '<option value="' + _esc(m) + '" title="' + _esc(_L.modeDesc[m] || '') + '">' + _esc(_L.modeNames[m] || m) + '</option>';
+        }).join('');
+    }
+
     function _normOptions(options) {
         return {
             embedded: !!options.embedded,
@@ -96,6 +274,7 @@ window.NexusOrchestrator = (function() {
 
     function _bind() {
         _on('orch-run-btn', 'click', _run);
+        _on('orch-cancel-btn', 'click', _cancelRun);
         _on('orch-add-agent', 'click', function() {
             _agents.push(_newAgent());
             _renderAgents();
@@ -103,20 +282,193 @@ window.NexusOrchestrator = (function() {
         });
         _on('orch-clear-btn', 'click', _clearView);
         _on('orch-goal', 'input', _onGoalInput);
-        _on('orch-mode', 'change', _saveDraft);
+        _on('orch-mode', 'change', function() { _saveDraft(); _renderFlow(); });
         _on('orch-rounds', 'change', _saveDraft);
         _on('orch-apply', 'change', _saveDraft);
+        _on('orch-decompose-btn', 'click', _smartDecompose);
+        _on('orch-copy-btn', 'click', _copyOutput);
+        _on('orch-export-btn', 'click', _exportMarkdown);
+        _on('orch-history-btn', 'click', _toggleHistory);
+
+        // ── Auto-scroll toggle ──
+        _on('orch-autoscroll-btn', 'click', function() {
+            _autoScroll = !_autoScroll;
+            var btn = _el('orch-autoscroll-btn');
+            if (btn) {
+                btn.textContent = _autoScroll ? _L.autoScrollOn : _L.autoScrollOff;
+                btn.classList.toggle('orch-filter-active', _autoScroll);
+            }
+        });
+
+        // ── Event filter buttons ──
+        var filterBtns = document.querySelectorAll('.orch-filter-btn:not(#orch-autoscroll-btn)');
+        filterBtns.forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                _eventFilter = this.dataset.filter || 'all';
+                filterBtns.forEach(function(b) { b.classList.remove('orch-filter-active'); });
+                this.classList.add('orch-filter-active');
+                _applyTimelineFilter();
+            });
+        });
+
+        // ── Keyboard shortcuts ──
+        document.addEventListener('keydown', function(e) {
+            if (!_el('orch-goal')) return;
+            if (e.ctrlKey && e.key === 'Enter') {
+                e.preventDefault();
+                _run();
+            } else if (e.ctrlKey && (e.key === 'd' || e.key === 'D')) {
+                e.preventDefault();
+                _smartDecompose();
+            } else if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) {
+                e.preventDefault();
+                _clearView();
+            } else if (e.key === 'Escape' && _running) {
+                e.preventDefault();
+                _cancelRun();
+            }
+        });
+    }
+
+    // ── Cancel Running Orchestration ──
+    function _cancelRun() {
+        if (!_running || !_state.runId) return;
+        if (_ws && _ws.readyState === WebSocket.OPEN) {
+            _ws.send(JSON.stringify({ type: 'cancel', run_id: _state.runId }));
+            _hint('⏹ Отправлен запрос на отмену...');
+        }
+    }
+
+    // ── Smart Auto-Decomposition ──
+    async function _smartDecompose() {
+        if (_decomposing || _running) return;
+        var goal = (_val('orch-goal') || '').trim();
+        if (!goal) return _timeline({ type: 'error', message: _L.goalRequired });
+        if (goal.length < 10) return _timeline({ type: 'error', message: 'Цель слишком короткая для анализа (минимум 10 символов)' });
+
+        _decomposing = true;
+        var btn = _el('orch-decompose-btn');
+        if (btn) { btn.disabled = true; btn.textContent = _L.decomposing; }
+        _hint('AI анализирует цель и подбирает оптимальных агентов...');
+
+        try {
+            var res = await NexusAPI.post('/api/orchestrator/decompose', { goal: goal });
+            if (!res || res.error) {
+                _timeline({ type: 'error', message: res ? res.error : 'Не удалось декомпозировать задачу' });
+                return;
+            }
+
+            // Apply decomposition results
+            if (res.mode) {
+                var modeEl = _el('orch-mode');
+                if (modeEl) modeEl.value = res.mode;
+            }
+            if (res.max_rounds) {
+                var roundsEl = _el('orch-rounds');
+                if (roundsEl) roundsEl.value = String(res.max_rounds);
+            }
+            if (Array.isArray(res.agents) && res.agents.length) {
+                _agents = res.agents.map(function(a) {
+                    return {
+                        id: a.id || _id(),
+                        name: a.name || 'Агент',
+                        backend: a.backend || 'provider_api',
+                        role: a.role || 'analyst',
+                        provider: a.provider || '',
+                        model: a.model || '',
+                        system_prompt: a.system_prompt || '',
+                        depends_on: a.depends_on || [],
+                        priority: a.priority || 3,
+                    };
+                });
+                _renderAgents();
+                _renderFlow();
+            }
+
+            // Store complexity info
+            if (res.complexity) {
+                _state.complexity = res.complexity;
+                _showComplexityBar(res.complexity);
+            }
+
+            // Show decomposition reasoning
+            _showDecomposeResult(res);
+            _saveDraft();
+            _hint('Декомпозиция завершена — агенты настроены!');
+            _timeline({ type: 'decompose', message: 'Умная декомпозиция: ' + (res.reasoning || 'готово') });
+        } catch (e) {
+            _timeline({ type: 'error', message: 'Ошибка декомпозиции: ' + (e.message || e) });
+        } finally {
+            _decomposing = false;
+            if (btn) { btn.disabled = false; btn.textContent = _L.smartDecompose; }
+        }
+    }
+
+    // ── Complexity Bar ──
+    function _showComplexityBar(c) {
+        var bar = _el('orch-complexity-bar');
+        if (!bar) return;
+        if (!c || !c.score) { bar.style.display = 'none'; return; }
+        var score = Math.max(1, Math.min(10, c.score));
+        var pct = score * 10;
+        var color = score <= 3 ? '#4cea7c' : score <= 6 ? '#ffc773' : '#ff5b5b';
+        var factors = (c.factors || []).join(', ') || 'базовая';
+        bar.innerHTML =
+            '<div class="orch-complexity-label">' + _L.complexity + ': <b>' + score + '/10</b></div>' +
+            '<div class="orch-complexity-track"><div class="orch-complexity-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
+            '<div class="orch-complexity-factors">' + _esc(factors) + '</div>';
+        bar.style.display = 'block';
+    }
+
+    function _showDecomposeResult(res) {
+        var box = _el('orch-decompose-result');
+        if (!box) return;
+        if (!res || !res.reasoning) { box.style.display = 'none'; box.innerHTML = ''; return; }
+        var modeName = _L.modeNames[res.mode] || res.mode;
+        var agentsList = (res.agents || []).map(function(a, i) {
+            var depStr = '';
+            if (a.depends_on && a.depends_on.length) {
+                depStr = ' → зависит от #' + a.depends_on.map(function(d) { return d + 1; }).join(', #');
+            }
+            var prioStr = a.priority ? ' ★' + a.priority : '';
+            return '<span class="orch-decompose-agent">' +
+                '<span class="orch-decompose-agent-num">#' + (i + 1) + '</span> ' +
+                _esc(a.name) +
+                ' <small>(' + _esc(a.role) + ' / ' + _esc(a.backend) + depStr + prioStr + ')</small></span>';
+        }).join('');
+        box.innerHTML =
+            '<div class="orch-decompose-header">🧠 Результат автодекомпозиции</div>' +
+            '<div class="orch-decompose-reasoning">' + _esc(res.reasoning) + '</div>' +
+            '<div class="orch-decompose-meta">' +
+                '<span class="orch-decompose-mode">Режим: <b>' + _esc(modeName) + '</b></span>' +
+                (res.max_rounds ? ' <span class="orch-decompose-rounds">Раунды: <b>' + res.max_rounds + '</b></span>' : '') +
+                (res.llm_complexity ? ' <span class="orch-decompose-complexity">LLM-сложность: <b>' + res.llm_complexity + '/10</b></span>' : '') +
+            '</div>' +
+            '<div class="orch-decompose-agents-list">' + agentsList + '</div>';
+        box.style.display = 'block';
     }
 
     var _recTimer = null;
+    var _complexityTimer = null;
     function _onGoalInput() {
         _saveDraft();
         clearTimeout(_recTimer);
+        clearTimeout(_complexityTimer);
         var goal = (_val('orch-goal') || '').trim();
-        if (goal.length < 10) return _showRecommend(null);
+        if (goal.length < 10) {
+            _showRecommend(null);
+            _showComplexityBar(null);
+            return;
+        }
         _recTimer = setTimeout(function() {
             NexusAPI.post('/api/orchestrator/recommend', { goal: goal }).then(_showRecommend).catch(function() {});
         }, 450);
+        _complexityTimer = setTimeout(function() {
+            NexusAPI.post('/api/orchestrator/complexity', { goal: goal }).then(function(c) {
+                _state.complexity = c;
+                _showComplexityBar(c);
+            }).catch(function() {});
+        }, 600);
     }
 
     function _showRecommend(rec) {
@@ -127,7 +479,12 @@ window.NexusOrchestrator = (function() {
             box.innerHTML = '';
             return;
         }
-        box.innerHTML = '<span class="orch-rec-mode">Recommended: <b>' + _esc(rec.mode) + '</b></span><span class="orch-rec-reason">' + _esc(rec.reason || '') + '</span><button id="orch-rec-apply" class="orch-rec-apply">Apply</button>';
+        var modeName = _L.modeNames[rec.mode] || rec.mode;
+        box.innerHTML =
+            '<span class="orch-rec-emoji">' + (rec.emoji || '💡') + '</span>' +
+            '<span class="orch-rec-mode">' + _L.recommended + ': <b>' + _esc(modeName) + '</b></span>' +
+            '<span class="orch-rec-reason">' + _esc(rec.reason || '') + '</span>' +
+            '<button id="orch-rec-apply" class="orch-rec-apply">' + _L.apply + '</button>';
         box.style.display = 'flex';
         _on('orch-rec-apply', 'click', function() {
             var mode = _el('orch-mode');
@@ -156,61 +513,387 @@ window.NexusOrchestrator = (function() {
     function _defaults() {
         if (_templates.length >= 3) return [_tpl(_templates[0]), _tpl(_templates[2]), _tpl(_templates[3] || _templates[1])];
         return [
-            { id: _id(), name: 'Planner', backend: 'provider_api', role: 'planner', provider: '', model: '', system_prompt: '' },
-            { id: _id(), name: 'Claude Worker', backend: 'claude_code_cli', role: 'builder', provider: '', model: '', system_prompt: '' },
-            { id: _id(), name: 'Codex Worker', backend: 'codex_cli', role: 'builder', provider: '', model: '', system_prompt: '' },
+            { id: _id(), name: 'Планировщик', backend: 'provider_api', role: 'planner', provider: '', model: '', system_prompt: '', depends_on: [], priority: 3 },
+            { id: _id(), name: 'Разработчик Claude', backend: 'claude_code_cli', role: 'builder', provider: '', model: '', system_prompt: '', depends_on: [0], priority: 3 },
+            { id: _id(), name: 'Исполнитель Codex', backend: 'codex_cli', role: 'builder', provider: '', model: '', system_prompt: '', depends_on: [0], priority: 3 },
         ];
     }
 
     function _tpl(t) {
-        return { id: _id(), name: t.name || 'Agent', backend: t.backend || 'provider_api', role: t.role || 'analyst', provider: t.provider || '', model: t.model || '', system_prompt: '' };
+        return { id: _id(), name: t.name || 'Агент', backend: t.backend || 'provider_api', role: t.role || 'analyst', provider: t.provider || '', model: t.model || '', system_prompt: '', depends_on: [], priority: 3 };
     }
-    function _newAgent() { return _templates.length ? _tpl(_templates[0]) : { id: _id(), name: 'Agent', backend: 'provider_api', role: 'analyst', provider: '', model: '', system_prompt: '' }; }
+    function _newAgent() { return _templates.length ? _tpl(_templates[0]) : { id: _id(), name: 'Агент', backend: 'provider_api', role: 'analyst', provider: '', model: '', system_prompt: '', depends_on: [], priority: 3 }; }
 
+    // ── Agent Cards with drag-n-drop reorder ──
     function _renderAgents() {
         var wrap = _el('orch-agents');
         if (!wrap) return;
         wrap.innerHTML = '';
+        _setText('orch-agent-count', '(' + _agents.length + ')');
         _agents.forEach(function(a, i) {
             var r = document.createElement('div');
             r.className = 'orch-agent';
+            r.draggable = true;
+            r.dataset.idx = String(i);
+            // Live status indicator
+            var statusClass = _state.doneAgents[a.id] ? 'orch-agent-done' : (_state.activeAgent === a.id ? 'orch-agent-active' : '');
+            if (statusClass) r.classList.add(statusClass);
+            var priorityStars = '';
+            for (var p = 0; p < 5; p++) {
+                priorityStars += '<span class="orch-priority-star' + (p < (a.priority || 3) ? ' active' : '') + '" data-p="' + (p + 1) + '">★</span>';
+            }
+            // Dependencies display
+            var depsHtml = '';
+            if (a.depends_on && a.depends_on.length) {
+                depsHtml = '<div class="orch-agent-deps">зависит от: ' + a.depends_on.map(function(d) { return '#' + (d + 1); }).join(', ') + '</div>';
+            }
+            // Token count display (if available from meta)
+            var meta = _state.agentMeta[a.id] || {};
+            var tokenHtml = '';
+            if (meta.input_tokens || meta.output_tokens) {
+                tokenHtml = '<div class="orch-agent-tokens">🔤 ' + _fmtTokens(meta.input_tokens || 0) + ' → ' + _fmtTokens(meta.output_tokens || 0) + '</div>';
+            }
             r.innerHTML =
-                '<div class="orch-agent-top"><input class="crud-input orch-agent-name" data-k="name" value="' + _esc(a.name) + '" /><button class="crud-btn-cancel orch-remove">Remove</button></div>' +
-                '<div class="orch-agent-grid"><select class="crud-input" data-k="backend">' + _opt('provider_api', 'Provider API', a.backend) + _opt('claude_code_cli', 'Claude CLI', a.backend) + _opt('codex_cli', 'Codex CLI', a.backend) + '</select><select class="crud-input" data-k="role">' + _roleOpts(a.role) + '</select><input class="crud-input" data-k="provider" placeholder="provider (optional)" value="' + _esc(a.provider || '') + '" /><input class="crud-input" data-k="model" placeholder="model (optional)" value="' + _esc(a.model || '') + '" /></div>' +
-                '<textarea class="crud-input orch-system" data-k="system_prompt" placeholder="extra system prompt (optional)">' + _esc(a.system_prompt || '') + '</textarea>';
+                '<div class="orch-agent-top">' +
+                    '<span class="orch-agent-drag" title="' + _esc(_L.tips.dragReorder) + '">⠿</span>' +
+                    '<input class="crud-input orch-agent-name" data-k="name" value="' + _esc(a.name) + '" />' +
+                    '<div class="orch-agent-prio" title="Приоритет">' + priorityStars + '</div>' +
+                    '<div class="orch-agent-btns">' +
+                        '<button class="orch-move-btn orch-move-up" title="' + _esc(_L.moveUp) + '"' + (i === 0 ? ' disabled' : '') + '>' + _L.moveUp + '</button>' +
+                        '<button class="orch-move-btn orch-move-down" title="' + _esc(_L.moveDown) + '"' + (i === _agents.length - 1 ? ' disabled' : '') + '>' + _L.moveDown + '</button>' +
+                        '<button class="orch-remove-btn" title="Удалить">' + _L.remove + '</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="orch-agent-grid">' +
+                    '<select class="crud-input" data-k="backend" title="' + _esc(_L.tips.agentBackend) + '">' + _opt('provider_api', 'Provider API', a.backend) + _opt('claude_code_cli', 'Claude CLI', a.backend) + _opt('codex_cli', 'Codex CLI', a.backend) + '</select>' +
+                    '<select class="crud-input" data-k="role" title="' + _esc(_L.tips.agentRole) + '">' + _roleOpts(a.role) + '</select>' +
+                    '<input class="crud-input" data-k="provider" placeholder="' + _esc(_L.providerOpt) + '" value="' + _esc(a.provider || '') + '" />' +
+                    '<input class="crud-input" data-k="model" placeholder="' + _esc(_L.modelOpt) + '" value="' + _esc(a.model || '') + '" />' +
+                '</div>' +
+                depsHtml + tokenHtml +
+                '<textarea class="crud-input orch-system" data-k="system_prompt" placeholder="' + _esc(_L.systemPromptOpt) + '">' + _esc(a.system_prompt || '') + '</textarea>';
             wrap.appendChild(r);
+
+            // Sync data-k inputs
             r.querySelectorAll('[data-k]').forEach(function(input) {
                 var sync = function() { _agents[i][this.dataset.k] = this.value; _saveDraft(); _renderFlow(); };
                 input.addEventListener('input', sync);
                 input.addEventListener('change', sync);
             });
-            r.querySelector('.orch-remove').addEventListener('click', function() { _agents.splice(i, 1); _renderAgents(); _renderFlow(); _saveDraft(); });
+            // Priority stars
+            r.querySelectorAll('.orch-priority-star').forEach(function(star) {
+                star.addEventListener('click', function() {
+                    _agents[i].priority = parseInt(this.dataset.p, 10) || 3;
+                    _renderAgents();
+                    _saveDraft();
+                });
+            });
+            // Move up/down
+            r.querySelector('.orch-move-up').addEventListener('click', function() { _moveAgent(i, -1); });
+            r.querySelector('.orch-move-down').addEventListener('click', function() { _moveAgent(i, 1); });
+            // Remove
+            r.querySelector('.orch-remove-btn').addEventListener('click', function() { _agents.splice(i, 1); _renderAgents(); _renderFlow(); _saveDraft(); });
+
+            // Drag-n-drop
+            r.addEventListener('dragstart', function(e) {
+                _dragIdx = i;
+                e.dataTransfer.effectAllowed = 'move';
+                r.classList.add('orch-agent-dragging');
+            });
+            r.addEventListener('dragend', function() {
+                _dragIdx = -1;
+                r.classList.remove('orch-agent-dragging');
+            });
+            r.addEventListener('dragover', function(e) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+            r.addEventListener('drop', function(e) {
+                e.preventDefault();
+                if (_dragIdx < 0 || _dragIdx === i) return;
+                var moved = _agents.splice(_dragIdx, 1)[0];
+                _agents.splice(i, 0, moved);
+                _dragIdx = -1;
+                _renderAgents();
+                _renderFlow();
+                _saveDraft();
+            });
         });
     }
 
+    function _moveAgent(idx, dir) {
+        var newIdx = idx + dir;
+        if (newIdx < 0 || newIdx >= _agents.length) return;
+        var tmp = _agents[idx];
+        _agents[idx] = _agents[newIdx];
+        _agents[newIdx] = tmp;
+        _renderAgents();
+        _renderFlow();
+        _saveDraft();
+    }
+
     function _roleOpts(cur) {
-        var src = _roles.length ? _roles : [{ id: 'analyst' }, { id: 'planner' }, { id: 'builder' }, { id: 'reviewer' }];
+        var src = _roles.length ? _roles : [{ id: 'analyst' }, { id: 'planner' }, { id: 'builder' }, { id: 'reviewer' }, { id: 'critic' }, { id: 'architect' }, { id: 'researcher' }];
         return src.map(function(r) { return _opt(r.id, r.id, cur); }).join('');
     }
 
+    // ── Agent Flow Visualization with DAG support ──
     function _renderFlow() {
         var el = _el('orch-agent-flow');
         if (!el) return;
         el.innerHTML = '';
+        var mode = _val('orch-mode') || 'task_chain';
+
+        // Build DAG from agent dependencies
+        var dag = _state.dag;
+        var hasDAG = dag && dag.edges && dag.edges.length > 0;
+
+        if (hasDAG && dag.layers && dag.layers.length > 1) {
+            // Render as layered DAG
+            _renderDAGFlow(el, dag, mode);
+        } else {
+            // Render as linear flow
+            _renderLinearFlow(el, mode);
+        }
+    }
+
+    function _renderLinearFlow(el, mode) {
         _agents.forEach(function(a, i) {
-            var st = _state.doneAgents[a.id] ? 'done' : (_state.activeAgent === a.id ? 'running' : 'pending');
-            var node = document.createElement('div');
-            node.className = 'orch-flow-node orch-flow-' + st;
-            node.innerHTML = '<span class="orch-flow-index">' + (i + 1) + '</span><span class="orch-flow-name">' + _esc(a.name || ('Agent ' + (i + 1))) + '</span><span class="orch-flow-role">' + _esc(a.role || 'worker') + '</span>';
-            el.appendChild(node);
+            if (i > 0) {
+                var arrow = document.createElement('div');
+                arrow.className = 'orch-flow-arrow';
+                if (mode === 'orchestration') arrow.classList.add('orch-flow-arrow-parallel');
+                arrow.innerHTML = mode === 'orchestration' ? '⇅' : '→';
+                el.appendChild(arrow);
+            }
+            el.appendChild(_createFlowNode(a, i));
+        });
+        // Synthesis node for orchestration
+        if (mode === 'orchestration' && _agents.length > 1) {
+            var synthArrow = document.createElement('div');
+            synthArrow.className = 'orch-flow-arrow';
+            synthArrow.innerHTML = '→';
+            el.appendChild(synthArrow);
+            var synthNode = document.createElement('div');
+            synthNode.className = 'orch-flow-node orch-flow-synthesis';
+            synthNode.innerHTML =
+                '<span class="orch-flow-index">🔄</span>' +
+                '<span class="orch-flow-name">Синтез</span>' +
+                '<span class="orch-flow-role">merge</span>';
+            el.appendChild(synthNode);
+        }
+    }
+
+    function _renderDAGFlow(el, dag, mode) {
+        // Render layers as rows with arrows between them
+        dag.layers.forEach(function(layer, layerIdx) {
+            if (layerIdx > 0) {
+                var layerArrow = document.createElement('div');
+                layerArrow.className = 'orch-flow-layer-arrow';
+                layerArrow.innerHTML = '⬇';
+                el.appendChild(layerArrow);
+            }
+            var layerDiv = document.createElement('div');
+            layerDiv.className = 'orch-flow-layer';
+            if (layer.length > 1) layerDiv.classList.add('orch-flow-layer-parallel');
+
+            layer.forEach(function(agentIdx, nodeIdx) {
+                if (agentIdx >= _agents.length) return;
+                if (nodeIdx > 0 && layer.length > 1) {
+                    var par = document.createElement('div');
+                    par.className = 'orch-flow-arrow orch-flow-arrow-parallel';
+                    par.innerHTML = '⇅';
+                    layerDiv.appendChild(par);
+                }
+                layerDiv.appendChild(_createFlowNode(_agents[agentIdx], agentIdx));
+            });
+            el.appendChild(layerDiv);
+        });
+
+        // Synthesis node
+        if (mode === 'orchestration' && _agents.length > 1) {
+            var synthArrow = document.createElement('div');
+            synthArrow.className = 'orch-flow-layer-arrow';
+            synthArrow.innerHTML = '⬇';
+            el.appendChild(synthArrow);
+            var synthNode = document.createElement('div');
+            synthNode.className = 'orch-flow-node orch-flow-synthesis';
+            synthNode.innerHTML =
+                '<span class="orch-flow-index">🔄</span>' +
+                '<span class="orch-flow-name">Синтез</span>' +
+                '<span class="orch-flow-role">merge</span>';
+            el.appendChild(synthNode);
+        }
+    }
+
+    function _createFlowNode(a, i) {
+        var st = _state.doneAgents[a.id] ? 'done' : (_state.activeAgent === a.id ? 'running' : 'pending');
+        var meta = _state.agentMeta[a.id] || {};
+        var node = document.createElement('div');
+        node.className = 'orch-flow-node orch-flow-' + st;
+        var modelInfo = '';
+        if (meta.provider || meta.model) {
+            modelInfo = '<span class="orch-flow-model">' + _esc((meta.provider || '') + (meta.model ? ' / ' + meta.model : '')) + '</span>';
+        }
+        var mismatchInfo = '';
+        if (meta.model && a.model && meta.model !== a.model) {
+            mismatchInfo = '<span class="orch-flow-mismatch" title="Запрошено: ' + _esc(a.model) + ', фактически: ' + _esc(meta.model) + '">⚠</span>';
+        }
+        var tokenInfo = '';
+        if (meta.input_tokens || meta.output_tokens) {
+            tokenInfo = '<span class="orch-flow-tokens">' + _fmtTokens((meta.input_tokens || 0) + (meta.output_tokens || 0)) + ' tok</span>';
+        }
+        var timeInfo = '';
+        if (meta.elapsed_s) {
+            timeInfo = '<span class="orch-flow-time">' + meta.elapsed_s + 's</span>';
+        }
+        var backendIcon = a.backend === 'claude_code_cli' ? '🤖' : a.backend === 'codex_cli' ? '💻' : '⚡';
+        node.innerHTML =
+            '<span class="orch-flow-index">' + backendIcon + ' #' + (i + 1) + '</span>' +
+            '<span class="orch-flow-name">' + _esc(a.name || ('Агент ' + (i + 1))) + '</span>' +
+            '<span class="orch-flow-role">' + _esc(a.role || 'worker') + '</span>' +
+            modelInfo + tokenInfo + timeInfo + mismatchInfo;
+        return node;
+    }
+
+    // ── Copy output to clipboard ──
+    function _copyOutput() {
+        var result = _el('orch-result');
+        if (!result) return;
+        var pre = result.querySelector('pre');
+        var text = pre ? pre.textContent : result.textContent;
+        if (!text || !text.trim()) return;
+        navigator.clipboard.writeText(text).then(function() {
+            var btn = _el('orch-copy-btn');
+            if (btn) {
+                btn.textContent = _L.copied;
+                setTimeout(function() { btn.textContent = _L.copyOutput; }, 1500);
+            }
+        }).catch(function() {});
+    }
+
+    // ── Export as Markdown ──
+    function _exportMarkdown() {
+        var result = _el('orch-result');
+        if (!result) return;
+        var pre = result.querySelector('pre');
+        var text = pre ? pre.textContent : result.textContent;
+        if (!text || !text.trim()) return;
+
+        var md = '# Результат оркестрации NEXUS\n\n';
+        md += '**Режим:** ' + (_L.modeNames[_state.mode] || _state.mode || '—') + '\n';
+        md += '**Агентов:** ' + _agents.length + '\n';
+        md += '**Шагов:** ' + _state.stepsDone + '\n';
+        md += '**Токенов:** ' + _fmtTokens(_state.totalInputTokens) + ' вход / ' + _fmtTokens(_state.totalOutputTokens) + ' выход\n\n';
+        md += '---\n\n';
+        md += text;
+
+        var blob = new Blob([md], { type: 'text/markdown' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'nexus-orchestration-' + (_state.runId || 'result').slice(0, 8) + '.md';
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    // ── Run History ──
+    function _toggleHistory() {
+        _historyVisible = !_historyVisible;
+        var panel = _el('orch-history-panel');
+        var btn = _el('orch-history-btn');
+        if (panel) panel.style.display = _historyVisible ? 'block' : 'none';
+        if (btn) btn.textContent = _historyVisible ? _L.hideHistory : _L.history;
+        if (_historyVisible) _loadHistory();
+    }
+
+    async function _loadHistory() {
+        var list = _el('orch-history-list');
+        if (!list) return;
+        list.innerHTML = '<div style="color:var(--text-muted);font-size:0.78rem">Загрузка...</div>';
+        try {
+            var sid = await _resolveSession(false);
+            var url = '/api/orchestrator/runs?limit=20';
+            if (sid) url += '&session_id=' + encodeURIComponent(sid);
+            var res = await NexusAPI.get(url);
+            var runs = (res && res.runs) || [];
+            if (!runs.length) {
+                list.innerHTML = '<div style="color:var(--text-muted);font-size:0.78rem">' + _L.noHistory + '</div>';
+                return;
+            }
+            list.innerHTML = '';
+            runs.forEach(function(run) {
+                var row = document.createElement('div');
+                row.className = 'orch-history-row';
+                var statusCls = 'status-' + (run.status || 'idle');
+                var modeName = _L.modeNames[run.mode] || run.mode || '?';
+                var goalPreview = _short(run.goal || '', 80);
+                var timeStr = run.created_at ? new Date(run.created_at).toLocaleString('ru-RU') : '—';
+                row.innerHTML =
+                    '<div class="orch-history-main">' +
+                        '<span class="orch-badge ' + statusCls + '" style="font-size:0.66rem">' + _esc(_L.statuses[run.status] || run.status) + '</span> ' +
+                        '<span class="orch-history-mode">' + _esc(modeName) + '</span> ' +
+                        '<span class="orch-history-goal">' + _esc(goalPreview) + '</span>' +
+                    '</div>' +
+                    '<div class="orch-history-meta">' +
+                        '<span>' + timeStr + '</span>' +
+                        '<span>Шагов: ' + (run.steps_count || 0) + '</span>' +
+                        '<button class="orch-history-view-btn" data-run-id="' + _esc(run.id) + '">Загрузить</button>' +
+                    '</div>';
+                list.appendChild(row);
+                row.querySelector('.orch-history-view-btn').addEventListener('click', function() {
+                    _loadHistoryRun(this.dataset.runId);
+                });
+            });
+        } catch (e) {
+            list.innerHTML = '<div style="color:#ff8f8f;font-size:0.78rem">Ошибка загрузки: ' + _esc(e.message || e) + '</div>';
+        }
+    }
+
+    async function _loadHistoryRun(runId) {
+        try {
+            var res = await NexusAPI.get('/api/orchestrator/runs/' + encodeURIComponent(runId) + '/events');
+            if (!res || !res.run) return;
+            _resetRun();
+            _state.runId = res.run.id || '';
+            _state.status = res.run.status || 'idle';
+            _state.mode = res.run.mode || '';
+            _state.stepsTotal = res.run.steps_count || _expectSteps(res.run.mode, (res.run.agents || []).length, res.run.max_rounds);
+            _badge(_state.status);
+            var evs = res.events || [];
+            for (var i = 0; i < evs.length; i++) _event(evs[i].payload || {});
+            if (res.run.final_output) _result(res.run.final_output);
+            _setRunning(false);
+            _hint('📋 Загружен запуск: ' + _short(runId, 8));
+        } catch (e) {
+            _timeline({ type: 'error', message: 'Ошибка загрузки запуска: ' + (e.message || e) });
+        }
+    }
+
+    // ── Timeline event filter ──
+    function _applyTimelineFilter() {
+        var wrap = _el('orch-timeline');
+        if (!wrap) return;
+        var events = wrap.querySelectorAll('.orch-event');
+        events.forEach(function(ev) {
+            var show = true;
+            if (_eventFilter === 'steps') {
+                show = ev.classList.contains('orch-event-step_started') || ev.classList.contains('orch-event-step_done');
+            } else if (_eventFilter === 'errors') {
+                show = ev.classList.contains('orch-event-error') || ev.classList.contains('orch-event-cancelled');
+            } else if (_eventFilter === 'rounds') {
+                show = ev.classList.contains('orch-event-round_started') || ev.classList.contains('orch-event-round_done') ||
+                       ev.classList.contains('orch-event-synthesis_started') || ev.classList.contains('orch-event-synthesis_done');
+            } else if (_eventFilter === 'layers') {
+                show = ev.classList.contains('orch-event-layer_started') || ev.classList.contains('orch-event-layer_done') ||
+                       ev.classList.contains('orch-event-step_done');
+            }
+            ev.style.display = show ? '' : 'none';
         });
     }
 
     async function _run() {
         if (_running) return;
         var goal = (_val('orch-goal') || '').trim();
-        if (!goal) return _timeline({ type: 'error', message: 'Goal is required' });
-        if (!_agents.length) return _timeline({ type: 'error', message: 'Add at least one agent' });
+        if (!goal) return _timeline({ type: 'error', message: _L.goalRequired });
+        if (!_agents.length) return _timeline({ type: 'error', message: _L.addOneAgent });
         var sessionId = await _resolveSession(true);
         _state.sessionId = sessionId || '';
         _setText('orch-kpi-session', _short(_state.sessionId, 10) || '-');
@@ -219,12 +902,12 @@ window.NexusOrchestrator = (function() {
         var opened = await _waitSocket(2500);
         if (!opened || !_ws || _ws.readyState !== WebSocket.OPEN) {
             _setRunning(false);
-            return _timeline({ type: 'error', message: 'Socket is not connected' });
+            return _timeline({ type: 'error', message: _L.socketNotConnected });
         }
         _resetRun();
         _state.status = 'starting';
         _badge('starting');
-        _hint('Submitting run...');
+        _hint(_L.submitting);
         var payload = {
             type: 'run',
             session_id: sessionId || null,
@@ -232,7 +915,19 @@ window.NexusOrchestrator = (function() {
             goal: goal,
             max_rounds: _rounds(),
             apply_changes: !!_checked('orch-apply'),
-            agents: _agents.map(function(a) { return { id: a.id || _id(), name: a.name || 'Agent', backend: a.backend || 'provider_api', role: a.role || 'analyst', provider: a.provider || '', model: a.model || '', system_prompt: a.system_prompt || '' }; }),
+            agents: _agents.map(function(a) {
+                return {
+                    id: a.id || _id(),
+                    name: a.name || 'Агент',
+                    backend: a.backend || 'provider_api',
+                    role: a.role || 'analyst',
+                    provider: a.provider || '',
+                    model: a.model || '',
+                    system_prompt: a.system_prompt || '',
+                    depends_on: a.depends_on || [],
+                    priority: a.priority || 3,
+                };
+            }),
         };
         _saveDraft();
         _ws.send(JSON.stringify(payload));
@@ -244,7 +939,7 @@ window.NexusOrchestrator = (function() {
         var token = NexusAPI.getToken ? NexusAPI.getToken() : '';
         _ws = new WebSocket(proto + '//' + location.host + '/ws/orchestrator' + (token ? ('?token=' + encodeURIComponent(token)) : ''));
         _socket = 'connecting'; _socketBadge();
-        _ws.onopen = function() { _socket = 'connected'; _socketBadge(); _timeline({ type: 'socket', message: 'Socket connected' }); };
+        _ws.onopen = function() { _socket = 'connected'; _socketBadge(); _timeline({ type: 'socket', message: 'Сокет подключён' }); };
         _ws.onerror = function() { _socket = 'error'; _socketBadge(); };
         _ws.onclose = function() { _socket = 'disconnected'; _socketBadge(); if (_running) _setRunning(false); setTimeout(_ensureSocket, 1200); };
         _ws.onmessage = function(e) { try { _event(JSON.parse(e.data)); } catch (x) {} };
@@ -253,6 +948,17 @@ window.NexusOrchestrator = (function() {
     function _event(m) {
         var t = m.type || '';
         if (t === 'run_accepted') { _state.runId = m.run_id || _state.runId; _state.status = 'accepted'; _badge('accepted'); _kpis(); return _timeline(m); }
+        if (t === 'cancel_ack') {
+            _timeline({ type: 'info', message: m.ok ? 'Запрос на отмену принят' : 'Не удалось отменить запуск' });
+            return;
+        }
+        if (t === 'cancelled') {
+            _state.status = 'cancelled';
+            _badge('cancelled');
+            _hint('⏹ ' + _L.cancelled);
+            _setRunning(false);
+            return _timeline(m);
+        }
         if (t === 'run_started') {
             _state.runId = m.run_id || _state.runId;
             _state.status = 'running';
@@ -262,54 +968,112 @@ window.NexusOrchestrator = (function() {
             _state.startedAt = Date.now();
             _state.doneAgents = {};
             _state.activeAgent = '';
+            _state.agentMeta = {};
+            _state.totalInputTokens = 0;
+            _state.totalOutputTokens = 0;
+            _state.eta_s = null;
+            _state.stepTimes = [];
+            // Store DAG info from backend
+            if (m.dag) _state.dag = m.dag;
             _badge('running');
             _kpis();
             _startTick();
-            _hint('Run in progress...');
+            _hint(_L.runInProgress);
+            _renderFlow();
+            return _timeline(m);
+        }
+        if (t === 'layer_started' || t === 'layer_done') {
             return _timeline(m);
         }
         if (t === 'step_started') {
             if (typeof m.total === 'number' && m.total > 0) _state.stepsTotal = m.total;
             _state.activeAgent = m.agent_id || '';
+            if (m.agent_id) {
+                _state.agentMeta[m.agent_id] = _state.agentMeta[m.agent_id] || {};
+                _state.agentMeta[m.agent_id].backend = m.backend || '';
+                _state.agentMeta[m.agent_id].role = m.role || '';
+            }
             _kpis();
             _renderFlow();
-            _hint('Running: ' + (m.agent_name || 'Agent'));
+            _renderAgents();
+            _hint('⚡ Работает: ' + (m.agent_name || 'Агент') + ' (' + (m.role || 'worker') + ' / ' + _backendLabel(m.backend) + ')');
             return _timeline(m);
         }
         if (t === 'step_done') {
             if (typeof m.total === 'number' && m.total > 0) _state.stepsTotal = m.total;
             _state.stepsDone += 1;
             if (m.agent_id) _state.doneAgents[m.agent_id] = true;
+            if (m.agent_id) {
+                _state.agentMeta[m.agent_id] = _state.agentMeta[m.agent_id] || {};
+                _state.agentMeta[m.agent_id].provider = m.provider || '';
+                _state.agentMeta[m.agent_id].model = m.model || '';
+                _state.agentMeta[m.agent_id].tools = m.tools || [];
+                _state.agentMeta[m.agent_id].backend = m.backend || _state.agentMeta[m.agent_id].backend || '';
+                _state.agentMeta[m.agent_id].input_tokens = m.input_tokens || 0;
+                _state.agentMeta[m.agent_id].output_tokens = m.output_tokens || 0;
+                _state.agentMeta[m.agent_id].elapsed_s = m.elapsed_s || 0;
+                if (m.requested_model && m.model && m.requested_model !== m.model) {
+                    _state.agentMeta[m.agent_id].mismatch = true;
+                }
+            }
+            // Track tokens
+            _state.totalInputTokens += (m.input_tokens || 0);
+            _state.totalOutputTokens += (m.output_tokens || 0);
+            // Track step times for ETA
+            if (m.elapsed_s) _state.stepTimes.push(m.elapsed_s);
+            // Update ETA
+            if (m.eta_s != null) {
+                _state.eta_s = m.eta_s;
+            } else if (_state.stepTimes.length && _state.stepsDone < _state.stepsTotal) {
+                var avg = _state.stepTimes.reduce(function(a, b) { return a + b; }, 0) / _state.stepTimes.length;
+                _state.eta_s = Math.round(avg * (_state.stepsTotal - _state.stepsDone));
+            }
             _state.activeAgent = '';
             _progress(m.progress_pct);
             _renderFlow();
+            _renderAgents();
+            _updateTokenKpi();
+            _updateEtaKpi();
             return _timeline(m);
         }
         if (t === 'execution_started') {
-            _hint('Executing changes in workspace...');
+            _hint(_L.executingChanges);
             return _timeline(m);
         }
         if (t === 'execution_done') {
-            _hint('Execution step completed');
+            _hint(_L.executionDone);
             return _timeline(m);
         }
-        if (t === 'round_started' || t === 'round_done' || t === 'synthesis_started' || t === 'synthesis_done') return _timeline(m);
+        if (t === 'round_started' || t === 'round_done' || t === 'synthesis_started' || t === 'synthesis_done') {
+            // Update ETA from round_done
+            if (t === 'round_done' && m.eta_s != null) _state.eta_s = m.eta_s;
+            _updateEtaKpi();
+            return _timeline(m);
+        }
         if (t === 'run_done') {
             _state.status = 'completed';
             _state.stepsDone = m.steps_count || _state.stepsDone;
             _state.stepsTotal = m.steps_count || _state.stepsTotal;
+            _state.totalInputTokens = m.total_input_tokens || _state.totalInputTokens;
+            _state.totalOutputTokens = m.total_output_tokens || _state.totalOutputTokens;
+            _state.eta_s = null;
             _progress(100);
             _badge('completed');
             _setRunning(false);
-            _hint('Completed');
+            _hint('✅ ' + _L.completed);
             _result(m.final_output || '');
+            _updateTokenKpi();
+            _updateEtaKpi();
+            // Play completion sound
+            _playSound('complete');
             return _timeline(m);
         }
         if (t === 'error') {
             _state.status = 'failed';
             _badge('failed');
-            _hint('Failed: ' + (m.message || 'unknown error'));
+            _hint('❌ Ошибка: ' + (m.message || 'неизвестная ошибка'));
             _setRunning(false);
+            _playSound('error');
             return _timeline(m);
         }
         _timeline(m);
@@ -320,66 +1084,230 @@ window.NexusOrchestrator = (function() {
         if (!wrap) return;
         var d = document.createElement('div');
         d.className = 'orch-event orch-event-' + _safeClass(e.type || 'event');
-        d.innerHTML = '<div class="orch-event-title">' + _esc(_title(e)) + '</div><div class="orch-event-detail">' + _esc(_detail(e)) + '</div><div class="orch-event-time">' + _time() + '</div>';
+
+        // Expandable detail for step_done with output preview
+        var detailHtml = _esc(_detail(e));
+        var expandHtml = '';
+        if (e.type === 'step_done' && e.preview && e.preview.length > 60) {
+            var fullPreview = _esc(e.preview);
+            expandHtml = '<div class="orch-event-expandable" style="display:none"><pre class="orch-event-preview">' + fullPreview + '</pre></div>' +
+                '<button class="orch-event-expand-btn">' + _L.expandDetail + '</button>';
+        }
+
+        d.innerHTML =
+            '<div class="orch-event-title">' + _esc(_title(e)) + '</div>' +
+            '<div class="orch-event-detail">' + detailHtml + '</div>' +
+            _modelBadge(e) +
+            _tokenBadge(e) +
+            _mismatchWarning(e) +
+            expandHtml +
+            '<div class="orch-event-time">' + _time() + '</div>';
+
+        // Wire expand button
+        var expandBtn = d.querySelector('.orch-event-expand-btn');
+        if (expandBtn) {
+            expandBtn.addEventListener('click', function() {
+                var panel = d.querySelector('.orch-event-expandable');
+                if (panel) {
+                    var visible = panel.style.display !== 'none';
+                    panel.style.display = visible ? 'none' : 'block';
+                    this.textContent = visible ? _L.expandDetail : _L.collapseDetail;
+                }
+            });
+        }
+
+        // Apply filter visibility
+        if (_eventFilter !== 'all') {
+            var show = true;
+            if (_eventFilter === 'steps') show = e.type === 'step_started' || e.type === 'step_done';
+            else if (_eventFilter === 'errors') show = e.type === 'error' || e.type === 'cancelled';
+            else if (_eventFilter === 'rounds') show = e.type === 'round_started' || e.type === 'round_done' || e.type === 'synthesis_started' || e.type === 'synthesis_done';
+            else if (_eventFilter === 'layers') show = e.type === 'layer_started' || e.type === 'layer_done' || e.type === 'step_done';
+            if (!show) d.style.display = 'none';
+        }
+
         wrap.appendChild(d);
-        wrap.scrollTop = wrap.scrollHeight;
+        if (_autoScroll) wrap.scrollTop = wrap.scrollHeight;
     }
 
     function _title(e) {
         var t = e.type || '';
-        if (t === 'socket') return e.message || 'Socket';
-        if (t === 'run_accepted') return 'Run accepted';
-        if (t === 'run_started') return 'Run started (' + (e.mode || 'unknown') + (e.apply_changes ? ', execute' : ', plan-only') + ')';
-        if (t === 'step_started') return 'Worker started: ' + (e.agent_name || 'Agent');
-        if (t === 'step_done') return 'Worker done: ' + (e.agent_name || 'Agent');
-        if (t === 'round_started') return 'Round ' + (e.round || '?') + ' started';
-        if (t === 'round_done') return 'Round ' + (e.round || '?') + (e.complete ? ' complete' : ' done');
-        if (t === 'synthesis_started') return 'Synthesis started';
-        if (t === 'synthesis_done') return 'Synthesis done';
-        if (t === 'execution_started') return 'Execution started: ' + (e.agent_name || 'Executor');
-        if (t === 'execution_done') return 'Execution finished: ' + (e.agent_name || 'Executor');
-        if (t === 'run_done') return 'Run completed';
-        if (t === 'error') return 'Error';
-        return t || 'event';
+        if (t === 'socket') return e.message || _L.eventTitles.socket;
+        if (t === 'info') return 'ℹ️ ' + (e.message || '');
+        if (t === 'run_accepted') return _L.eventTitles.run_accepted;
+        if (t === 'run_started') {
+            var modeName = _L.modeNames[e.mode] || e.mode || '?';
+            return '🚀 Запуск начат (' + modeName + (e.apply_changes ? ', выполнение' : ', только план') + ')';
+        }
+        if (t === 'layer_started') return '📦 Слой ' + (e.layer || '?') + '/' + (e.total_layers || '?') + ' начат (' + (e.agents_in_layer || 0) + ' агентов)';
+        if (t === 'layer_done') return '📦 Слой ' + (e.layer || '?') + '/' + (e.total_layers || '?') + ' завершён';
+        if (t === 'step_started') return '⚡ Агент запущен: ' + (e.agent_name || 'Агент') + (e.round ? ' (раунд ' + e.round + ')' : '');
+        if (t === 'step_done') return '✅ Агент завершил: ' + (e.agent_name || 'Агент') + (e.round ? ' (раунд ' + e.round + ')' : '') + (e.elapsed_s ? ' [' + e.elapsed_s + 's]' : '');
+        if (t === 'round_started') return '🔄 Раунд ' + (e.round || '?') + ' начат';
+        if (t === 'round_done') {
+            var roundInfo = '🔄 Раунд ' + (e.round || '?') + (e.complete ? ' — завершено' : ' — продолжение');
+            if (e.round_elapsed_s) roundInfo += ' [' + e.round_elapsed_s + 's]';
+            if (e.eta_s) roundInfo += ' ETA: ~' + _fmtTime(e.eta_s);
+            return roundInfo;
+        }
+        if (t === 'synthesis_started') return '🔬 ' + _L.eventTitles.synthesis_started;
+        if (t === 'synthesis_done') return '🔬 ' + _L.eventTitles.synthesis_done;
+        if (t === 'execution_started') return '🛠 Исполнение начато: ' + (e.agent_name || 'Executor');
+        if (t === 'execution_done') return '🛠 Исполнение завершено: ' + (e.agent_name || 'Executor');
+        if (t === 'run_done') return '🏁 ' + _L.eventTitles.run_done + (e.total_input_tokens ? ' (' + _fmtTokens(e.total_input_tokens + e.total_output_tokens) + ' tok)' : '');
+        if (t === 'error') return '❌ ' + _L.eventTitles.error;
+        if (t === 'cancelled') return '⏹ ' + _L.eventTitles.cancelled;
+        if (t === 'decompose') return '🧠 Декомпозиция';
+        return t || 'событие';
     }
+
     function _detail(e) {
-        if (e.type === 'step_started') return (e.role || 'worker') + ' via ' + (e.backend || '?');
-        if (e.type === 'step_done') return _short(e.preview || '', 160);
-        if (e.type === 'run_done') return 'steps: ' + (e.steps_count || 0);
+        if (e.type === 'step_started') {
+            return (e.role || 'worker') + ' через ' + _backendLabel(e.backend);
+        }
+        if (e.type === 'step_done') {
+            var info = (e.role || 'worker') + ' через ' + _backendLabel(e.backend);
+            if (e.provider || e.model) {
+                info += ' │ Модель: ' + (e.provider || '?') + '/' + (e.model || '?');
+            }
+            if (e.requested_model && e.model && e.requested_model !== e.model) {
+                info += ' ⚠ (запрошено: ' + e.requested_model + ')';
+            }
+            if (e.tools && e.tools.length) {
+                info += ' │ Инструменты: ' + e.tools.join(', ');
+            }
+            if (e.input_tokens || e.output_tokens) {
+                info += ' │ Токены: ' + _fmtTokens(e.input_tokens || 0) + '→' + _fmtTokens(e.output_tokens || 0);
+            }
+            if (e.layer) {
+                info += ' │ Слой: ' + e.layer;
+            }
+            return info;
+        }
+        if (e.type === 'run_started') {
+            var dagInfo = e.dag && e.dag.total_layers ? ', ' + e.dag.total_layers + ' DAG-слоёв' : '';
+            return e.agents + ' агентов, макс. раундов: ' + (e.max_rounds || '—') + dagInfo;
+        }
+        if (e.type === 'run_done') return 'Выполнено шагов: ' + (e.steps_count || 0);
         if (e.type === 'execution_done') return _short(e.preview || '', 160);
-        if (e.type === 'error') return e.message || '';
+        if (e.type === 'synthesis_done') return _short(e.preview || '', 160);
+        if (e.type === 'layer_started') return (e.agents_in_layer || 0) + ' агентов выполняются параллельно';
+        if (e.type === 'error' || e.type === 'cancelled') return e.message || '';
+        if (e.type === 'decompose') return e.message || '';
         return '';
+    }
+
+    function _mismatchWarning(e) {
+        if (e.type !== 'step_done') return '';
+        if (!e.requested_model || !e.model || e.requested_model === e.model) return '';
+        return '<div class="orch-event-mismatch">⚠ Модель не совпадает: запрошено <b>' + _esc(e.requested_model) + '</b>, использовано <b>' + _esc(e.model) + '</b></div>';
+    }
+
+    function _modelBadge(e) {
+        if (e.type !== 'step_done' && e.type !== 'step_started') return '';
+        var parts = [];
+        if (e.provider) parts.push(e.provider);
+        if (e.model) parts.push(e.model);
+        if (!parts.length) return '';
+        return '<div class="orch-event-model-badge">' + _esc(parts.join(' / ')) + '</div>';
+    }
+
+    function _tokenBadge(e) {
+        if (e.type !== 'step_done') return '';
+        if (!e.input_tokens && !e.output_tokens) return '';
+        return '<div class="orch-event-token-badge">🔤 ' + _fmtTokens(e.input_tokens || 0) + ' → ' + _fmtTokens(e.output_tokens || 0) + '</div>';
+    }
+
+    function _backendLabel(backend) {
+        if (backend === 'provider_api') return 'API';
+        if (backend === 'claude_code_cli') return 'Claude CLI';
+        if (backend === 'codex_cli') return 'Codex CLI';
+        return backend || '?';
     }
 
     function _badge(status) {
         var el = _el('orch-run-status'); if (!el) return;
         el.className = 'orch-badge status-' + status;
-        el.textContent = ({ idle: 'Idle', starting: 'Starting', accepted: 'Accepted', running: 'Running', completed: 'Completed', failed: 'Failed' }[status]) || status;
+        el.textContent = _L.statuses[status] || status;
     }
-    function _socketBadge() { var el = _el('orch-socket-status'); if (!el) return; el.className = 'orch-badge socket-' + _socket; el.textContent = 'Socket: ' + _socket; }
+    function _socketBadge() {
+        var el = _el('orch-socket-status'); if (!el) return;
+        el.className = 'orch-badge socket-' + _socket;
+        var labels = { connected: 'подключён', connecting: 'подключение...', disconnected: 'отключён', error: 'ошибка' };
+        el.textContent = 'Сокет: ' + (labels[_socket] || _socket);
+    }
     function _progress(pct) {
         var total = _state.stepsTotal || 0;
         var val = (typeof pct === 'number') ? Math.max(0, Math.min(100, pct)) : (total ? Math.round((_state.stepsDone / total) * 100) : 0);
         var fill = _el('orch-progress-fill'); if (fill) fill.style.width = val + '%';
+        var label = _el('orch-progress-label'); if (label) label.textContent = val > 0 ? val + '%' : '';
         _setText('orch-kpi-progress', _state.stepsDone + '/' + (total || '?'));
         _setText('orch-kpi-run', _short(_state.runId, 8) || '-');
     }
+    function _updateTokenKpi() {
+        var total = _state.totalInputTokens + _state.totalOutputTokens;
+        _setText('orch-kpi-tokens', _fmtTokens(total));
+    }
+    function _updateEtaKpi() {
+        if (_state.eta_s && _state.status === 'running') {
+            _setText('orch-kpi-eta', '~' + _fmtTime(_state.eta_s));
+        } else {
+            _setText('orch-kpi-eta', _state.status === 'running' ? '...' : '—');
+        }
+    }
 
-    function _kpis() { _progress(); _setText('orch-kpi-session', _short(_state.sessionId, 10) || '-'); _setText('orch-kpi-run', _short(_state.runId, 8) || '-'); }
+    function _kpis() { _progress(); _setText('orch-kpi-session', _short(_state.sessionId, 10) || '-'); _setText('orch-kpi-run', _short(_state.runId, 8) || '-'); _updateTokenKpi(); _updateEtaKpi(); }
     function _hint(text) { _setText('orch-live-hint', text || ''); }
-    function _result(text) { var r = _el('orch-result'); if (!r) return; r.innerHTML = text ? ('<pre>' + _esc(text) + '</pre>') : '<div class="orch-result-empty">No output yet.</div>'; }
-    function _setRunning(on) { _running = !!on; var b = _el('orch-run-btn'); if (b) { b.disabled = _running; b.textContent = _running ? 'Running...' : 'Run'; } if (!_running) _stopTick(); }
+    function _result(text) {
+        var r = _el('orch-result'); if (!r) return;
+        var copyBtn = _el('orch-copy-btn');
+        var exportBtn = _el('orch-export-btn');
+        if (text) {
+            // Render markdown if marked.js is available, otherwise plain text
+            if (window.marked) {
+                try {
+                    var html = marked.parse(text);
+                    if (window.DOMPurify) html = DOMPurify.sanitize(html);
+                    r.innerHTML = '<div class="orch-result-md">' + html + '</div>';
+                } catch (e) {
+                    r.innerHTML = '<pre>' + _esc(text) + '</pre>';
+                }
+            } else {
+                r.innerHTML = '<pre>' + _esc(text) + '</pre>';
+            }
+            if (copyBtn) copyBtn.style.display = 'inline-block';
+            if (exportBtn) exportBtn.style.display = 'inline-block';
+        } else {
+            r.innerHTML = '<div class="orch-result-empty">' + _L.noOutput + '</div>';
+            if (copyBtn) copyBtn.style.display = 'none';
+            if (exportBtn) exportBtn.style.display = 'none';
+        }
+    }
+    function _setRunning(on) {
+        _running = !!on;
+        var b = _el('orch-run-btn');
+        var c = _el('orch-cancel-btn');
+        if (b) { b.disabled = _running; b.textContent = _running ? _L.running : _L.run; b.style.display = _running ? 'none' : ''; }
+        if (c) { c.style.display = _running ? '' : 'none'; }
+        var d = _el('orch-decompose-btn');
+        if (d) d.disabled = _running;
+        if (!_running) _stopTick();
+    }
     function _expectSteps(mode, agents, rounds) { if (mode === 'agentic_loop') return Math.max(1, parseInt(rounds || 1, 10)) * 3; return Math.max(1, parseInt(agents || 0, 10)); }
     function _rounds() { var n = parseInt(_val('orch-rounds') || '3', 10); if (!Number.isFinite(n)) n = 3; return Math.max(1, Math.min(10, n)); }
     function _resetRun() {
-        _state.runId = ''; _state.status = 'idle'; _state.mode = ''; _state.stepsDone = 0; _state.stepsTotal = 0; _state.startedAt = 0; _state.doneAgents = {}; _state.activeAgent = '';
+        _state.runId = ''; _state.status = 'idle'; _state.mode = ''; _state.stepsDone = 0; _state.stepsTotal = 0; _state.startedAt = 0;
+        _state.doneAgents = {}; _state.activeAgent = ''; _state.agentMeta = {}; _state.dag = null;
+        _state.totalInputTokens = 0; _state.totalOutputTokens = 0; _state.eta_s = null; _state.stepTimes = [];
         var t = _el('orch-timeline'); if (t) t.innerHTML = '';
         _result('');
         _progress(0);
         _setText('orch-kpi-elapsed', '00:00');
+        _setText('orch-kpi-tokens', '0');
+        _setText('orch-kpi-eta', '—');
         _renderFlow();
     }
-    function _clearView() { _resetRun(); _badge('idle'); _hint('Waiting for run...'); }
+    function _clearView() { _resetRun(); _badge('idle'); _hint(_L.waitingForRun); }
 
     function _startTick() {
         _stopTick();
@@ -432,7 +1360,7 @@ window.NexusOrchestrator = (function() {
                 var evs = data.events || [];
                 for (var i = 0; i < evs.length; i++) _event(evs[i].payload || {});
                 if (data.run.final_output) _result(data.run.final_output);
-                if (_state.status === 'running') { _setRunning(true); _hint('Restored running session'); } else { _setRunning(false); }
+                if (_state.status === 'running') { _setRunning(true); _hint(_L.restoredSession); } else { _setRunning(false); }
             })
             .catch(function() {});
     }
@@ -461,6 +1389,16 @@ window.NexusOrchestrator = (function() {
         } catch (e) {}
     }
 
+    // ── Sound notifications ──
+    function _playSound(type) {
+        try {
+            if (window.NexusSounds && typeof window.NexusSounds.play === 'function') {
+                window.NexusSounds.play(type === 'complete' ? 'success' : 'error');
+            }
+        } catch (e) {}
+    }
+
+    // ── Utility functions ──
     function _on(id, ev, fn) { var node = _el(id); if (node) node.addEventListener(ev, fn); }
     function _el(id) { return document.getElementById(id); }
     function _val(id) { var n = _el(id); return n ? n.value : ''; }
@@ -474,6 +1412,19 @@ window.NexusOrchestrator = (function() {
     function _safeClass(s) { return String(s || 'event').replace(/[^a-zA-Z0-9_-]/g, '_'); }
     function _id() { return 'a_' + Math.random().toString(36).slice(2, 10); }
     function _time() { return new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+    function _fmtTokens(n) {
+        if (!n || n < 1) return '0';
+        if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+        if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+        return String(n);
+    }
+    function _fmtTime(sec) {
+        if (!sec || sec < 1) return '—';
+        if (sec < 60) return Math.round(sec) + 'с';
+        var m = Math.floor(sec / 60);
+        var s = Math.round(sec % 60);
+        return m + 'м ' + s + 'с';
+    }
 
     return { render: render, renderEmbedded: renderEmbedded, setSessionContext: setSessionContext, refreshSession: refreshSession };
 })();

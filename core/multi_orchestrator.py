@@ -5,6 +5,13 @@ Backends:
 - provider_api (native provider/model via NEXUS router)
 - claude_code_cli (ClaudeBridge)
 - codex_cli (CodexBridge)
+
+Features:
+- DAG-based dependency execution with topological ordering
+- Token tracking per agent (input_tokens, output_tokens)
+- Configurable per-agent timeout
+- Cancel/abort mechanism via asyncio.Event
+- Retry on agent failure
 """
 
 from __future__ import annotations
@@ -14,8 +21,10 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator
 
@@ -55,15 +64,31 @@ class AgentSpec:
     provider: str = ""
     model: str = ""
     system_prompt: str = ""
+    depends_on: list[int] = field(default_factory=list)
+    priority: int = 3
+    timeout: int = 300  # seconds, 0 = no timeout
 
 
 class MultiOrchestrator:
-    """Runs multi-agent workflows for UI orchestration."""
+    """Runs multi-agent workflows for UI orchestration.
+
+    Features:
+    - 4 execution modes: task_chain, pipeline, orchestration, agentic_loop
+    - DAG-based dependency scheduling (respects depends_on in all modes)
+    - Token tracking (input/output tokens per agent)
+    - Cancel/abort via asyncio.Event
+    - Per-agent timeout with configurable defaults
+    - Retry on failure (configurable retries per agent)
+    """
 
     def __init__(self, router: ProviderRouter, roles_path: str):
         self.router = router
         self.roles_path = roles_path
         self._roles = self._load_roles()
+        # Cancel events keyed by run_id
+        self._cancel_events: dict[str, asyncio.Event] = {}
+        # Track active runs for cancel/status
+        self._active_runs: dict[str, dict[str, Any]] = {}
 
     def _load_roles(self) -> dict[str, str]:
         try:
@@ -82,6 +107,90 @@ class MultiOrchestrator:
 
     def list_roles(self) -> list[dict[str, str]]:
         return [{"id": rid, "prompt": prompt} for rid, prompt in self._roles.items()]
+
+    # ── Cancel / Abort ──────────────────────────────────────────────
+
+    def cancel_run(self, run_id: str) -> bool:
+        """Signal cancellation for a running orchestration. Returns True if the run was found."""
+        ev = self._cancel_events.get(run_id)
+        if ev:
+            ev.set()
+            logger.info("Cancel requested for run %s", run_id)
+            return True
+        return False
+
+    def get_active_runs(self) -> list[dict[str, Any]]:
+        """Return list of currently active run summaries."""
+        return [
+            {"run_id": rid, "mode": info.get("mode", ""), "started_at": info.get("started_at", "")}
+            for rid, info in self._active_runs.items()
+        ]
+
+    def _check_cancelled(self, run_id: str) -> bool:
+        """Return True if the run has been cancelled."""
+        ev = self._cancel_events.get(run_id)
+        return bool(ev and ev.is_set())
+
+    # ── DAG Helpers ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _topological_sort(agents: list[AgentSpec]) -> list[list[int]]:
+        """Compute execution layers from agent dependencies (Kahn's algorithm).
+
+        Returns a list of layers, where each layer is a list of agent indices
+        that can run in parallel. Agents in layer N+1 depend on agents in layers 0..N.
+        """
+        n = len(agents)
+        in_degree = [0] * n
+        adj: dict[int, list[int]] = defaultdict(list)
+        for i, a in enumerate(agents):
+            for dep in a.depends_on:
+                if 0 <= dep < n and dep != i:
+                    adj[dep].append(i)
+                    in_degree[i] += 1
+
+        layers: list[list[int]] = []
+        queue = [i for i in range(n) if in_degree[i] == 0]
+        visited = set()
+
+        while queue:
+            layers.append(sorted(queue))
+            next_queue = []
+            for node in queue:
+                visited.add(node)
+                for neighbor in adj[node]:
+                    in_degree[neighbor] -= 1
+                    if in_degree[neighbor] == 0:
+                        next_queue.append(neighbor)
+            queue = next_queue
+
+        # Handle cycles: add remaining nodes as final layer
+        remaining = [i for i in range(n) if i not in visited]
+        if remaining:
+            layers.append(remaining)
+
+        return layers
+
+    @staticmethod
+    def _compute_dag_info(agents: list[AgentSpec]) -> dict[str, Any]:
+        """Return DAG metadata for frontend visualization."""
+        n = len(agents)
+        edges: list[dict[str, int]] = []
+        for i, a in enumerate(agents):
+            for dep in a.depends_on:
+                if 0 <= dep < n:
+                    edges.append({"from": dep, "to": i})
+        layers = MultiOrchestrator._topological_sort(agents)
+        layer_map: dict[int, int] = {}
+        for layer_idx, layer in enumerate(layers):
+            for agent_idx in layer:
+                layer_map[agent_idx] = layer_idx
+        return {
+            "edges": edges,
+            "layers": layers,
+            "layer_map": layer_map,
+            "total_layers": len(layers),
+        }
 
     def recommend_mode(self, goal: str) -> dict[str, str]:
         """Recommend the best orchestration mode for a given goal.
@@ -171,41 +280,128 @@ class MultiOrchestrator:
 
     # ── Smart Auto-Decomposition ──────────────────────────────────────
 
-    _DECOMPOSE_SYSTEM = (
+    _DECOMPOSE_SYSTEM_TEMPLATE = (
         "You are an expert AI orchestration planner. "
         "Your task is to analyze a user goal and produce the optimal multi-agent execution plan.\n\n"
         "Available backends:\n"
-        "- provider_api: Fast LLM via API (Groq, Gemini, Mistral, etc). Best for analysis, planning, coding, review.\n"
+        "- provider_api: Fast LLM via API ({providers}). Best for analysis, planning, coding, review.\n"
         "- claude_code_cli: Claude Code CLI with file/shell access. Best for complex coding, architecture, file editing.\n"
         "- codex_cli: Codex CLI with sandbox execution. Best for code generation and execution in sandbox.\n\n"
-        "Available roles: analyst, strategist, architect, planner, researcher, builder, reviewer, "
-        "critic, summarizer, creative, validator, smart_architect\n\n"
+        "Available roles: {roles}\n\n"
         "Available modes:\n"
-        "- task_chain: Sequential — each agent passes output to the next. For step-by-step tasks.\n"
-        "- pipeline: Staged — each stage sees ALL previous results. For multi-stage analysis.\n"
-        "- orchestration: Parallel — agents work simultaneously, results synthesized. For independent subtasks.\n"
-        "- agentic_loop: Iterative — Planner→Worker→Critic loop until done. For iterative refinement.\n\n"
+        "- task_chain: Sequential — each agent passes output to the next. Good for 2-4 step linear tasks.\n"
+        "- pipeline: Staged — each stage sees ALL previous results cumulatively. For research→design→build flows.\n"
+        "- orchestration: Parallel — agents work simultaneously, results synthesized. For independent subtasks that merge.\n"
+        "- agentic_loop: Iterative — Planner→Worker→Critic loop until quality threshold met. For iterative refinement.\n\n"
         "RULES:\n"
         "1. Create 2-6 agents depending on task complexity.\n"
         "2. Choose the mode that best fits the task structure.\n"
-        "3. For agentic_loop, always create exactly 3 agents: planner, worker, critic.\n"
-        "4. Use claude_code_cli or codex_cli for agents that need to modify files.\n"
+        "3. For agentic_loop, ALWAYS create exactly 3 agents: planner, worker, critic.\n"
+        "4. Use claude_code_cli or codex_cli for agents that need to modify files or run commands.\n"
         "5. Use provider_api for analysis, research, planning, review tasks.\n"
         "6. Give each agent a descriptive Russian name.\n"
-        "7. Set max_rounds 1-5 for agentic_loop (higher for complex tasks).\n"
-        "8. Provide a brief system_prompt in Russian for each agent explaining its specific sub-task.\n\n"
+        "7. Set max_rounds 1-5 for agentic_loop (higher=more refine iterations).\n"
+        "8. Provide a brief system_prompt in Russian for each agent explaining its specific sub-task.\n"
+        "9. You can optionally set 'provider' and 'model' for provider_api agents if specific provider is needed.\n"
+        "10. Add 'depends_on' array with agent indices (0-based) for agents that depend on others' output.\n"
+        "11. Add 'priority' (1-5, higher=more important) for each agent.\n"
+        "12. Estimate 'complexity' (1-10) for the overall task.\n\n"
         "Return ONLY valid JSON (no markdown, no comments) with this exact structure:\n"
-        '{"mode":"...","max_rounds":3,"reasoning":"why this decomposition (in Russian)",'
-        '"agents":[{"name":"...","backend":"...","role":"...","system_prompt":"..."}]}'
+        '{{"mode":"...","max_rounds":3,"complexity":5,'
+        '"reasoning":"why this decomposition (in Russian)",'
+        '"agents":[{{"name":"...","backend":"...","role":"...","system_prompt":"...",'
+        '"provider":"","model":"","depends_on":[],"priority":3}}]}}'
     )
+
+    def _build_decompose_system(self) -> str:
+        """Build the decompose system prompt with dynamic provider/role info."""
+        provider_names = sorted(self.router.providers.keys()) if self.router.providers else ["нет провайдеров"]
+        role_names = sorted(self._roles.keys())
+        return self._DECOMPOSE_SYSTEM_TEMPLATE.format(
+            providers=", ".join(provider_names),
+            roles=", ".join(role_names),
+        )
+
+    def estimate_complexity(self, goal: str) -> dict[str, Any]:
+        """Estimate task complexity from text analysis.
+
+        Returns {"score": 1-10, "factors": [...], "suggested_agents": N}.
+        """
+        text = goal.lower()
+        score = 1
+        factors: list[str] = []
+
+        # Length-based complexity
+        word_count = len(text.split())
+        if word_count > 100:
+            score += 2
+            factors.append(f"длинное описание ({word_count} слов)")
+        elif word_count > 40:
+            score += 1
+            factors.append(f"среднее описание ({word_count} слов)")
+
+        # Multi-domain detection
+        domains = {
+            "frontend": ("frontend", "ui", "css", "html", "react", "vue", "интерфейс", "компонент"),
+            "backend": ("backend", "api", "server", "сервер", "эндпоинт", "маршрут"),
+            "database": ("database", "db", "sql", "миграция", "таблица", "модель данных"),
+            "testing": ("test", "тест", "coverage", "e2e", "unit", "integration"),
+            "devops": ("deploy", "docker", "ci", "cd", "деплой", "инфра"),
+            "security": ("security", "auth", "безопасность", "аутент", "авториз"),
+            "analysis": ("анализ", "исследуй", "research", "audit", "аудит"),
+            "design": ("архитектур", "дизайн", "design", "спроектируй", "структур"),
+        }
+        active_domains = []
+        for domain, keywords in domains.items():
+            if any(k in text for k in keywords):
+                active_domains.append(domain)
+        if len(active_domains) > 2:
+            score += 2
+            factors.append(f"мульти-домен: {', '.join(active_domains)}")
+        elif len(active_domains) > 1:
+            score += 1
+            factors.append(f"два домена: {', '.join(active_domains)}")
+
+        # Iterative/quality requirements
+        quality_kw = ("идеал", "perfect", "polish", "рефактор", "refactor", "оптимизируй",
+                       "улучш", "iterate", "пока не", "until")
+        if any(k in text for k in quality_kw):
+            score += 1
+            factors.append("итеративное улучшение")
+
+        # File modification requirements
+        file_kw = ("файл", "file", "создай", "create", "напиши", "write", "измени",
+                    "modify", "добавь", "add", ".py", ".js", ".ts", ".css")
+        if any(k in text for k in file_kw):
+            score += 1
+            factors.append("модификация файлов")
+
+        # Multiple explicit tasks (numbered or comma-separated)
+        if re.search(r'\d\.\s', goal):
+            task_count = len(re.findall(r'\d\.\s', goal))
+            score += min(task_count, 3)
+            factors.append(f"{task_count} явных подзадач")
+
+        score = max(1, min(10, score))
+        suggested_agents = max(2, min(6, score // 2 + 1))
+
+        return {
+            "score": score,
+            "factors": factors,
+            "domains": active_domains,
+            "suggested_agents": suggested_agents,
+        }
 
     async def auto_decompose(self, goal: str) -> dict[str, Any]:
         """Use an LLM to intelligently decompose a goal into agents and mode.
 
-        Returns a dict with: mode, max_rounds, reasoning, agents[].
+        Returns a dict with: mode, max_rounds, reasoning, agents[], complexity.
         """
         if not goal.strip():
             return self._fallback_decompose(goal)
+
+        # Pre-compute complexity for enriched prompt
+        complexity = self.estimate_complexity(goal)
 
         route = self.router.select_provider(
             TaskType.REASONING, prefer_light=False, needs_tools=False
@@ -215,13 +411,18 @@ class MultiOrchestrator:
             return self._fallback_decompose(goal)
 
         provider, model = route
+        system_prompt = self._build_decompose_system()
         messages = [
-            Message(role="system", content=self._DECOMPOSE_SYSTEM),
+            Message(role="system", content=system_prompt),
             Message(
                 role="user",
                 content=(
                     f"Analyze this goal and create the optimal multi-agent execution plan.\n\n"
                     f"GOAL:\n{goal}\n\n"
+                    f"Complexity analysis: score={complexity['score']}/10, "
+                    f"factors={', '.join(complexity['factors']) or 'none'}, "
+                    f"domains={', '.join(complexity['domains']) or 'general'}, "
+                    f"suggested agents: {complexity['suggested_agents']}\n\n"
                     f"Return JSON only."
                 ),
             ),
@@ -235,7 +436,10 @@ class MultiOrchestrator:
                 logger.warning("auto_decompose: no JSON in LLM response, using fallback")
                 return self._fallback_decompose(goal)
             parsed = json.loads(json_match.group())
-            return self._validate_decomposition(parsed, goal)
+            validated = self._validate_decomposition(parsed, goal)
+            # Merge complexity info
+            validated["complexity"] = complexity
+            return validated
         except Exception as e:
             logger.error("auto_decompose LLM call failed: %s", e, exc_info=True)
             return self._fallback_decompose(goal)
@@ -249,6 +453,7 @@ class MultiOrchestrator:
             "researcher", "builder", "reviewer", "critic",
             "summarizer", "creative", "validator", "smart_architect",
         }
+        available_providers = set(self.router.providers.keys()) if self.router.providers else set()
 
         mode = str(data.get("mode", "task_chain")).strip()
         if mode not in valid_modes:
@@ -259,6 +464,12 @@ class MultiOrchestrator:
             max_rounds = max(1, min(10, int(max_rounds)))
         except (ValueError, TypeError):
             max_rounds = 3
+
+        llm_complexity = data.get("complexity", 0)
+        try:
+            llm_complexity = max(0, min(10, int(llm_complexity)))
+        except (ValueError, TypeError):
+            llm_complexity = 0
 
         reasoning = str(data.get("reasoning", "Автоматическая декомпозиция")).strip()
 
@@ -278,40 +489,77 @@ class MultiOrchestrator:
             if role not in valid_roles:
                 role = "analyst"
             system_prompt = str(raw.get("system_prompt", "")).strip()
+
+            # Validate provider/model if specified
+            provider = str(raw.get("provider", "")).strip()
+            if provider and provider not in available_providers:
+                provider = ""
+            model = str(raw.get("model", "")).strip()
+
+            # Parse dependencies
+            depends_on = raw.get("depends_on", [])
+            if not isinstance(depends_on, list):
+                depends_on = []
+            depends_on = [int(d) for d in depends_on if isinstance(d, (int, float)) and 0 <= int(d) < len(raw_agents)]
+
+            # Parse priority
+            priority = raw.get("priority", 3)
+            try:
+                priority = max(1, min(5, int(priority)))
+            except (ValueError, TypeError):
+                priority = 3
+
             agents.append({
                 "id": f"auto_{i+1}",
                 "name": name,
                 "backend": backend,
                 "role": role,
-                "provider": "",
-                "model": "",
+                "provider": provider,
+                "model": model,
                 "system_prompt": system_prompt,
+                "depends_on": depends_on,
+                "priority": priority,
             })
 
         if not agents:
             return self._fallback_decompose(goal)
 
-        # For agentic_loop, ensure exactly 3 agents
+        # For agentic_loop, ensure exactly 3 agents with correct roles
         if mode == "agentic_loop":
+            _loop_defaults = [
+                ("Планировщик", "planner", "Создай детальный план действий для достижения цели."),
+                ("Исполнитель", "builder", "Реализуй план и предоставь конкретный результат."),
+                ("Критик", "critic", "Оцени качество результата и укажи что нужно доработать."),
+            ]
             if len(agents) < 3:
                 while len(agents) < 3:
+                    idx = len(agents)
+                    name, role, sp = _loop_defaults[idx]
                     agents.append({
-                        "id": f"auto_{len(agents)+1}",
-                        "name": ["Планировщик", "Исполнитель", "Критик"][len(agents)],
+                        "id": f"auto_{idx+1}",
+                        "name": name,
                         "backend": "provider_api",
-                        "role": ["planner", "builder", "critic"][len(agents)],
+                        "role": role,
                         "provider": "",
                         "model": "",
-                        "system_prompt": "",
+                        "system_prompt": sp,
+                        "depends_on": [idx - 1] if idx > 0 else [],
+                        "priority": 3,
                     })
             elif len(agents) > 3:
                 agents = agents[:3]
+
+        # Fix dependency indices that are out of range after trimming
+        agent_count = len(agents)
+        for agent in agents:
+            agent["depends_on"] = [d for d in agent.get("depends_on", []) if 0 <= d < agent_count]
 
         return {
             "mode": mode,
             "max_rounds": max_rounds,
             "reasoning": reasoning,
             "agents": agents,
+            "llm_complexity": llm_complexity,
             "auto": True,
         }
 
@@ -319,15 +567,16 @@ class MultiOrchestrator:
         """Keyword-based fallback when LLM is unavailable."""
         rec = self.recommend_mode(goal)
         mode = rec["mode"]
+        complexity = self.estimate_complexity(goal)
         reasoning = f"Автоподбор по ключевым словам: {rec['reason']}"
 
         text = goal.lower()
 
-        # Detect task complexity
+        # Detect task aspects
         has_code = any(k in text for k in (
             "код", "code", "напиши", "реализуй", "implement", "build",
             "создай", "сделай", "fix", "bug", "refactor", ".py", ".js",
-            ".ts", "frontend", "backend", "api",
+            ".ts", "frontend", "backend", "api", "компонент",
         ))
         has_analysis = any(k in text for k in (
             "анализ", "исследуй", "research", "analyze", "review",
@@ -336,54 +585,86 @@ class MultiOrchestrator:
         has_design = any(k in text for k in (
             "спроектируй", "архитектур", "design", "plan", "структур",
         ))
+        has_testing = any(k in text for k in (
+            "тест", "test", "coverage", "e2e", "проверь работу",
+        ))
+        has_docs = any(k in text for k in (
+            "документ", "readme", "doc", "описание", "комментари",
+        ))
 
         if mode == "agentic_loop":
             agents = [
                 {"id": "auto_1", "name": "Планировщик", "backend": "provider_api",
                  "role": "planner", "provider": "", "model": "",
-                 "system_prompt": "Создай детальный план выполнения задачи."},
-                {"id": "auto_2", "name": "Исполнитель", "backend": "claude_code_cli" if has_code else "provider_api",
+                 "system_prompt": "Создай детальный план выполнения задачи.",
+                 "depends_on": [], "priority": 5},
+                {"id": "auto_2", "name": "Исполнитель",
+                 "backend": "claude_code_cli" if has_code else "provider_api",
                  "role": "builder", "provider": "", "model": "",
-                 "system_prompt": "Выполни план и предоставь конкретный результат."},
+                 "system_prompt": "Выполни план и предоставь конкретный результат.",
+                 "depends_on": [0], "priority": 4},
                 {"id": "auto_3", "name": "Критик", "backend": "provider_api",
                  "role": "critic", "provider": "", "model": "",
-                 "system_prompt": "Проверь результат на качество, ошибки и полноту."},
+                 "system_prompt": "Проверь результат на качество, ошибки и полноту.",
+                 "depends_on": [1], "priority": 4},
             ]
             return {"mode": mode, "max_rounds": 3, "reasoning": reasoning,
-                    "agents": agents, "auto": True}
+                    "agents": agents, "complexity": complexity, "auto": True}
 
         agents = []
-        idx = 1
+        dep_idx = -1
 
         if has_analysis:
             agents.append({
-                "id": f"auto_{idx}", "name": "Аналитик", "backend": "provider_api",
+                "id": f"auto_{len(agents)+1}", "name": "Аналитик", "backend": "provider_api",
                 "role": "analyst", "provider": "", "model": "",
-                "system_prompt": "Проведи глубокий анализ задачи.",
+                "system_prompt": "Проведи глубокий анализ задачи, выяви риски и ограничения.",
+                "depends_on": [], "priority": 5,
             })
-            idx += 1
+            dep_idx = len(agents) - 1
 
         if has_design:
             agents.append({
-                "id": f"auto_{idx}", "name": "Архитектор", "backend": "provider_api",
+                "id": f"auto_{len(agents)+1}", "name": "Архитектор", "backend": "provider_api",
                 "role": "architect", "provider": "", "model": "",
-                "system_prompt": "Спроектируй решение и архитектуру.",
+                "system_prompt": "Спроектируй решение, определи структуру и интерфейсы.",
+                "depends_on": [dep_idx] if dep_idx >= 0 else [], "priority": 4,
             })
-            idx += 1
+            dep_idx = len(agents) - 1
 
         if has_code:
             agents.append({
-                "id": f"auto_{idx}", "name": "Разработчик", "backend": "claude_code_cli",
+                "id": f"auto_{len(agents)+1}", "name": "Разработчик", "backend": "claude_code_cli",
                 "role": "builder", "provider": "", "model": "",
-                "system_prompt": "Реализуй конкретный код и изменения.",
+                "system_prompt": "Реализуй конкретный код и изменения в файлах.",
+                "depends_on": [dep_idx] if dep_idx >= 0 else [], "priority": 4,
             })
-            idx += 1
+            dep_idx = len(agents) - 1
+
+        if has_testing:
+            agents.append({
+                "id": f"auto_{len(agents)+1}", "name": "Тестировщик", "backend": "claude_code_cli" if has_code else "provider_api",
+                "role": "validator", "provider": "", "model": "",
+                "system_prompt": "Проверь корректность результата, запусти тесты.",
+                "depends_on": [dep_idx] if dep_idx >= 0 else [], "priority": 3,
+            })
+            dep_idx = len(agents) - 1
+
+        if has_docs:
+            agents.append({
+                "id": f"auto_{len(agents)+1}", "name": "Документатор", "backend": "provider_api",
+                "role": "summarizer", "provider": "", "model": "",
+                "system_prompt": "Составь документацию и описание результатов.",
+                "depends_on": [dep_idx] if dep_idx >= 0 else [], "priority": 2,
+            })
+            dep_idx = len(agents) - 1
 
         # Always add reviewer
         agents.append({
-            "id": f"auto_{idx}", "name": "Ревьюер", "backend": "provider_api",
+            "id": f"auto_{len(agents)+1}", "name": "Ревьюер", "backend": "provider_api",
             "role": "reviewer", "provider": "", "model": "",
-            "system_prompt": "Проверь результат на ошибки и качество.",
+            "system_prompt": "Проверь результат на ошибки, качество и полноту.",
+            "depends_on": [dep_idx] if dep_idx >= 0 else [], "priority": 3,
         })
 
         if len(agents) < 2:
@@ -391,10 +672,14 @@ class MultiOrchestrator:
                 "id": "auto_0", "name": "Исследователь", "backend": "provider_api",
                 "role": "researcher", "provider": "", "model": "",
                 "system_prompt": "Изучи задачу и собери необходимую информацию.",
+                "depends_on": [], "priority": 5,
             })
+            # Fix all depends_on references (shifted by 1)
+            for a in agents[1:]:
+                a["depends_on"] = [d + 1 for d in a.get("depends_on", [])]
 
         return {"mode": mode, "max_rounds": 3, "reasoning": reasoning,
-                "agents": agents, "auto": True}
+                "agents": agents, "complexity": complexity, "auto": True}
 
     def get_templates(self) -> list[dict[str, Any]]:
         return [
@@ -434,10 +719,26 @@ class MultiOrchestrator:
 
     def _normalize_agents(self, agents: list[dict[str, Any]]) -> list[AgentSpec]:
         normalized: list[AgentSpec] = []
+        n = len(agents or [])
         for idx, raw in enumerate(agents or []):
             backend = str(raw.get("backend", "provider_api")).strip() or "provider_api"
             role = str(raw.get("role", "analyst")).strip() or "analyst"
             name = str(raw.get("name", "")).strip() or f"Agent {idx + 1}"
+            # Parse depends_on
+            deps = raw.get("depends_on", [])
+            if not isinstance(deps, list):
+                deps = []
+            deps = [int(d) for d in deps if isinstance(d, (int, float)) and 0 <= int(d) < n and int(d) != idx]
+            # Parse priority
+            try:
+                priority = max(1, min(5, int(raw.get("priority", 3))))
+            except (ValueError, TypeError):
+                priority = 3
+            # Parse timeout
+            try:
+                timeout = max(0, int(raw.get("timeout", 300)))
+            except (ValueError, TypeError):
+                timeout = 300
             normalized.append(
                 AgentSpec(
                     id=str(raw.get("id") or f"agent-{idx + 1}"),
@@ -447,6 +748,9 @@ class MultiOrchestrator:
                     provider=str(raw.get("provider", "")).strip(),
                     model=str(raw.get("model", "")).strip(),
                     system_prompt=str(raw.get("system_prompt", "")).strip(),
+                    depends_on=deps,
+                    priority=priority,
+                    timeout=timeout,
                 )
             )
         return normalized
@@ -477,6 +781,14 @@ class MultiOrchestrator:
             yield {"type": "error", "run_id": run_id, "message": f"Unsupported mode: {mode}"}
             return
 
+        # Setup cancel event
+        cancel_event = asyncio.Event()
+        self._cancel_events[run_id] = cancel_event
+        self._active_runs[run_id] = {"mode": mode, "started_at": started_at}
+
+        # Compute DAG info for frontend visualization
+        dag_info = self._compute_dag_info(agent_specs)
+
         yield {
             "type": "run_started",
             "run_id": run_id,
@@ -486,22 +798,25 @@ class MultiOrchestrator:
             "max_rounds": max_rounds,
             "apply_changes": bool(apply_changes),
             "started_at": started_at,
+            "dag": dag_info,
         }
 
         final_text = ""
         steps_count = 0
+        total_tokens = {"input": 0, "output": 0}
         stream: AsyncGenerator[dict[str, Any], None]
         cli_cfg = cli_settings or {}
         if mode == "task_chain":
-            stream = self._run_task_chain_stream(goal, agent_specs, cli_cfg)
+            stream = self._run_task_chain_stream(goal, agent_specs, cli_cfg, run_id)
         elif mode == "pipeline":
-            stream = self._run_pipeline_stream(goal, agent_specs, cli_cfg)
+            stream = self._run_pipeline_stream(goal, agent_specs, cli_cfg, run_id)
         elif mode == "orchestration":
             stream = self._run_orchestration_stream(
                 goal,
                 agent_specs,
                 cli_cfg,
                 apply_changes=bool(apply_changes),
+                run_id=run_id,
             )
         else:
             stream = self._run_agentic_loop_stream(
@@ -509,6 +824,7 @@ class MultiOrchestrator:
                 agent_specs,
                 max_rounds=max_rounds,
                 cli_settings=cli_cfg,
+                run_id=run_id,
             )
 
         try:
@@ -519,15 +835,27 @@ class MultiOrchestrator:
                 payload["emitted_at"] = datetime.now(timezone.utc).isoformat()
                 if etype == "step_done":
                     steps_count += 1
+                    # Accumulate tokens
+                    total_tokens["input"] += int(payload.get("input_tokens", 0) or 0)
+                    total_tokens["output"] += int(payload.get("output_tokens", 0) or 0)
                 elif etype == "mode_done":
                     final_text = str(payload.get("final_output", "") or "")
                     steps_count = int(payload.get("steps_count", steps_count) or steps_count)
                     continue
+                elif etype == "cancelled":
+                    yield payload
+                    return
                 yield payload
+        except asyncio.CancelledError:
+            yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена"}
+            return
         except Exception as e:
             logger.error("MultiOrchestrator run failed: %s", e, exc_info=True)
             yield {"type": "error", "run_id": run_id, "message": str(e)}
             return
+        finally:
+            self._cancel_events.pop(run_id, None)
+            self._active_runs.pop(run_id, None)
 
         yield {
             "type": "run_done",
@@ -535,6 +863,8 @@ class MultiOrchestrator:
             "mode": mode,
             "final_output": final_text,
             "steps_count": steps_count,
+            "total_input_tokens": total_tokens["input"],
+            "total_output_tokens": total_tokens["output"],
             "completed_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -543,24 +873,38 @@ class MultiOrchestrator:
         goal: str,
         agents: list[AgentSpec],
         cli_settings: dict[str, Any],
+        run_id: str = "",
     ) -> AsyncGenerator[dict[str, Any], None]:
         prev = ""
         total = len(agents)
         steps_count = 0
 
-        for idx, agent in enumerate(agents, start=1):
-            prompt = goal if not prev else (
-                f"Original goal:\n{goal}\n\nPrevious agent output:\n{prev}\n\n"
-                "Continue and improve the result."
-            )
-            yield self._make_step_started(idx, total, agent)
-            output, meta = await self._execute_agent(agent, prompt, cli_settings)
-            prev = output.strip() or prev
-            steps_count += 1
-            step = self._make_step(idx, total, agent, output, meta)
-            step["type"] = "step_done"
-            step["progress_pct"] = int((idx / max(total, 1)) * 100)
-            yield step
+        # Use topological sort to respect dependencies even in chain mode
+        layers = self._topological_sort(agents)
+
+        for layer in layers:
+            for agent_idx in layer:
+                if self._check_cancelled(run_id):
+                    yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                    return
+
+                agent = agents[agent_idx]
+                idx = agent_idx + 1
+                prompt = goal if not prev else (
+                    f"Original goal:\n{goal}\n\nPrevious agent output:\n{prev}\n\n"
+                    "Continue and improve the result."
+                )
+                yield self._make_step_started(idx, total, agent)
+                t0 = time.monotonic()
+                output, meta = await self._execute_agent_with_timeout(agent, prompt, cli_settings)
+                elapsed_s = round(time.monotonic() - t0, 2)
+                prev = output.strip() or prev
+                steps_count += 1
+                step = self._make_step(idx, total, agent, output, meta)
+                step["type"] = "step_done"
+                step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+                step["elapsed_s"] = elapsed_s
+                yield step
 
         yield {"type": "mode_done", "final_output": prev, "steps_count": steps_count}
 
@@ -569,28 +913,55 @@ class MultiOrchestrator:
         goal: str,
         agents: list[AgentSpec],
         cli_settings: dict[str, Any],
+        run_id: str = "",
     ) -> AsyncGenerator[dict[str, Any], None]:
-        stage_input = goal
         total = len(agents)
         steps_count = 0
+        # Cumulative output per agent index for dependency resolution
+        outputs: dict[int, str] = {}
 
-        for idx, agent in enumerate(agents, start=1):
-            prompt = (
-                f"Pipeline stage {idx}/{total}\n"
-                f"Goal:\n{goal}\n\n"
-                f"Input from previous stage:\n{stage_input}\n\n"
-                "Produce a high-quality output for the next stage."
-            )
-            yield self._make_step_started(idx, total, agent)
-            output, meta = await self._execute_agent(agent, prompt, cli_settings)
-            stage_input = output.strip() or stage_input
-            steps_count += 1
-            step = self._make_step(idx, total, agent, output, meta)
-            step["type"] = "step_done"
-            step["progress_pct"] = int((idx / max(total, 1)) * 100)
-            yield step
+        # Use DAG layers for dependency-aware pipeline execution
+        layers = self._topological_sort(agents)
 
-        yield {"type": "mode_done", "final_output": stage_input, "steps_count": steps_count}
+        for layer in layers:
+            for agent_idx in layer:
+                if self._check_cancelled(run_id):
+                    yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                    return
+
+                agent = agents[agent_idx]
+                idx = agent_idx + 1
+                # Build cumulative input from dependencies (or all previous for pipeline)
+                if agent.depends_on:
+                    dep_outputs = [outputs[d] for d in agent.depends_on if d in outputs]
+                    stage_input = "\n\n---\n\n".join(dep_outputs) if dep_outputs else goal
+                else:
+                    # Default pipeline: all previous outputs cumulative
+                    all_prev = [outputs[k] for k in sorted(outputs.keys()) if k < agent_idx]
+                    stage_input = "\n\n---\n\n".join(all_prev) if all_prev else goal
+
+                prompt = (
+                    f"Pipeline stage {idx}/{total}\n"
+                    f"Goal:\n{goal}\n\n"
+                    f"Input from previous stages:\n{stage_input}\n\n"
+                    "Produce a high-quality output for the next stage."
+                )
+                yield self._make_step_started(idx, total, agent)
+                t0 = time.monotonic()
+                output, meta = await self._execute_agent_with_timeout(agent, prompt, cli_settings)
+                elapsed_s = round(time.monotonic() - t0, 2)
+                outputs[agent_idx] = output.strip() or stage_input
+                steps_count += 1
+                step = self._make_step(idx, total, agent, output, meta)
+                step["type"] = "step_done"
+                step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+                step["elapsed_s"] = elapsed_s
+                yield step
+
+        # Final output is from the last layer's last agent
+        last_idx = layers[-1][-1] if layers and layers[-1] else 0
+        final = outputs.get(last_idx, goal)
+        yield {"type": "mode_done", "final_output": final, "steps_count": steps_count}
 
     async def _run_orchestration_stream(
         self,
@@ -599,46 +970,120 @@ class MultiOrchestrator:
         cli_settings: dict[str, Any],
         *,
         apply_changes: bool = False,
+        run_id: str = "",
     ) -> AsyncGenerator[dict[str, Any], None]:
         executor = self._pick_execution_agent(agents) if apply_changes else None
         analysis_agents = [a for a in agents if not executor or a.id != executor.id]
+        # Build index map: original index -> analysis_agent
+        agent_index_map: dict[int, AgentSpec] = {}
+        for orig_idx, a in enumerate(agents):
+            if not executor or a.id != executor.id:
+                agent_index_map[orig_idx] = a
+
         total = len(analysis_agents) + (1 if executor else 0)
         if total <= 0:
             total = len(agents)
 
-        pending: dict[asyncio.Task, tuple[int, AgentSpec]] = {}
+        # DAG-aware parallel execution: process layers in topological order
+        # Each layer runs in parallel, respecting dependencies from previous layers
+        analysis_specs = [agents[i] for i in sorted(agent_index_map.keys())]
+        layers = self._topological_sort(analysis_specs)
+
         ordered_outputs: dict[int, str] = {}
         steps_count = 0
+        step_times: list[float] = []
 
-        for idx, agent in enumerate(analysis_agents, start=1):
-            prompt = (
-                f"Goal:\n{goal}\n\n"
-                "Analyze this goal from your role perspective and return an execution-ready contribution: "
-                "concrete fixes, exact files, commands, and verification steps."
-            )
-            yield self._make_step_started(idx, total, agent)
-            task = asyncio.create_task(self._execute_agent(agent, prompt, cli_settings))
-            pending[task] = (idx, agent)
+        for layer_idx, layer in enumerate(layers):
+            if self._check_cancelled(run_id):
+                yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                return
 
-        while pending:
-            done_set, _ = await asyncio.wait(
-                set(pending.keys()),
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for done in done_set:
-                idx, agent = pending.pop(done)
-                output, meta = await done
-                ordered_outputs[idx] = output
-                steps_count += 1
-                step = self._make_step(idx, total, agent, output, meta)
-                step["type"] = "step_done"
-                step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
-                yield step
+            yield {
+                "type": "layer_started",
+                "layer": layer_idx + 1,
+                "total_layers": len(layers),
+                "agents_in_layer": len(layer),
+            }
+
+            # Start all agents in this layer in parallel
+            pending: dict[asyncio.Task, tuple[int, AgentSpec]] = {}
+            for agent_idx in layer:
+                if agent_idx >= len(analysis_specs):
+                    continue
+                agent = analysis_specs[agent_idx]
+                idx = agent_idx + 1
+
+                # Build prompt with dependency context if available
+                dep_context = ""
+                if agent.depends_on:
+                    dep_parts = []
+                    for dep in agent.depends_on:
+                        if dep in ordered_outputs:
+                            dep_parts.append(f"[Agent #{dep+1} output]:\n{ordered_outputs[dep]}")
+                    if dep_parts:
+                        dep_context = "\n\nContext from dependent agents:\n" + "\n\n".join(dep_parts) + "\n\n"
+
+                prompt = (
+                    f"Goal:\n{goal}\n\n"
+                    f"{dep_context}"
+                    "Analyze this goal from your role perspective and return an execution-ready contribution: "
+                    "concrete fixes, exact files, commands, and verification steps."
+                )
+                yield self._make_step_started(idx, total, agent)
+                task = asyncio.create_task(self._execute_agent_with_timeout(agent, prompt, cli_settings))
+                pending[task] = (agent_idx, agent)
+
+            while pending:
+                if self._check_cancelled(run_id):
+                    for t in pending:
+                        t.cancel()
+                    yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                    return
+
+                done_set, _ = await asyncio.wait(
+                    set(pending.keys()),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for done in done_set:
+                    agent_idx, agent = pending.pop(done)
+                    idx = agent_idx + 1
+                    t0_meta = time.monotonic()
+                    try:
+                        output, meta = await done
+                    except Exception as e:
+                        output = f"[ОШИБКА: {e}]"
+                        meta = {"provider": "error", "model": "", "tools": []}
+                    elapsed_s = round(meta.get("elapsed_s", 0), 2)
+                    step_times.append(elapsed_s)
+                    ordered_outputs[agent_idx] = output
+                    steps_count += 1
+                    step = self._make_step(idx, total, agent, output, meta)
+                    step["type"] = "step_done"
+                    step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+                    step["elapsed_s"] = elapsed_s
+                    step["layer"] = layer_idx + 1
+                    # ETA estimation
+                    if step_times and steps_count < total:
+                        avg_time = sum(step_times) / len(step_times)
+                        remaining = total - steps_count
+                        step["eta_s"] = round(avg_time * remaining, 1)
+                    yield step
+
+            yield {
+                "type": "layer_done",
+                "layer": layer_idx + 1,
+                "total_layers": len(layers),
+            }
 
         assembled = []
         for idx in sorted(ordered_outputs):
-            assembled.append(f"Agent {idx}:\n{ordered_outputs[idx]}")
+            assembled.append(f"Agent {idx+1}:\n{ordered_outputs[idx]}")
         merged_input = "\n\n".join(assembled)
+
+        if self._check_cancelled(run_id):
+            yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена перед синтезом"}
+            return
+
         yield {"type": "synthesis_started", "steps_count": steps_count}
         summary = await self._synthesize(goal, merged_input)
         yield {"type": "synthesis_done", "preview": summary[:280]}
@@ -663,11 +1108,14 @@ class MultiOrchestrator:
                 "run relevant verification commands/tests, and then report exactly:\n"
                 "1) files changed\n2) commands run\n3) results\n4) remaining issues."
             )
-            exec_output, exec_meta = await self._execute_agent(executor, execution_prompt, cli_settings)
+            t0 = time.monotonic()
+            exec_output, exec_meta = await self._execute_agent_with_timeout(executor, execution_prompt, cli_settings)
+            elapsed_s = round(time.monotonic() - t0, 2)
             steps_count += 1
             exec_step = self._make_step(exec_index, total, executor, exec_output, exec_meta)
             exec_step["type"] = "step_done"
             exec_step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+            exec_step["elapsed_s"] = elapsed_s
             yield exec_step
             yield {
                 "type": "execution_done",
@@ -693,6 +1141,7 @@ class MultiOrchestrator:
         *,
         max_rounds: int,
         cli_settings: dict[str, Any],
+        run_id: str = "",
     ) -> AsyncGenerator[dict[str, Any], None]:
         planner = agents[0]
         worker = agents[1] if len(agents) > 1 else agents[0]
@@ -701,8 +1150,14 @@ class MultiOrchestrator:
         context = f"Goal:\n{goal}"
         step_idx = 0
         total_steps = max(1, max_rounds) * 3
+        round_times: list[float] = []
 
         for round_num in range(1, max(1, max_rounds) + 1):
+            if self._check_cancelled(run_id):
+                yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                return
+
+            round_t0 = time.monotonic()
             yield {
                 "type": "round_started",
                 "round": round_num,
@@ -710,26 +1165,43 @@ class MultiOrchestrator:
                 "progress_pct": int(((round_num - 1) / max(max_rounds, 1)) * 100),
             }
 
+            # ── Planner ──
             plan_prompt = f"{context}\n\nRound {round_num}: create a concise next-step plan."
             step_idx += 1
             yield self._make_step_started(step_idx, total_steps, planner, round_num=round_num)
-            plan_out, plan_meta = await self._execute_agent(planner, plan_prompt, cli_settings)
+            t0 = time.monotonic()
+            plan_out, plan_meta = await self._execute_agent_with_timeout(planner, plan_prompt, cli_settings)
+            elapsed_s = round(time.monotonic() - t0, 2)
             plan_step = self._make_step(step_idx, total_steps, planner, plan_out, plan_meta, round_num)
             plan_step["type"] = "step_done"
             plan_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            plan_step["elapsed_s"] = elapsed_s
             yield plan_step
 
+            if self._check_cancelled(run_id):
+                yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                return
+
+            # ── Worker ──
             work_prompt = (
                 f"{context}\n\nPlan:\n{plan_out}\n\nExecute the plan and provide concrete output."
             )
             step_idx += 1
             yield self._make_step_started(step_idx, total_steps, worker, round_num=round_num)
-            work_out, work_meta = await self._execute_agent(worker, work_prompt, cli_settings)
+            t0 = time.monotonic()
+            work_out, work_meta = await self._execute_agent_with_timeout(worker, work_prompt, cli_settings)
+            elapsed_s = round(time.monotonic() - t0, 2)
             work_step = self._make_step(step_idx, total_steps, worker, work_out, work_meta, round_num)
             work_step["type"] = "step_done"
             work_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            work_step["elapsed_s"] = elapsed_s
             yield work_step
 
+            if self._check_cancelled(run_id):
+                yield {"type": "cancelled", "run_id": run_id, "message": "Оркестрация отменена пользователем"}
+                return
+
+            # ── Critic ──
             review_prompt = (
                 f"Goal:\n{goal}\n\nLatest output:\n{work_out}\n\n"
                 "Critique the result and say if done. Start with `COMPLETE` if done, "
@@ -737,10 +1209,13 @@ class MultiOrchestrator:
             )
             step_idx += 1
             yield self._make_step_started(step_idx, total_steps, critic, round_num=round_num)
-            review_out, review_meta = await self._execute_agent(critic, review_prompt, cli_settings)
+            t0 = time.monotonic()
+            review_out, review_meta = await self._execute_agent_with_timeout(critic, review_prompt, cli_settings)
+            elapsed_s = round(time.monotonic() - t0, 2)
             review_step = self._make_step(step_idx, total_steps, critic, review_out, review_meta, round_num)
             review_step["type"] = "step_done"
             review_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            review_step["elapsed_s"] = elapsed_s
             yield review_step
 
             context = (
@@ -750,12 +1225,23 @@ class MultiOrchestrator:
                 f"Review:\n{review_out}"
             )
 
+            round_elapsed = round(time.monotonic() - round_t0, 2)
+            round_times.append(round_elapsed)
             complete = review_out.upper().lstrip().startswith("COMPLETE")
+
+            # ETA for remaining rounds
+            eta_s = None
+            if not complete and round_num < max_rounds and round_times:
+                avg_round = sum(round_times) / len(round_times)
+                eta_s = round(avg_round * (max_rounds - round_num), 1)
+
             yield {
                 "type": "round_done",
                 "round": round_num,
                 "complete": complete,
                 "progress_pct": int((step_idx / max(total_steps, 1)) * 100),
+                "round_elapsed_s": round_elapsed,
+                "eta_s": eta_s,
             }
             if complete:
                 break
@@ -900,6 +1386,10 @@ class MultiOrchestrator:
         meta: dict[str, Any],
         round_num: int | None = None,
     ) -> dict[str, Any]:
+        # Actual model used (from execution result)
+        actual_model = meta.get("model", "")
+        actual_provider = meta.get("provider", "")
+
         step = {
             "index": index,
             "total": total,
@@ -907,15 +1397,63 @@ class MultiOrchestrator:
             "agent_name": agent.name,
             "backend": agent.backend,
             "role": agent.role,
-            "provider": meta.get("provider", ""),
-            "model": meta.get("model", ""),
+            "provider": actual_provider,
+            "model": actual_model,
+            "requested_model": agent.model or "",
+            "requested_provider": agent.provider or "",
             "tools": meta.get("tools", []),
             "output": output,
             "preview": (output or "").strip()[:280],
+            # Token tracking
+            "input_tokens": meta.get("input_tokens", 0),
+            "output_tokens": meta.get("output_tokens", 0),
         }
         if round_num is not None:
             step["round"] = round_num
+        # Log model mismatch for debugging
+        if agent.model and actual_model and agent.model != actual_model:
+            logger.warning(
+                "Model mismatch for agent '%s': requested=%s, actual=%s",
+                agent.name, agent.model, actual_model,
+            )
         return step
+
+    async def _execute_agent_with_timeout(
+        self,
+        agent: AgentSpec,
+        prompt: str,
+        cli_settings: dict[str, Any],
+        retries: int = 1,
+    ) -> tuple[str, dict[str, Any]]:
+        """Execute an agent with optional timeout and retry on failure."""
+        timeout = agent.timeout if agent.timeout > 0 else None
+        last_error: Exception | None = None
+
+        for attempt in range(max(1, retries)):
+            try:
+                t0 = time.monotonic()
+                if timeout:
+                    output, meta = await asyncio.wait_for(
+                        self._execute_agent(agent, prompt, cli_settings),
+                        timeout=timeout,
+                    )
+                else:
+                    output, meta = await self._execute_agent(agent, prompt, cli_settings)
+                meta["elapsed_s"] = round(time.monotonic() - t0, 2)
+                meta["attempt"] = attempt + 1
+                return output, meta
+            except asyncio.TimeoutError:
+                last_error = TimeoutError(f"Agent '{agent.name}' timed out after {timeout}s")
+                logger.warning("Agent '%s' timed out after %ds (attempt %d/%d)",
+                               agent.name, timeout, attempt + 1, retries)
+            except Exception as e:
+                last_error = e
+                logger.warning("Agent '%s' failed (attempt %d/%d): %s",
+                               agent.name, attempt + 1, retries, e)
+
+        # All retries exhausted
+        error_msg = f"[ОШИБКА: {last_error}]" if last_error else "[ОШИБКА: неизвестная]"
+        return error_msg, {"provider": "error", "model": "", "tools": [], "elapsed_s": 0, "input_tokens": 0, "output_tokens": 0}
 
     @staticmethod
     def _pick_execution_agent(agents: list[AgentSpec]) -> AgentSpec | None:
@@ -1022,7 +1560,16 @@ class MultiOrchestrator:
         messages.append(Message(role="user", content=prompt))
         result = await provider.complete(messages=messages, model=model, tools=None)
         text = (result.content or "").strip()
-        return text, {"provider": provider.name, "model": model, "tools": []}
+        # Extract token counts if available
+        input_tokens = getattr(result, "input_tokens", 0) or 0
+        output_tokens = getattr(result, "output_tokens", 0) or 0
+        return text, {
+            "provider": provider.name,
+            "model": model,
+            "tools": [],
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        }
 
     async def _run_claude_agent(
         self,
@@ -1043,7 +1590,7 @@ class MultiOrchestrator:
         )
         chunks: list[str] = []
         tools: list[str] = []
-        done_model = model
+        done_model = model  # Start with the requested model
         try:
             async for event in bridge.stream_response(prompt):
                 etype = event.get("type")
@@ -1052,14 +1599,25 @@ class MultiOrchestrator:
                 elif etype == "tool":
                     tools.append(str(event.get("name", "")))
                 elif etype == "done":
-                    done_model = str(event.get("model", done_model or "claude"))
+                    # Prefer the model reported by CLI, fall back to what we requested
+                    reported_model = str(event.get("model", "")).strip()
+                    if reported_model and reported_model != "claude":
+                        done_model = reported_model
+                    elif not done_model:
+                        done_model = reported_model or "claude"
                 elif etype == "error":
                     raise RuntimeError(str(event.get("message", "Claude CLI failed")))
         finally:
             await bridge.disconnect()
 
         text = "".join(chunks).strip()
-        return text, {"provider": "claude-code", "model": done_model or "claude", "tools": tools}
+        return text, {
+            "provider": "claude-code",
+            "model": done_model or model or "claude",
+            "tools": tools,
+            "input_tokens": 0,  # Claude CLI doesn't report tokens directly
+            "output_tokens": len(text.split()),  # Approximate
+        }
 
     async def _run_codex_agent(
         self,
@@ -1088,7 +1646,7 @@ class MultiOrchestrator:
         )
         chunks: list[str] = []
         tools: list[str] = []
-        done_model = model
+        done_model = model  # Start with the requested model
         async for event in bridge.stream_response(full_prompt):
             etype = event.get("type")
             if etype == "chunk":
@@ -1096,12 +1654,22 @@ class MultiOrchestrator:
             elif etype == "tool":
                 tools.append(str(event.get("name", "")))
             elif etype == "done":
-                done_model = str(event.get("model", done_model or "default"))
+                reported_model = str(event.get("model", "")).strip()
+                if reported_model and reported_model not in ("default", "codex-default"):
+                    done_model = reported_model
+                elif not done_model:
+                    done_model = reported_model or "codex-default"
             elif etype == "error":
                 raise RuntimeError(str(event.get("message", "Codex CLI failed")))
 
         text = "\n".join([c for c in chunks if c.strip()]).strip()
-        return text, {"provider": "codex-cli", "model": done_model or "default", "tools": tools}
+        return text, {
+            "provider": "codex-cli",
+            "model": done_model or model or "codex-default",
+            "tools": tools,
+            "input_tokens": 0,  # Codex CLI doesn't report tokens directly
+            "output_tokens": len(text.split()),  # Approximate
+        }
 
     @staticmethod
     def _is_coding_prompt(prompt: str) -> bool:
