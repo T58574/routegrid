@@ -661,6 +661,16 @@ def create_web_app(
                 session_id = str(msg.get("session_id", "") or "").strip()
                 run_id = str(msg.get("run_id") or uuid.uuid4())
                 max_rounds = msg.get("max_rounds", 3)
+                apply_changes_raw = msg.get("apply_changes", False)
+                if isinstance(apply_changes_raw, bool):
+                    apply_changes = apply_changes_raw
+                else:
+                    apply_changes = str(apply_changes_raw).strip().lower() in {
+                        "1",
+                        "true",
+                        "yes",
+                        "on",
+                    }
                 try:
                     max_rounds = int(max_rounds)
                 except Exception:
@@ -695,6 +705,7 @@ def create_web_app(
                             "run_id": run_id,
                             "session_id": session_id or None,
                             "mode": mode,
+                            "apply_changes": apply_changes,
                         }
                     )
                 )
@@ -715,6 +726,7 @@ def create_web_app(
                     goal=goal,
                     agents=agents if isinstance(agents, list) else [],
                     max_rounds=max_rounds,
+                    apply_changes=apply_changes,
                     cli_settings=cli_settings,
                     run_id=run_id,
                 ):
@@ -931,6 +943,16 @@ def create_web_app(
         session_id = str(body.get("session_id", "") or "").strip()
         run_id = str(body.get("run_id") or uuid.uuid4())
         max_rounds = body.get("max_rounds", 3)
+        apply_changes_raw = body.get("apply_changes", False)
+        if isinstance(apply_changes_raw, bool):
+            apply_changes = apply_changes_raw
+        else:
+            apply_changes = str(apply_changes_raw).strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
         try:
             max_rounds = int(max_rounds)
         except Exception:
@@ -976,6 +998,7 @@ def create_web_app(
             goal=goal,
             agents=agents if isinstance(agents, list) else [],
             max_rounds=max_rounds,
+            apply_changes=apply_changes,
             cli_settings=cli_settings,
             run_id=run_id,
         ):
@@ -1006,6 +1029,7 @@ def create_web_app(
             "ok": True,
             "run_id": run_id,
             "session_id": session_id or None,
+            "apply_changes": apply_changes,
             "steps": steps,
             "result": final_event,
         }

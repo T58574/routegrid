@@ -58,6 +58,20 @@
     margin-top: 8px;
 }
 
+.orch-exec-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.orch-exec-toggle input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+}
+
 .orch-actions {
     display: flex;
     gap: 8px;

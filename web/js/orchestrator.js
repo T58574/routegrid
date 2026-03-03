@@ -37,6 +37,7 @@ window.NexusOrchestrator = (function() {
                             '<div><label class="orch-label">Mode</label><select id="orch-mode" class="crud-input"><option value="task_chain">Task Chain</option><option value="pipeline">Pipeline</option><option value="orchestration">Orchestration</option><option value="agentic_loop">Agentic Loop</option></select></div>' +
                             '<div><label class="orch-label">Rounds</label><input id="orch-rounds" class="crud-input" type="number" min="1" max="10" value="3" /></div>' +
                         '</div>' +
+                        '<label class="orch-exec-toggle"><input id="orch-apply" type="checkbox" checked /> Execute code changes in workspace</label>' +
                         '<div class="orch-card-subtitle">Agents</div>' +
                         '<div id="orch-agents" class="orch-agents"></div>' +
                         '<div class="orch-actions"><button id="orch-add-agent" class="crud-btn-cancel">Add Agent</button><button id="orch-run-btn" class="crud-btn-submit">Run</button><button id="orch-clear-btn" class="crud-btn-cancel">Clear</button></div>' +
@@ -104,6 +105,7 @@ window.NexusOrchestrator = (function() {
         _on('orch-goal', 'input', _onGoalInput);
         _on('orch-mode', 'change', _saveDraft);
         _on('orch-rounds', 'change', _saveDraft);
+        _on('orch-apply', 'change', _saveDraft);
     }
 
     var _recTimer = null;
@@ -229,6 +231,7 @@ window.NexusOrchestrator = (function() {
             mode: _val('orch-mode') || 'task_chain',
             goal: goal,
             max_rounds: _rounds(),
+            apply_changes: !!_checked('orch-apply'),
             agents: _agents.map(function(a) { return { id: a.id || _id(), name: a.name || 'Agent', backend: a.backend || 'provider_api', role: a.role || 'analyst', provider: a.provider || '', model: a.model || '', system_prompt: a.system_prompt || '' }; }),
         };
         _saveDraft();
@@ -265,13 +268,29 @@ window.NexusOrchestrator = (function() {
             _hint('Run in progress...');
             return _timeline(m);
         }
-        if (t === 'step_started') { _state.activeAgent = m.agent_id || ''; _renderFlow(); _hint('Running: ' + (m.agent_name || 'Agent')); return _timeline(m); }
+        if (t === 'step_started') {
+            if (typeof m.total === 'number' && m.total > 0) _state.stepsTotal = m.total;
+            _state.activeAgent = m.agent_id || '';
+            _kpis();
+            _renderFlow();
+            _hint('Running: ' + (m.agent_name || 'Agent'));
+            return _timeline(m);
+        }
         if (t === 'step_done') {
+            if (typeof m.total === 'number' && m.total > 0) _state.stepsTotal = m.total;
             _state.stepsDone += 1;
             if (m.agent_id) _state.doneAgents[m.agent_id] = true;
             _state.activeAgent = '';
             _progress(m.progress_pct);
             _renderFlow();
+            return _timeline(m);
+        }
+        if (t === 'execution_started') {
+            _hint('Executing changes in workspace...');
+            return _timeline(m);
+        }
+        if (t === 'execution_done') {
+            _hint('Execution step completed');
             return _timeline(m);
         }
         if (t === 'round_started' || t === 'round_done' || t === 'synthesis_started' || t === 'synthesis_done') return _timeline(m);
@@ -310,13 +329,15 @@ window.NexusOrchestrator = (function() {
         var t = e.type || '';
         if (t === 'socket') return e.message || 'Socket';
         if (t === 'run_accepted') return 'Run accepted';
-        if (t === 'run_started') return 'Run started (' + (e.mode || 'unknown') + ')';
+        if (t === 'run_started') return 'Run started (' + (e.mode || 'unknown') + (e.apply_changes ? ', execute' : ', plan-only') + ')';
         if (t === 'step_started') return 'Worker started: ' + (e.agent_name || 'Agent');
         if (t === 'step_done') return 'Worker done: ' + (e.agent_name || 'Agent');
         if (t === 'round_started') return 'Round ' + (e.round || '?') + ' started';
         if (t === 'round_done') return 'Round ' + (e.round || '?') + (e.complete ? ' complete' : ' done');
         if (t === 'synthesis_started') return 'Synthesis started';
         if (t === 'synthesis_done') return 'Synthesis done';
+        if (t === 'execution_started') return 'Execution started: ' + (e.agent_name || 'Executor');
+        if (t === 'execution_done') return 'Execution finished: ' + (e.agent_name || 'Executor');
         if (t === 'run_done') return 'Run completed';
         if (t === 'error') return 'Error';
         return t || 'event';
@@ -325,6 +346,7 @@ window.NexusOrchestrator = (function() {
         if (e.type === 'step_started') return (e.role || 'worker') + ' via ' + (e.backend || '?');
         if (e.type === 'step_done') return _short(e.preview || '', 160);
         if (e.type === 'run_done') return 'steps: ' + (e.steps_count || 0);
+        if (e.type === 'execution_done') return _short(e.preview || '', 160);
         if (e.type === 'error') return e.message || '';
         return '';
     }
@@ -423,17 +445,28 @@ window.NexusOrchestrator = (function() {
             if (d.goal != null) _setVal('orch-goal', d.goal);
             if (d.mode != null) _setVal('orch-mode', d.mode);
             if (d.rounds != null) _setVal('orch-rounds', d.rounds);
+            if (d.apply_changes != null) _setChecked('orch-apply', !!d.apply_changes);
             if (Array.isArray(d.agents) && d.agents.length) _agents = d.agents;
         } catch (e) {}
     }
     function _saveDraft() {
-        try { localStorage.setItem('nexus_orchestrator_draft', JSON.stringify({ goal: _val('orch-goal') || '', mode: _val('orch-mode') || 'task_chain', rounds: _val('orch-rounds') || '3', agents: _agents })); } catch (e) {}
+        try {
+            localStorage.setItem('nexus_orchestrator_draft', JSON.stringify({
+                goal: _val('orch-goal') || '',
+                mode: _val('orch-mode') || 'task_chain',
+                rounds: _val('orch-rounds') || '3',
+                apply_changes: _checked('orch-apply'),
+                agents: _agents,
+            }));
+        } catch (e) {}
     }
 
     function _on(id, ev, fn) { var node = _el(id); if (node) node.addEventListener(ev, fn); }
     function _el(id) { return document.getElementById(id); }
     function _val(id) { var n = _el(id); return n ? n.value : ''; }
+    function _checked(id) { var n = _el(id); return !!(n && n.checked); }
     function _setVal(id, v) { var n = _el(id); if (n) n.value = v; }
+    function _setChecked(id, v) { var n = _el(id); if (n) n.checked = !!v; }
     function _setText(id, t) { var n = _el(id); if (n) n.textContent = t; }
     function _opt(v, l, c) { var s = String(v) === String(c) ? ' selected' : ''; return '<option value="' + _esc(v) + '"' + s + '>' + _esc(l) + '</option>'; }
     function _esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

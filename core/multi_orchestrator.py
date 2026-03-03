@@ -229,6 +229,7 @@ class MultiOrchestrator:
         goal: str,
         agents: list[dict[str, Any]],
         max_rounds: int = 3,
+        apply_changes: bool = False,
         cli_settings: dict[str, Any] | None = None,
         run_id: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
@@ -254,6 +255,7 @@ class MultiOrchestrator:
             "goal": goal,
             "agents": len(agent_specs),
             "max_rounds": max_rounds,
+            "apply_changes": bool(apply_changes),
             "started_at": started_at,
         }
 
@@ -266,7 +268,12 @@ class MultiOrchestrator:
         elif mode == "pipeline":
             stream = self._run_pipeline_stream(goal, agent_specs, cli_cfg)
         elif mode == "orchestration":
-            stream = self._run_orchestration_stream(goal, agent_specs, cli_cfg)
+            stream = self._run_orchestration_stream(
+                goal,
+                agent_specs,
+                cli_cfg,
+                apply_changes=bool(apply_changes),
+            )
         else:
             stream = self._run_agentic_loop_stream(
                 goal,
@@ -361,16 +368,24 @@ class MultiOrchestrator:
         goal: str,
         agents: list[AgentSpec],
         cli_settings: dict[str, Any],
+        *,
+        apply_changes: bool = False,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        total = len(agents)
+        executor = self._pick_execution_agent(agents) if apply_changes else None
+        analysis_agents = [a for a in agents if not executor or a.id != executor.id]
+        total = len(analysis_agents) + (1 if executor else 0)
+        if total <= 0:
+            total = len(agents)
+
         pending: dict[asyncio.Task, tuple[int, AgentSpec]] = {}
         ordered_outputs: dict[int, str] = {}
         steps_count = 0
 
-        for idx, agent in enumerate(agents, start=1):
+        for idx, agent in enumerate(analysis_agents, start=1):
             prompt = (
                 f"Goal:\n{goal}\n\n"
-                "Analyze this goal from your role perspective and produce your best contribution."
+                "Analyze this goal from your role perspective and return an execution-ready contribution: "
+                "concrete fixes, exact files, commands, and verification steps."
             )
             yield self._make_step_started(idx, total, agent)
             task = asyncio.create_task(self._execute_agent(agent, prompt, cli_settings))
@@ -398,7 +413,49 @@ class MultiOrchestrator:
         yield {"type": "synthesis_started", "steps_count": steps_count}
         summary = await self._synthesize(goal, merged_input)
         yield {"type": "synthesis_done", "preview": summary[:280]}
-        yield {"type": "mode_done", "final_output": summary, "steps_count": steps_count}
+
+        final_output = summary
+        if executor:
+            exec_index = steps_count + 1
+            yield {
+                "type": "execution_started",
+                "index": exec_index,
+                "total": total,
+                "agent_id": executor.id,
+                "agent_name": executor.name,
+                "backend": executor.backend,
+                "role": executor.role,
+            }
+            yield self._make_step_started(exec_index, total, executor)
+            execution_prompt = (
+                f"Goal:\n{goal}\n\n"
+                f"Synthesized implementation plan:\n{summary}\n\n"
+                "You are the execution agent in a real workspace. Apply the required changes directly to files, "
+                "run relevant verification commands/tests, and then report exactly:\n"
+                "1) files changed\n2) commands run\n3) results\n4) remaining issues."
+            )
+            exec_output, exec_meta = await self._execute_agent(executor, execution_prompt, cli_settings)
+            steps_count += 1
+            exec_step = self._make_step(exec_index, total, executor, exec_output, exec_meta)
+            exec_step["type"] = "step_done"
+            exec_step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+            yield exec_step
+            yield {
+                "type": "execution_done",
+                "index": exec_index,
+                "total": total,
+                "agent_id": executor.id,
+                "agent_name": executor.name,
+                "preview": (exec_output or "").strip()[:280],
+            }
+            final_output = (
+                "Implementation Plan:\n"
+                f"{summary}\n\n"
+                "Execution Report:\n"
+                f"{exec_output}"
+            ).strip()
+
+        yield {"type": "mode_done", "final_output": final_output, "steps_count": steps_count}
 
     async def _run_agentic_loop_stream(
         self,
@@ -630,6 +687,16 @@ class MultiOrchestrator:
         if round_num is not None:
             step["round"] = round_num
         return step
+
+    @staticmethod
+    def _pick_execution_agent(agents: list[AgentSpec]) -> AgentSpec | None:
+        for agent in agents:
+            if agent.backend in {"codex_cli", "claude_code_cli"}:
+                return agent
+        for agent in agents:
+            if agent.role == "builder":
+                return agent
+        return None
 
     def _make_step_started(
         self,
