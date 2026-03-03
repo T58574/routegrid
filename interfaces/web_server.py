@@ -1051,6 +1051,14 @@ def create_web_app(
         }
 
     # ── Weather widget ────────────────────────────────────────────────────────
+    def _wind_direction_abbr(deg: float | int | None) -> str:
+        """Convert wind direction degrees to compass abbreviation."""
+        if deg is None:
+            return "?"
+        dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+        return dirs[round(deg / 22.5) % 16]
+    
     _wttr_cache: dict = {}
 
     @app.get("/api/weather")
@@ -1059,20 +1067,7 @@ def create_web_app(
         request: Request = None,
         _=Depends(auth_dep),
     ):
-        target_city = city
-        if not target_city:
-            try:
-                client_ip = request.client.host if request else "127.0.0.1"
-                if client_ip in ("127.0.0.1", "::1"):
-                    target_city = getattr(orchestrator.config, "default_city", "Moscow")
-                else:
-                    async with httpx.AsyncClient(timeout=5) as hc:
-                        geo = await hc.get(
-                            f"http://ip-api.com/json/{client_ip}?fields=city"
-                        )
-                        target_city = geo.json().get("city") or "Moscow"
-            except Exception:
-                target_city = "Moscow"
+        target_city = city or "Yekaterinburg"
 
         cache_key = target_city.lower().strip()
         cached = _wttr_cache.get(cache_key)
@@ -1080,31 +1075,65 @@ def create_web_app(
             return cached["data"]
 
         try:
-            async with httpx.AsyncClient(
-                timeout=10, headers={"User-Agent": "NEXUS/2.0"}
-            ) as hc:
-                resp = await hc.get(f"https://wttr.in/{target_city}?format=j1")
-                resp.raise_for_status()
-                raw = resp.json()
-            cur = raw["current_condition"][0]
-            area = raw.get("nearest_area", [{}])[0]
-            area_name = area.get("areaName", [{}])[0].get("value", target_city)
-            country = area.get("country", [{}])[0].get("value", "")
+            async with httpx.AsyncClient(timeout=10) as hc:
+                # Geocode city name to coordinates
+                geo_resp = await hc.get(
+                    "https://geocoding-api.open-meteo.com/v1/search",
+                    params={"name": target_city, "count": 1, "language": "en", "format": "json"}
+                )
+                geo_resp.raise_for_status()
+                geo_data = geo_resp.json()
+                
+                if not geo_data.get("results"):
+                    raise ValueError(f"City '{target_city}' not found")
+                
+                location = geo_data["results"][0]
+                lat, lon = location["latitude"], location["longitude"]
+                display_name = f"{location.get('name', target_city)}, {location.get('country', '')}"
+                
+                # Get weather data from Open-Meteo
+                weather_resp = await hc.get(
+                    "https://api.open-meteo.com/v1/forecast",
+                    params={
+                        "latitude": lat,
+                        "longitude": lon,
+                        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m",
+                        "timezone": "auto",
+                    }
+                )
+                weather_resp.raise_for_status()
+                weather_data = weather_resp.json()
+            
+            cur = weather_data["current"]
+            
+            # WMO weather code descriptions
+            wmo_descriptions = {
+                0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+                45: "Foggy", 48: "Rime fog", 51: "Light drizzle", 53: "Drizzle",
+                55: "Dense drizzle", 61: "Slight rain", 63: "Moderate rain", 65: "Heavy rain",
+                71: "Slight snow", 73: "Moderate snow", 75: "Heavy snow", 80: "Rain showers",
+                81: "Moderate showers", 82: "Heavy showers", 95: "Thunderstorm",
+            }
+            
+            weather_code = int(cur.get("weather_code", 0))
+            description = wmo_descriptions.get(weather_code, f"Code {weather_code}")
+            
             result = {
-                "city": f"{area_name}, {country}" if country else area_name,
-                "temp_c": int(cur["temp_C"]),
-                "feels_like_c": int(cur["FeelsLikeC"]),
-                "description": cur["weatherDesc"][0]["value"],
-                "weather_code": cur["weatherCode"],
-                "humidity": int(cur["humidity"]),
-                "wind_kmph": int(cur["windspeedKmph"]),
-                "wind_dir": cur.get("winddir16Point", ""),
+                "city": display_name,
+                "temp_c": round(cur["temperature_2m"]),
+                "feels_like_c": round(cur["apparent_temperature"]),
+                "description": description,
+                "weather_code": weather_code,
+                "humidity": int(cur["relative_humidity_2m"]),
+                "wind_kmph": round(cur["wind_speed_10m"] * 3.6),
+                "wind_dir": _wind_direction_abbr(cur.get("wind_direction_10m", 0)),
+                "cloud_cover": int(cur.get("cloud_cover", 0)),
             }
             _wttr_cache[cache_key] = {"ts": datetime.now(), "data": result}
             return result
         except Exception as e:
             logger.warning(f"Weather widget fetch failed: {e}")
-            raise HTTPException(status_code=503, detail="Weather service unavailable")
+            raise HTTPException(status_code=503, detail=f"Weather service unavailable: {e}")
 
     # ── Daily briefing ───────────────────────────────────────────────────────
 
