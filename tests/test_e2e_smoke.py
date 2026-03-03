@@ -7,15 +7,12 @@ offline with mocked LLM providers and network calls.
 Run with: pytest tests/test_e2e_smoke.py -v
 """
 
-import asyncio
-import json
 import os
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiosqlite
-import pytest
 import pytest_asyncio
 
 # Ensure project root is on sys.path (conftest.py does this too, but be explicit)
@@ -497,7 +494,7 @@ class _MockProvider:
 
 
 # Import after path setup
-from providers.base import TaskType, CompletionResult, BaseProvider
+from providers.base import TaskType, CompletionResult  # noqa: E402
 
 
 # ===================================================================
@@ -517,10 +514,6 @@ class TestStartupImports:
         from core.context import ConversationContext
         from core.orchestrator import Orchestrator
         from core.soul import SoulEngine
-        from core.skills import SkillRouter
-        from core.hooks import HookManager
-        from core.pipelines import PipelineEngine
-        from core.session import StateTracker
         assert ProviderRouter is not None
         assert ConversationContext is not None
         assert Orchestrator is not None
@@ -530,25 +523,18 @@ class TestStartupImports:
         from memory.manager import MemoryManager
         from memory.core_memory import CoreMemoryManager
         from memory.fact_store import FactStore
-        from memory.storage import get_backend
-        from memory.db import get_connection, init_db, close_pool
         assert MemoryManager is not None
         assert CoreMemoryManager is not None
         assert FactStore is not None
 
     def test_import_symbiont_modules(self):
         from symbiont.engine import SymbiontEngine
-        from symbiont.habits import HabitTracker
-        from symbiont.briefing import BriefingGenerator
-        from symbiont.feeds import ContentFeedManager, ContentFeed
-        from symbiont.sources.stoic_quotes import StoicQuoteFeed
-        from symbiont.sources.nasa_apod import NasaApodFeed
-        from symbiont.sources.lichess_puzzle import LichessPuzzleFeed
+        from symbiont.feeds import ContentFeedManager
         assert SymbiontEngine is not None
         assert ContentFeedManager is not None
 
     def test_import_interfaces(self):
-        from interfaces.web_server import create_web_app, set_soul_refs
+        from interfaces.web_server import create_web_app
         assert create_web_app is not None
 
     def test_import_tools(self):
@@ -564,7 +550,6 @@ class TestStartupImports:
 
     def test_import_providers(self):
         from providers.base import TaskType, CompletionResult
-        from providers.loader import load_config
         assert TaskType.CHAT is not None
         assert CompletionResult is not None
 

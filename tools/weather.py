@@ -128,7 +128,6 @@ async def _fetch_weather(city: str) -> str:
     wind_dir = _wind_direction(cur["wind_direction_10m"])
     gusts = cur["wind_gusts_10m"]
     cloud = cur["cloud_cover"]
-    precip = cur["precipitation"]
     rain = cur["rain"]
     snow = cur["snowfall"]
     desc = _wmo_desc(cur["weather_code"])

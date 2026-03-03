@@ -178,7 +178,7 @@ class GeminiProvider(BaseProvider):
         try:
             response = await asyncio.wait_for(chat.send_message_async(last_content), timeout=45)
         except asyncio.TimeoutError:
-            raise RuntimeError(f"Gemini request timed out after 45s")
+            raise RuntimeError("Gemini request timed out after 45s")
         except Exception as e:
             error_str = str(e)
             if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
@@ -194,7 +194,7 @@ class GeminiProvider(BaseProvider):
                     try:
                         response = await asyncio.wait_for(chat.send_message_async(last_content), timeout=45)
                     except asyncio.TimeoutError:
-                        raise RuntimeError(f"Gemini retry timed out after 45s")
+                        raise RuntimeError("Gemini retry timed out after 45s")
                     except Exception:
                         logger.warning("Gemini retry also failed, propagating to router")
                         raise

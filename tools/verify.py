@@ -4,8 +4,6 @@ import importlib.util
 import logging
 import py_compile
 import subprocess
-import sys
-import tempfile
 from pathlib import Path
 
 logger = logging.getLogger(__name__)

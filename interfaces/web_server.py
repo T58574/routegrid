@@ -7,7 +7,7 @@ import subprocess
 import time
 import uuid
 import httpx
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from fastapi import (
     FastAPI,
     WebSocket,
@@ -15,7 +15,6 @@ from fastapi import (
     HTTPException,
     Depends,
     Query,
-    Form,
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
@@ -25,7 +24,6 @@ from memory.db import get_connection
 from memory.graph_builder import build_session_links
 from memory.orchestrator_sessions import OrchestratorSessionStore
 from scheduler.metrics import scheduler_metrics
-from core.orchestrator import TOOL_MARKER, ACTIVITY_MARKER
 from interfaces.api.architecture import register_architecture_routes
 from interfaces.api.budget import register_budget_routes
 from interfaces.api.chat_rest import register_chat_rest_routes
@@ -37,11 +35,12 @@ from interfaces.api.macros import register_macro_routes
 from interfaces.api.logs import register_log_routes
 from interfaces.api.graph import register_graph_routes
 from interfaces.api.system import register_system_routes
-from providers.base import TaskType, Message
 from core.claude_bridge import ClaudeBridge
 from core.codex_bridge import CodexBridge
 from core.multi_orchestrator import MultiOrchestrator
 from audio.sounds import play_sound
+from tools.notes import create_note, toggle_note, update_note, archive_note, delete_note
+from tools.reminders import create_reminder, delete_reminder
 
 logger = logging.getLogger(__name__)
 
@@ -740,6 +739,7 @@ def create_web_app(
                     "codex_working_dir": codex_settings.get("working_dir", ""),
                 }
 
+                observed_steps = 0
                 async for event in app.state.multi_orchestrator.run_stream(
                     mode=mode,
                     goal=goal,
@@ -750,6 +750,8 @@ def create_web_app(
                     run_id=run_id,
                 ):
                     etype = str(event.get("type", "") or "event")
+                    if etype == "step_done":
+                        observed_steps += 1
                     event["session_id"] = session_id or None
                     await store.append_event(run_id, etype, event)
                     if etype == "run_done":
@@ -760,13 +762,31 @@ def create_web_app(
                             status="completed",
                             error_message="",
                         )
+                    elif etype == "cancelled":
+                        cancel_message = str(
+                            event.get("final_output")
+                            or event.get("message")
+                            or "orchestrator cancelled"
+                        )
+                        await store.complete_run(
+                            run_id,
+                            status="cancelled",
+                            final_output=cancel_message,
+                            steps_count=int(event.get("steps_count", observed_steps) or observed_steps),
+                            error_message=cancel_message,
+                        )
                     elif etype == "error":
+                        error_text = str(
+                            event.get("final_output")
+                            or event.get("message")
+                            or "orchestrator error"
+                        )
                         await store.complete_run(
                             run_id,
                             status="failed",
-                            final_output="",
-                            steps_count=0,
-                            error_message=str(event.get("message", "orchestrator error")),
+                            final_output=error_text,
+                            steps_count=int(event.get("steps_count", observed_steps) or observed_steps),
+                            error_message=error_text,
                         )
                     await websocket.send_text(json.dumps(event))
         except WebSocketDisconnect:
@@ -1092,15 +1112,34 @@ def create_web_app(
                     status="completed",
                     error_message="",
                 )
+            elif etype == "cancelled":
+                cancel_message = str(
+                    event.get("final_output")
+                    or event.get("message")
+                    or "orchestrator cancelled"
+                )
+                await store.complete_run(
+                    run_id,
+                    status="cancelled",
+                    final_output=cancel_message,
+                    steps_count=int(event.get("steps_count", len(steps)) or len(steps)),
+                    error_message=cancel_message,
+                )
+                return {"ok": False, "cancelled": True, "error": cancel_message, "run_id": run_id}
             elif etype == "error":
+                error_text = str(
+                    event.get("final_output")
+                    or event.get("message")
+                    or "orchestrator error"
+                )
                 await store.complete_run(
                     run_id,
                     status="failed",
-                    final_output="",
-                    steps_count=0,
-                    error_message=str(event.get("message", "orchestrator error")),
+                    final_output=error_text,
+                    steps_count=int(event.get("steps_count", len(steps)) or len(steps)),
+                    error_message=error_text,
                 )
-                return {"ok": False, "error": event.get("message", "orchestrator error")}
+                return {"ok": False, "error": error_text}
         return {
             "ok": True,
             "run_id": run_id,

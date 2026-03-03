@@ -20,7 +20,7 @@ def test_logging_setup():
     """Test that logging initializes without errors."""
     print("\n=== Testing Logging Setup ===")
     try:
-        from cli.logging_config import setup_logging, LOGS_DIR
+        from cli.logging_config import setup_logging
         
         # Clean any existing logs for testing
         test_log_dir = os.path.join(os.path.dirname(__file__), "logs")

@@ -5,7 +5,7 @@ import psutil
 from fastapi import Depends, HTTPException
 from starlette.requests import Request
 
-from providers.base import Message, TaskType
+from providers.base import Message
 from scheduler.metrics import scheduler_metrics
 
 

@@ -225,7 +225,7 @@ class HabitTracker:
 
         if not lines:
             return ""
-        return "User habits:\n" + "\n".join(f"- {l}" for l in lines)
+        return "User habits:\n" + "\n".join(f"- {line}" for line in lines)
 
     async def analyze_patterns(self):
         """Decay old patterns; delete stale low-frequency ones."""

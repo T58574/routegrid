@@ -84,7 +84,7 @@
 
 /* Shrink chat when log is open */
 .chat-page.log-open .chat-wrapper {
-    max-width: 800px;
+    max-width: min(1120px, calc(100vw - 390px));
     transition: max-width var(--transition-slow);
 }
 

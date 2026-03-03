@@ -32,6 +32,7 @@ window.NexusOrchestrator = (function() {
         totalOutputTokens: 0,
         eta_s: null,
         stepTimes: [],
+        nextCommands: [],
     };
 
     // ── Russian labels ──
@@ -83,6 +84,11 @@ window.NexusOrchestrator = (function() {
         apply: 'Применить',
         copyOutput: 'Копировать',
         copied: 'Скопировано!',
+        copyFailed: 'Не удалось скопировать',
+        nextCommandsTitle: 'Следующие шаги',
+        nextCommandsHint: 'Выберите одну из 3 команд, сгенерированных из итогового отчёта:',
+        commandSent: 'Команда отправлена в чат',
+        commandFilled: 'Команда подставлена в цель',
         filterAll: 'Все',
         filterSteps: 'Шаги',
         filterErrors: 'Ошибки',
@@ -228,6 +234,7 @@ window.NexusOrchestrator = (function() {
                             '</div>' +
                         '</div>' +
                         '<div id="orch-result" class="orch-result"></div>' +
+                        '<div id="orch-next-actions" class="orch-next-actions" style="display:none"></div>' +
                     '</div>' +
                 '</div>' +
             '</div>';
@@ -289,6 +296,13 @@ window.NexusOrchestrator = (function() {
         _on('orch-copy-btn', 'click', _copyOutput);
         _on('orch-export-btn', 'click', _exportMarkdown);
         _on('orch-history-btn', 'click', _toggleHistory);
+        _on('orch-next-actions', 'click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('.orch-next-cmd-btn') : null;
+            if (!btn) return;
+            var idx = parseInt(btn.getAttribute('data-index') || '-1', 10);
+            if (!Number.isFinite(idx) || idx < 0) return;
+            _applyNextCommand(idx);
+        });
 
         // ── Auto-scroll toggle ──
         _on('orch-autoscroll-btn', 'click', function() {
@@ -760,13 +774,44 @@ window.NexusOrchestrator = (function() {
         var pre = result.querySelector('pre');
         var text = pre ? pre.textContent : result.textContent;
         if (!text || !text.trim()) return;
-        navigator.clipboard.writeText(text).then(function() {
+        _copyText(text).then(function(ok) {
             var btn = _el('orch-copy-btn');
             if (btn) {
-                btn.textContent = _L.copied;
-                setTimeout(function() { btn.textContent = _L.copyOutput; }, 1500);
+                btn.textContent = ok ? _L.copied : _L.copyFailed;
+                setTimeout(function() { btn.textContent = _L.copyOutput; }, 1800);
             }
-        }).catch(function() {});
+        });
+    }
+
+    function _copyText(text) {
+        if (!text || !text.trim()) return Promise.resolve(false);
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(text).then(function() {
+                return true;
+            }).catch(function() {
+                return _fallbackCopy(text);
+            });
+        }
+        return Promise.resolve(_fallbackCopy(text));
+    }
+
+    function _fallbackCopy(text) {
+        try {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            area.style.left = '-9999px';
+            document.body.appendChild(area);
+            area.select();
+            area.setSelectionRange(0, area.value.length);
+            var ok = document.execCommand('copy');
+            document.body.removeChild(area);
+            return !!ok;
+        } catch (e) {
+            return false;
+        }
     }
 
     // ── Export as Markdown ──
@@ -859,7 +904,8 @@ window.NexusOrchestrator = (function() {
             _badge(_state.status);
             var evs = res.events || [];
             for (var i = 0; i < evs.length; i++) _event(evs[i].payload || {});
-            if (res.run.final_output) _result(res.run.final_output);
+            var historyOutput = res.run.final_output || res.run.error_message || '';
+            if (historyOutput) _result(historyOutput, { status: res.run.status || _state.status });
             _setRunning(false);
             _hint('📋 Загружен запуск: ' + _short(runId, 8));
         } catch (e) {
@@ -957,6 +1003,7 @@ window.NexusOrchestrator = (function() {
             _badge('cancelled');
             _hint('⏹ ' + _L.cancelled);
             _setRunning(false);
+            _result(m.final_output || m.message || '', { status: 'cancelled' });
             return _timeline(m);
         }
         if (t === 'run_started') {
@@ -1061,7 +1108,7 @@ window.NexusOrchestrator = (function() {
             _badge('completed');
             _setRunning(false);
             _hint('✅ ' + _L.completed);
-            _result(m.final_output || '');
+            _result(m.final_output || '', { status: 'completed' });
             _updateTokenKpi();
             _updateEtaKpi();
             // Play completion sound
@@ -1073,6 +1120,7 @@ window.NexusOrchestrator = (function() {
             _badge('failed');
             _hint('❌ Ошибка: ' + (m.message || 'неизвестная ошибка'));
             _setRunning(false);
+            _result(m.final_output || m.message || '', { status: 'failed' });
             _playSound('error');
             return _timeline(m);
         }
@@ -1260,10 +1308,11 @@ window.NexusOrchestrator = (function() {
 
     function _kpis() { _progress(); _setText('orch-kpi-session', _short(_state.sessionId, 10) || '-'); _setText('orch-kpi-run', _short(_state.runId, 8) || '-'); _updateTokenKpi(); _updateEtaKpi(); }
     function _hint(text) { _setText('orch-live-hint', text || ''); }
-    function _result(text) {
+    function _result(text, meta) {
         var r = _el('orch-result'); if (!r) return;
         var copyBtn = _el('orch-copy-btn');
         var exportBtn = _el('orch-export-btn');
+        var runStatus = meta && meta.status ? meta.status : _state.status;
         if (text) {
             // Render markdown if marked.js is available, otherwise plain text
             if (window.marked) {
@@ -1279,12 +1328,153 @@ window.NexusOrchestrator = (function() {
             }
             if (copyBtn) copyBtn.style.display = 'inline-block';
             if (exportBtn) exportBtn.style.display = 'inline-block';
+            _renderNextActions(text, runStatus);
         } else {
             r.innerHTML = '<div class="orch-result-empty">' + _L.noOutput + '</div>';
             if (copyBtn) copyBtn.style.display = 'none';
             if (exportBtn) exportBtn.style.display = 'none';
+            _renderNextActions('', runStatus);
         }
     }
+
+    function _renderNextActions(reportText, runStatus) {
+        var host = _el('orch-next-actions');
+        if (!host) return;
+        var commands = _buildNextCommands(reportText, runStatus);
+        _state.nextCommands = commands;
+        if (!commands.length) {
+            host.style.display = 'none';
+            host.innerHTML = '';
+            return;
+        }
+        var html = '<div class="orch-next-title">' + _esc(_L.nextCommandsTitle) + '</div>' +
+            '<div class="orch-next-hint">' + _esc(_L.nextCommandsHint) + '</div>' +
+            '<div class="orch-next-list">';
+        for (var i = 0; i < commands.length; i++) {
+            html +=
+                '<button class="orch-next-cmd-btn" data-index="' + i + '" title="' + _esc(commands[i]) + '">' +
+                    '<span class="orch-next-cmd-idx">' + (i + 1) + '</span>' +
+                    '<span class="orch-next-cmd-text">' + _esc(_short(commands[i], 180)) + '</span>' +
+                '</button>';
+        }
+        html += '</div>';
+        host.innerHTML = html;
+        host.style.display = 'block';
+    }
+
+    function _applyNextCommand(idx) {
+        var command = _state.nextCommands[idx];
+        if (!command) return;
+        if (window.NexusChat && typeof NexusChat.sendQuickAction === 'function') {
+            NexusChat.sendQuickAction(command);
+            if (typeof NexusChat.showChat === 'function') NexusChat.showChat();
+            _hint(_L.commandSent);
+            return;
+        }
+        _setVal('orch-goal', command);
+        var goal = _el('orch-goal');
+        if (goal && typeof goal.focus === 'function') goal.focus();
+        _hint(_L.commandFilled);
+    }
+
+    function _buildNextCommands(reportText, runStatus) {
+        var text = String(reportText || '').trim();
+        if (!text) return [];
+        var outcome = _classifyOutcome(text, runStatus);
+        var items = _extractReportItems(
+            text,
+            outcome === 'success' ? 4 : 6,
+            outcome === 'success' ? 'success' : 'issue'
+        );
+
+        if (outcome === 'success') {
+            var topSuccess = items[0] || 'итоговый результат';
+            var secondSuccess = items[1] || 'проверки и валидация';
+            return [
+                'Сформируй post-release checklist на основе отчёта: "' + topSuccess + '". Укажи команды проверки.',
+                'Подготовь commit message и changelog по пунктам: "' + secondSuccess + '".',
+                'Предложи 3 следующих улучшения, опираясь на итоговый отчёт и риски поддержки.'
+            ];
+        }
+
+        var issueA = items[0] || 'критическую ошибку из отчёта';
+        var issueB = items[1] || 'вторую по приоритету проблему';
+        var recovery = outcome === 'failed'
+            ? 'Сделай безопасный план повторного запуска после фиксов: критерии готовности, порядок шагов, проверки.'
+            : 'Преобразуй оставшиеся проблемы в план до полного успеха: приоритеты, владельцы, проверки.';
+
+        return [
+            'Исправь проблему: "' + issueA + '". Дай минимальный патч, список файлов и команды верификации.',
+            'Разбери и устрани: "' + issueB + '". Покажи root-cause и как избежать повтора.',
+            recovery
+        ];
+    }
+
+    function _classifyOutcome(text, runStatus) {
+        var status = String(runStatus || '').toLowerCase();
+        if (status === 'failed' || status === 'cancelled') return 'failed';
+
+        var lower = String(text || '').toLowerCase();
+        var failMarkers = ['failed', 'failure', 'critical error', 'run failed', 'timeout', 'rollback', 'ошибк', 'критичес', 'таймаут', 'сбой', 'откат'];
+        var warnMarkers = ['partially', 'частич', 'problem', 'issue', 'warning', 'risk', 'конфликт', 'проблем', 'риск', 'не удалось', 'synthesis_skipped'];
+        var successMarkers = ['success', 'completed', 'успеш', 'завершен', 'all checks passed', 'done'];
+
+        var failHits = _countMarkerHits(lower, failMarkers);
+        var warnHits = _countMarkerHits(lower, warnMarkers);
+        var successHits = _countMarkerHits(lower, successMarkers);
+
+        if (failHits >= 2 || lower.indexOf('critical') >= 0 || lower.indexOf('критичес') >= 0) return 'failed';
+        if (warnHits > 0 || failHits > 0) return 'warning';
+        if (successHits > 0) return 'success';
+        return 'warning';
+    }
+
+    function _countMarkerHits(text, markers) {
+        var hits = 0;
+        for (var i = 0; i < markers.length; i++) {
+            if (text.indexOf(markers[i]) >= 0) hits += 1;
+        }
+        return hits;
+    }
+
+    function _extractReportItems(text, limit, mode) {
+        var lines = String(text || '').split(/\r?\n/);
+        var out = [];
+        var seen = {};
+        var issueRe = /(error|failed|failure|timeout|conflict|problem|issue|rollback|critical|ошиб|сбой|таймаут|конфликт|проблем|откат|уязвим)/i;
+        var successRe = /(success|completed|done|verified|рекомендац|действия|next steps|checklist|успеш|заверш|выполн)/i;
+        for (var i = 0; i < lines.length; i++) {
+            var cleaned = _normalizeReportLine(lines[i]);
+            if (!cleaned || cleaned.length < 12) continue;
+            if (mode === 'issue' && !issueRe.test(cleaned)) continue;
+            if (mode === 'success' && !successRe.test(cleaned)) continue;
+            var key = cleaned.toLowerCase();
+            if (seen[key]) continue;
+            seen[key] = true;
+            out.push(cleaned);
+            if (out.length >= limit) break;
+        }
+        return out;
+    }
+
+    function _normalizeReportLine(line) {
+        var cleaned = String(line || '').trim();
+        if (!cleaned) return '';
+        cleaned = cleaned
+            .replace(/^[-*•]\s+/, '')
+            .replace(/^\d+[\.\)]\s+/, '')
+            .replace(/^#{1,6}\s+/, '')
+            .replace(/\*\*/g, '')
+            .replace(/`/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!cleaned) return '';
+        if (/^(implementation plan|execution report|actions taken|recommendations|next steps|observed failures|goal|final output|действия|рекомендации|причины отказа)$/i.test(cleaned)) {
+            return '';
+        }
+        return cleaned;
+    }
+
     function _setRunning(on) {
         _running = !!on;
         var b = _el('orch-run-btn');
@@ -1361,7 +1551,8 @@ window.NexusOrchestrator = (function() {
                 _badge(_state.status === 'running' ? 'running' : _state.status);
                 var evs = data.events || [];
                 for (var i = 0; i < evs.length; i++) _event(evs[i].payload || {});
-                if (data.run.final_output) _result(data.run.final_output);
+                var latestOutput = data.run.final_output || data.run.error_message || '';
+                if (latestOutput) _result(latestOutput, { status: data.run.status || _state.status });
                 if (_state.status === 'running') { _setRunning(true); _hint(_L.restoredSession); } else { _setRunning(false); }
             })
             .catch(function() {});

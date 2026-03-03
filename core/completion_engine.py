@@ -9,9 +9,9 @@ import json
 import logging
 import os
 import time
-from typing import Callable, Optional
+from typing import Callable
 
-from providers.base import TaskType, CompletionResult
+from providers.base import CompletionResult
 from core.router import ProviderRouter
 from core.context import ConversationContext, MAX_TOOL_RESULT_LENGTH
 from tools.registry import ToolRegistry

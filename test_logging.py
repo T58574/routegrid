@@ -9,7 +9,6 @@ import os
 import logging
 import json
 from datetime import datetime
-from pathlib import Path
 
 # Add project to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,12 +71,12 @@ def test_logging():
                 entry = json.loads(line)
                 if "Logging setup complete" in entry.get('msg', ''):
                     startup_found = True
-                    print(f"✓ Startup logging message found!")
+                    print("✓ Startup logging message found!")
                     break
-            except:
+            except json.JSONDecodeError:
                 pass
         if not startup_found:
-            print(f"⚠ Startup logging message NOT found in logs")
+            print("⚠ Startup logging message NOT found in logs")
     else:
         print(f"✗ Main log file NOT created: {log_file}")
     
@@ -92,7 +91,7 @@ def test_logging():
                 has_exc = 'exc' in entry
                 print(f"  - Has traceback: {has_exc}")
             except json.JSONDecodeError:
-                print(f"  ⚠ Error entries not valid JSON")
+                print("  ⚠ Error entries not valid JSON")
     else:
         print(f"✗ Error log file NOT created: {error_log_file}")
     
@@ -108,7 +107,7 @@ def test_logging():
     print(f"\n✓ /api/logs/{{date}} would return {len(entries)} entries")
     
     # Check logs are JSON parseable
-    print(f"\n✓ Log file parsing:")
+    print("\n✓ Log file parsing:")
     with open(log_file, 'r', encoding='utf-8') as f:
         valid = 0
         invalid = 0
@@ -116,7 +115,7 @@ def test_logging():
             try:
                 json.loads(line)
                 valid += 1
-            except:
+            except json.JSONDecodeError:
                 invalid += 1
     print(f"  - Valid JSON entries: {valid}")
     print(f"  - Invalid entries: {invalid}")

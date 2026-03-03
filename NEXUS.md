@@ -51,6 +51,8 @@
 - Multi-Orchestrator preflight sanitizes agent model/provider overrides before run and emits warnings.
 - Invalid model IDs auto-fallback once to backend default model (Codex/provider_api paths).
 - If all agents fail, synthesis is skipped and a deterministic failure report is returned (no fabricated plan).
+- Web Orchestrator UI shows 3 interactive "next-step commands" generated from final report text (failure/partial/success aware).
+- Orchestrator runs are persisted for all terminal outcomes (`completed`, `failed`, `cancelled`) with final diagnostic text for history restore.
 
 ### Code Editing
 1. `list_project` — explore (depth 1-4, excludes __pycache__/.git)

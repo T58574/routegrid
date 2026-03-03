@@ -1,7 +1,6 @@
 import json
 import logging
 import uuid
-from datetime import datetime
 
 from memory.db import get_connection, _db_lock
 

@@ -74,7 +74,7 @@ async def get_clipboard() -> str:
 async def set_clipboard(text: str) -> str:
     """Set clipboard text content."""
     try:
-        result = await asyncio.to_thread(
+        await asyncio.to_thread(
             subprocess.run,
             ["powershell", "-command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"],
             input=text,

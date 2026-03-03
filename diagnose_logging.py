@@ -9,7 +9,6 @@ import sys
 import json
 import logging
 from datetime import datetime
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -75,7 +74,7 @@ def main():
         raise ValueError("Test exception for traceback")
     except ValueError:
         logger.error("Error with traceback", exc_info=True)
-        print(f"  ✓ Logged ERROR with traceback")
+        print("  ✓ Logged ERROR with traceback")
     
     # 5. Verify log files created
     print("\n[5/6] VERIFYING LOG FILES")
@@ -101,7 +100,7 @@ def main():
                 if "Logging setup complete" in entry.get('msg', ''):
                     has_startup = True
                     break
-            except:
+            except json.JSONDecodeError:
                 pass
         print(f"    Has startup message: {has_startup}")
         
@@ -110,8 +109,8 @@ def main():
             try:
                 last = json.loads(lines[-1])
                 print(f"    Last entry: [{last.get('level')}] {last.get('name')}: {last.get('msg')[:50]}...")
-            except:
-                print(f"    Last entry: (invalid JSON)")
+            except json.JSONDecodeError:
+                print("    Last entry: (invalid JSON)")
     
     print(f"  Error log file: {os.path.basename(error_log)}")
     print(f"    Exists: {error_exists}")
@@ -128,7 +127,7 @@ def main():
                 if entry.get('exc'):
                     has_traceback = True
                     break
-            except:
+            except json.JSONDecodeError:
                 pass
         print(f"    Has traceback: {has_traceback}")
     

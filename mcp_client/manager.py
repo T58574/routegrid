@@ -454,7 +454,7 @@ class MCPManager:
 
     def _resolve_env(self, env_dict: dict) -> dict:
         from utils.config_helpers import resolve_env_vars_in_dict
-        return resolve_env_vars_in_dict(env_dict, context=f"mcp_servers.yaml")
+        return resolve_env_vars_in_dict(env_dict, context="mcp_servers.yaml")
 
     def _load_config(self) -> dict:
         if not os.path.exists(self._config_path):

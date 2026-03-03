@@ -199,7 +199,7 @@ class AnthropicProvider(BaseProvider):
                 timeout=90,
             )
         except asyncio.TimeoutError:
-            raise RuntimeError(f"Anthropic request timed out after 90s")
+            raise RuntimeError("Anthropic request timed out after 90s")
         except Exception as e:
             error_str = str(e).lower()
             if "429" in error_str or "rate" in error_str or "overloaded" in error_str:

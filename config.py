@@ -2,7 +2,6 @@ import sys
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
 
 # Project root — the directory containing this file
 _PROJECT_ROOT = Path(__file__).parent

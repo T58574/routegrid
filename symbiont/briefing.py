@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 
 import aiosqlite
 import psutil
@@ -197,7 +196,6 @@ class BriefingGenerator:
         progress_pct = profile.get("level_progress_pct", 0)
         streak_cur = profile.get("streak_current", 0)
         next_xp = profile.get("next_level_xp", 0)
-        prev_xp = profile.get("prev_level_xp", 0)
 
         # Text progress bar: 10 chars wide
         filled = progress_pct // 10

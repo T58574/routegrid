@@ -1,7 +1,6 @@
 import logging
 import os
 from dataclasses import dataclass
-from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
@@ -11,9 +10,9 @@ from config import settings, get_config_path
 # Load ALL .env vars into os.environ so new providers
 # only need .env + models.yaml — zero Python changes
 load_dotenv(override=False)
-from providers.base import BaseProvider, TaskType
-from providers.openai_provider import GenericOpenAIProvider, OpenAIProviderConfig
-from providers.quirks import create_quirks
+from providers.base import BaseProvider, TaskType  # noqa: E402
+from providers.openai_provider import GenericOpenAIProvider, OpenAIProviderConfig  # noqa: E402
+from providers.quirks import create_quirks  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +56,9 @@ def load_config(path: str = _DEFAULT_CONFIG_PATH) -> ModelConfig:
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
     if "providers" not in data:
-        raise ValueError(f"models.yaml missing 'providers' key")
+        raise ValueError("models.yaml missing 'providers' key")
     if "routing" not in data:
-        raise ValueError(f"models.yaml missing 'routing' key")
+        raise ValueError("models.yaml missing 'routing' key")
 
     # Pydantic schema validation (warnings, not fatal)
     try:

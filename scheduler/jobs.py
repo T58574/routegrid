@@ -1,7 +1,5 @@
 import asyncio
 import logging
-import time
-import traceback
 from functools import wraps
 from typing import Optional, TYPE_CHECKING
 

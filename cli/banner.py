@@ -1,7 +1,6 @@
 import sys
 from datetime import datetime
 from rich.panel import Panel
-from rich.text import Text
 from cli.console import console
 
 ASCII_ART = """\

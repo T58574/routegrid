@@ -4,7 +4,6 @@ import socket
 import psutil
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
-from aiogram.enums import ParseMode
 from config import settings
 from scheduler.jobs import setup_scheduler, set_bot_ref, get_scheduler
 from interfaces.notifier import NotificationService

@@ -5,7 +5,6 @@ import logging
 import os
 import winreg
 from dataclasses import dataclass, field
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
