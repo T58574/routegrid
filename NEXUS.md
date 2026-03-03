@@ -21,6 +21,7 @@
 - `web/` — Vanilla JS SPA, dark glassmorphism theme, IIFE modules (20+ JS files)
 - `cli/` — Rich CLI, startup display, setup commands
 - `scheduler/` — APScheduler jobs
+- `.github/` — PR checks CI, CODEOWNERS, PR template, auto-merge workflow
 
 ## Rules
 
@@ -132,6 +133,12 @@
 - Key providers: Groq (primary, free), Gemini, Cerebras, OpenRouter, SambaNova, Cloudflare, Mistral
 - TTS: edge-tts + ElevenLabs | STT: Groq Whisper + Speechmatics
 - Content: NASA_API_KEY, REDDIT_SUBREDDITS, HN_KEYWORDS, ARXIV_CATEGORIES
+
+### Collaboration (GitHub)
+- PR-first workflow for team changes, protected `main`.
+- CI checks in `.github/workflows/pr-checks.yml`.
+- Optional label-driven auto-merge in `.github/workflows/auto-merge.yml`.
+- CODEOWNERS at `.github/CODEOWNERS` for owner-gated approvals.
 
 ### Database (SQLite — data/nexus.db)
 - Core: messages, notes, reminders, sessions, users
