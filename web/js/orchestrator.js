@@ -31,6 +31,7 @@ window.NexusOrchestrator = (function() {
                             '<label class="orch-label">Goal</label>' +
                             '<textarea id="orch-goal" class="crud-input orch-goal" placeholder="Describe the task for the multi-agent run..."></textarea>' +
                         '</div>' +
+                        '<div id="orch-recommend" class="orch-recommend" style="display:none"></div>' +
                         '<div class="orch-actions">' +
                             '<button id="orch-run-btn" class="crud-btn-submit">Run</button>' +
                             '<button id="orch-stop-btn" class="crud-btn-cancel">Reset Log</button>' +
@@ -56,6 +57,8 @@ window.NexusOrchestrator = (function() {
         _ensureSocket();
     }
 
+    var _recommendTimer = null;
+
     function _bindEvents() {
         document.getElementById('orch-run-btn').addEventListener('click', _run);
         document.getElementById('orch-stop-btn').addEventListener('click', function() {
@@ -66,6 +69,37 @@ window.NexusOrchestrator = (function() {
             _agents.push(_newAgent());
             _renderAgents();
         });
+        // Auto-recommend mode on goal input (debounced 600ms)
+        document.getElementById('orch-goal').addEventListener('input', function() {
+            clearTimeout(_recommendTimer);
+            var goal = this.value.trim();
+            if (!goal || goal.length < 10) {
+                var box = document.getElementById('orch-recommend');
+                if (box) box.style.display = 'none';
+                return;
+            }
+            _recommendTimer = setTimeout(function() { _fetchRecommend(goal); }, 600);
+        });
+    }
+
+    function _fetchRecommend(goal) {
+        NexusAPI.post('/api/orchestrator/recommend', { goal: goal })
+            .then(function(res) {
+                var box = document.getElementById('orch-recommend');
+                if (!box || !res || !res.mode) return;
+                box.innerHTML =
+                    '<span class="orch-rec-emoji">' + (res.emoji || '💡') + '</span> ' +
+                    '<span class="orch-rec-mode">Recommended: <b>' + _esc(res.mode) + '</b></span> ' +
+                    '<span class="orch-rec-reason">' + _esc(res.reason || '') + '</span> ' +
+                    '<button class="orch-rec-apply" id="orch-rec-apply">Apply</button>';
+                box.style.display = 'flex';
+                document.getElementById('orch-rec-apply').addEventListener('click', function() {
+                    var sel = document.getElementById('orch-mode');
+                    if (sel) sel.value = res.mode;
+                    box.style.display = 'none';
+                });
+            })
+            .catch(function() {});
     }
 
     function _loadMetadata() {

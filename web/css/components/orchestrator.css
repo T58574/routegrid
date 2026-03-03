@@ -123,6 +123,56 @@
     font-size: 0.8rem;
 }
 
+/* ── Mode recommendation hint ── */
+.orch-recommend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(99, 102, 241, 0.10);
+    border: 1px solid rgba(99, 102, 241, 0.25);
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    animation: orch-rec-in 0.2s ease;
+}
+
+@keyframes orch-rec-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.orch-rec-emoji {
+    font-size: 1.1rem;
+}
+
+.orch-rec-mode {
+    color: var(--text-primary);
+}
+
+.orch-rec-reason {
+    flex: 1;
+    color: var(--text-muted);
+}
+
+.orch-rec-apply {
+    padding: 3px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+}
+
+.orch-rec-apply:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
 @media (max-width: 960px) {
     .orch-grid {
         grid-template-columns: 1fr;

@@ -814,6 +814,13 @@ def create_web_app(
         mo = app.state.multi_orchestrator
         return {"templates": mo.get_templates()}
 
+    @app.post("/api/orchestrator/recommend")
+    async def recommend_orchestrator_mode(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        goal = str(body.get("goal", "")).strip()
+        mo = app.state.multi_orchestrator
+        return mo.recommend_mode(goal)
+
     @app.post("/api/orchestrator/run")
     async def run_orchestrator(request: Request, _=Depends(auth_dep)):
         body = await request.json()

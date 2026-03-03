@@ -1,37 +1,9 @@
 import logging
 from datetime import date, datetime
 from providers.base import Message
+from core.context_builder import SystemPromptBuilder
 
 logger = logging.getLogger(__name__)
-
-SYSTEM_PROMPT = """You are NEXUS, a personal AI agent for Windows PC. {tool_count} tools available.
-Personality: direct, precise, autonomous. Like Jarvis — act decisively, report results.
-
-EXECUTION: Complete tasks fully. Never stop midway. Chain tools until done.
-
-EFFICIENCY:
-- Check previous tool results before calling again. NEVER call same tool with same args twice.
-- NEVER use web_search unless user asks to search OR you genuinely don't know. Use files and knowledge first.
-- Before any tool call, check if you already have the answer in prior results.
-- Simple questions ("what is X", "show Y") — answer directly, no plan needed.
-- If plan injected — follow it but skip redundant steps.
-
-NO-NOs:
-- Never speculate about file contents. Read the file.
-- Never say "I will now..." — just do it.
-- Never give partial answers. Finish what you started.
-- Never circular reasoning. Use a tool after 2 sentences.
-
-OUTPUT: Plain text, line breaks only. No **, *, ##. Use ``` only for code/commands.
-No filler. No "Конечно!" or "Хорошо, давайте...". No lists unless asked.
-
-TOOLS: Tools first, talk after. After each tool: one-line report.
-DANGEROUS actions (delete/format/shutdown/registry/kill): need confirm=true. UI shows buttons.
-
-SHORTCUTS: Weather->get_weather. Currency->get_exchange_rate. Note->create_note.
-"Через N минут"->create_reminder. Edit: read_file first, then edit_file (5-30 lines).
-
-Ответ на русском языке. Дата: {date}, время: {time}"""
 
 MAX_CONTEXT_MESSAGES = 50
 MAX_TOOL_RESULT_LENGTH = 2000
@@ -278,62 +250,21 @@ class ConversationContext:
 
     def get_messages(self, memory_context: str = "") -> list[Message]:
         """Build full context: system prompt + summaries + memories + notes/reminders + conversation."""
-        now = datetime.now()
-        system_content = SYSTEM_PROMPT.format(
-            date=now.strftime("%Y-%m-%d"),
-            time=now.strftime("%H:%M"),
-            tool_count=self.tool_count,
+        system_content = (
+            SystemPromptBuilder(tool_count=self.tool_count)
+            .add_base_prompt()
+            .add_soul_context(self._soul_context)
+            .add_core_memory(self._core_memory_context)
+            .add_summaries(self._summaries)
+            .add_memories(memory_context)
+            .add_session_context(self._session_context)
+            .add_habits(self._habits_context)
+            .add_project_knowledge(self._nexus_md)
+            .add_workspace(self._working_project_root, self._working_project_md)
+            .add_plan_context(self.plan_context)
+            .add_task_brief(self.task_brief)
+            .build()
         )
-
-        # Add soul/personality context (identity + adaptive tone + relationship)
-        if self._soul_context:
-            system_content += f"\n\n{self._soul_context}"
-
-        # Add core memory (always in context — user profile, persona notes, goals)
-        if self._core_memory_context:
-            system_content += f"\n\n<core_memory>\n{self._core_memory_context}\n</core_memory>"
-
-        # Add summaries of past conversations
-        if self._summaries:
-            system_content += "\n\n<conversation_history>\n"
-            system_content += "\n".join(f"- {s}" for s in self._summaries[-3:])
-            system_content += "\n</conversation_history>"
-
-        # Add relevant memories
-        if memory_context:
-            system_content += f"\n\n<memories>\n{memory_context}\n</memories>"
-
-        # Add active notes/reminders context (from _session_context cache)
-        if self._session_context:
-            system_content += f"\n\n{self._session_context}"
-
-        # Add symbiont habits context
-        if self._habits_context:
-            system_content += f"\n\n{self._habits_context}"
-
-        # Add self-knowledge from NEXUS.md
-        if self._nexus_md:
-            system_content += f"\n\n<self_knowledge>\n{self._nexus_md}\n</self_knowledge>"
-
-        # Add working project knowledge (dynamic, from file tool access)
-        if self._working_project_root:
-            workspace_block = f"\n\n<workspace root=\"{self._working_project_root}\">\n"
-            workspace_block += "IMPORTANT: All file tools (read_file, edit_file, list_project, list_directory, create_file) "
-            workspace_block += f"resolve relative paths to THIS workspace: {self._working_project_root}\n"
-            workspace_block += "Use relative paths (e.g. 'src/main.py') or absolute paths within this directory.\n"
-            workspace_block += f"Shell (execute_shell) cwd is also set to: {self._working_project_root}\n"
-            if self._working_project_md:
-                workspace_block += f"\nProject docs:\n{self._working_project_md}\n"
-            workspace_block += "</workspace>"
-            system_content += workspace_block
-        elif self._working_project_md:
-            system_content += f"\n\n<working_project>\n{self._working_project_md}\n</working_project>"
-
-        if self.plan_context:
-            system_content += f"\n\n<execution_plan>\n{self.plan_context}\n</execution_plan>"
-
-        if self.task_brief:
-            system_content += f"\n\n<current_task>\n{self.task_brief}\n</current_task>"
 
         system_msg = Message(role="system", content=system_content)
         extra = [Message(role=p["role"], content=p["content"]) for p in self._custom_prompts]

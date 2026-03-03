@@ -71,8 +71,19 @@ class NotificationService:
         self._dashboard_last_push[section] = now
         await self.send_event("dashboard_update", {"section": section, "data": data})
 
+    @property
+    def is_telegram_ready(self) -> bool:
+        """Check if Telegram bot is wired and ready to send."""
+        return self._bot is not None and self._chat_id is not None
+
+    async def close(self) -> None:
+        """Close Telegram bot session (call on shutdown)."""
+        if self._bot and hasattr(self._bot, "session") and self._bot.session:
+            await self._bot.session.close()
+
     async def _send_telegram(self, text: str, parse_mode: Optional[str]) -> None:
         if not self._bot or not self._chat_id:
+            logger.debug("Telegram send skipped: bot not configured")
             return
         try:
             await self._bot.send_message(self._chat_id, text, parse_mode=parse_mode)

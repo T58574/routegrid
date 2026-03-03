@@ -176,6 +176,15 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     # Create NotificationService early (needed by hooks)
     notifier = NotificationService()
 
+    # Wire Telegram bot for notifications (send-only, no polling)
+    if settings.telegram_bot_token and settings.telegram_user_id:
+        from aiogram import Bot as _TgBot
+        _tg_bot = _TgBot(token=settings.telegram_bot_token)
+        notifier.set_bot(_tg_bot, settings.telegram_user_id)
+        startup.step("Telegram", detail="alerts enabled")
+    else:
+        startup.step("Telegram", status="skip", detail="no token/user_id")
+
     # Guardian (protective core)
     guardian = None
     if settings.guardian_enabled:
@@ -392,6 +401,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         feeds_count=len(content_manager.get_feeds()),
         provider_names=provider_names,
         mcp_manager=mcp_manager,
+        notifier=notifier,
     )
 
 
@@ -409,6 +419,8 @@ async def main_headless():
     finally:
         if state.mcp_manager:
             await state.mcp_manager.stop()
+        if state.notifier:
+            await state.notifier.close()
         await close_pool()
         startup.shutdown()
         if state.scheduler and state.scheduler.running:

@@ -38,6 +38,7 @@ class NexusState:
     feeds_count: int = 0
     provider_names: list[str] = field(default_factory=list)
     mcp_manager: object = None
+    notifier: object = None
 
 
 class StatusHeader(Static):
@@ -210,6 +211,14 @@ class NexusApp(App):
                 sched = self.nexus_state.scheduler
                 if sched.running:
                     sched.shutdown(wait=False)
+            except Exception:
+                pass
+
+        # Close Telegram bot session
+        if self.nexus_state and self.nexus_state.notifier:
+            import asyncio
+            try:
+                asyncio.get_event_loop().create_task(self.nexus_state.notifier.close())
             except Exception:
                 pass
 

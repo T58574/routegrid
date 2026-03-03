@@ -81,6 +81,92 @@ class MultiOrchestrator:
     def list_roles(self) -> list[dict[str, str]]:
         return [{"id": rid, "prompt": prompt} for rid, prompt in self._roles.items()]
 
+    def recommend_mode(self, goal: str) -> dict[str, str]:
+        """Recommend the best orchestration mode for a given goal.
+
+        Returns {"mode": "...", "reason": "...", "emoji": "..."}.
+        """
+        text = goal.lower().strip()
+        if not text:
+            return {"mode": "task_chain", "reason": "Default for empty goals", "emoji": "🔗"}
+
+        # ── agentic loop: iterative refinement keywords ──
+        loop_kw = [
+            "доведи до", "улучш", "оптимизируй", "рефактор", "polish",
+            "iterate", "refine", "review and fix", "проверь и исправь",
+            "пока не", "until", "добейся", "идеал", "perfect",
+            "напиши и проверь", "write and review", "fix until",
+        ]
+        if any(k in text for k in loop_kw):
+            return {
+                "mode": "agentic_loop",
+                "reason": "Iterative refinement — Architect plans, Worker executes, Critic reviews in a loop",
+                "emoji": "🔄",
+            }
+
+        # ── orchestration: parallel / independent tasks ──
+        orch_kw = [
+            " и ", " and ", "одновременно", "параллельно", "parallel",
+            "simultaneously", "каждый", "each", "compare", "сравни",
+            "разные подходы", "different approach", "с разных сторон",
+        ]
+        # require conjunction + multiple action hints
+        conj_found = any(k in text for k in orch_kw)
+        action_verbs = [
+            "анализ", "проверь", "найди", "напиши", "сделай",
+            "analyze", "check", "find", "write", "build", "test",
+            "исследуй", "review", "scan", "search",
+        ]
+        verb_count = sum(1 for v in action_verbs if v in text)
+        if conj_found and verb_count >= 2:
+            return {
+                "mode": "orchestration",
+                "reason": "Independent subtasks in parallel — results synthesized at the end",
+                "emoji": "🎭",
+            }
+
+        # ── pipeline: staged with cumulative context ──
+        pipe_kw = [
+            "на основе", "based on", "с учётом", "учитывая",
+            "этап", "stage", "phase", "фаза", "шаг за шагом",
+            "step by step", "исследуй.*спроектируй", "research.*design",
+            "сначала изучи", "first analyze", "then implement",
+            "потом реализуй", "и на основе",
+        ]
+        if any(k in text for k in pipe_kw):
+            return {
+                "mode": "pipeline",
+                "reason": "Multi-stage pipeline — each stage sees all previous results",
+                "emoji": "🏭",
+            }
+
+        # ── task chain: sequential steps ──
+        chain_kw = [
+            "потом", "затем", "после этого", "далее", "then",
+            "→", "->", "сначала", "first", "next", "finally",
+            "1.", "2.", "3.",
+        ]
+        if any(k in text for k in chain_kw):
+            return {
+                "mode": "task_chain",
+                "reason": "Sequential chain — each agent passes output to the next",
+                "emoji": "🔗",
+            }
+
+        # ── fallback: task_chain for simple tasks, orchestration for complex ──
+        if len(text.split()) > 30 or verb_count >= 2:
+            return {
+                "mode": "orchestration",
+                "reason": "Complex task — parallel agents with synthesis",
+                "emoji": "🎭",
+            }
+
+        return {
+            "mode": "task_chain",
+            "reason": "Simple sequential execution",
+            "emoji": "🔗",
+        }
+
     def get_templates(self) -> list[dict[str, Any]]:
         return [
             {
