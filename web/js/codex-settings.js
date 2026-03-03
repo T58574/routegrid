@@ -87,21 +87,68 @@ window.NexusCodexSettings = (function() {
     /* ── Model ───────────────────────────────────────────────── */
     function _renderModel(wrap) {
         var card = _card('Model');
+        var models = _normalizeModelList(_settings.available_models);
+        var current = (_settings.model || '').trim();
+
+        var row = document.createElement('div');
+        row.className = 'codex-model-row';
+
+        var top = document.createElement('div');
+        top.className = 'codex-model-top';
+
+        var select = document.createElement('select');
+        select.className = 'crud-input';
+        select.innerHTML = '<option value="">Default (Codex CLI)</option>';
+        models.forEach(function(m) {
+            var opt = document.createElement('option');
+            opt.value = m.id;
+            opt.textContent = m.label + (m.is_default ? ' (default)' : '');
+            select.appendChild(opt);
+        });
+        select.value = models.some(function(m) { return m.id === current; }) ? current : '';
+        select.onchange = function() {
+            var val = (select.value || '').trim();
+            _settings.model = val;
+            input.value = val;
+            _save({ model: val });
+        };
+        top.appendChild(select);
+
+        var refreshBtn = document.createElement('button');
+        refreshBtn.className = 'crud-btn-submit';
+        refreshBtn.textContent = 'Refresh';
+        refreshBtn.onclick = function() {
+            refreshBtn.disabled = true;
+            refreshBtn.textContent = '...';
+            _load();
+        };
+        top.appendChild(refreshBtn);
+        row.appendChild(top);
 
         var input = document.createElement('input');
         input.className = 'crud-input';
-        input.placeholder = 'Model ID (e.g. o4-mini, codex-mini-latest)';
-        input.value = _settings.model || '';
+        input.placeholder = 'Custom model ID';
+        input.value = current;
         input.onchange = function() {
             var val = input.value.trim();
             _settings.model = val;
+            select.value = models.some(function(m) { return m.id === val; }) ? val : '';
             _save({ model: val });
         };
-        card.body.appendChild(input);
+        row.appendChild(input);
+        card.body.appendChild(row);
 
         var hint = document.createElement('div');
         hint.className = 'codex-hint';
-        hint.textContent = 'Leave empty for the default model.';
+        if (!_settings.connected) {
+            hint.textContent = 'Codex CLI not found. Model list is unavailable.';
+        } else if (_settings.models_error) {
+            hint.textContent = 'Failed to load models from Codex CLI: ' + _settings.models_error;
+        } else if (models.length) {
+            hint.textContent = 'Loaded from Codex CLI (app-server model/list). Leave empty to use the default model.';
+        } else {
+            hint.textContent = 'No models reported by Codex CLI. You can still type a model ID manually.';
+        }
         card.body.appendChild(hint);
 
         wrap.appendChild(card.el);
@@ -233,6 +280,31 @@ window.NexusCodexSettings = (function() {
         el.appendChild(header);
         el.appendChild(body);
         return { el: el, header: header, body: body };
+    }
+
+    function _normalizeModelList(raw) {
+        if (!Array.isArray(raw)) return [];
+        var seen = {};
+        var out = [];
+        raw.forEach(function(item) {
+            var id = '';
+            var label = '';
+            var isDefault = false;
+
+            if (typeof item === 'string') {
+                id = item.trim();
+                label = id;
+            } else if (item && typeof item === 'object') {
+                id = String(item.id || item.model || '').trim();
+                label = String(item.label || item.displayName || id).trim();
+                isDefault = Boolean(item.is_default || item.isDefault);
+            }
+
+            if (!id || seen[id]) return;
+            seen[id] = true;
+            out.push({ id: id, label: label || id, is_default: isDefault });
+        });
+        return out;
     }
 
     function _radioItem(groupName, opt, checked) {

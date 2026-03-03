@@ -834,8 +834,17 @@ def create_web_app(
     @app.get("/api/codex/settings")
     async def get_codex_settings(_=Depends(auth_dep)):
         data = await _load_codex_settings()
-        bridge = app.state.codex_bridge
-        data["connected"] = bool(bridge and bridge.is_available)
+        bridge = CodexBridge(
+            model=data["model"],
+            sandbox=data["sandbox"],
+            approval=data["approval"],
+            working_dir=data["working_dir"],
+        )
+        data["connected"] = bridge.is_available
+        models_result = await bridge.list_models()
+        data["available_models"] = models_result.get("models", [])
+        if not models_result.get("ok"):
+            data["models_error"] = str(models_result.get("error", "unknown error"))
         return data
 
     @app.put("/api/codex/settings")
