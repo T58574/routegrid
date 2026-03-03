@@ -3,7 +3,12 @@
 import json
 import logging
 import os
-import winreg
+import sys
+
+if sys.platform == "win32":
+    import winreg
+else:
+    winreg = None  # type: ignore[assignment]
 from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
@@ -148,6 +153,10 @@ class AppDatabase:
 
     def _scan_registry(self) -> None:
         """Scan Windows Registry for installed applications."""
+        if winreg is None:
+            logger.debug("Skipping registry scan (not Windows)")
+            return
+
         registry_paths = [
             (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
             (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
