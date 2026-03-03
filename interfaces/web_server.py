@@ -23,6 +23,7 @@ from starlette.requests import Request
 import uvicorn
 from memory.db import get_connection
 from memory.graph_builder import build_session_links
+from memory.orchestrator_sessions import OrchestratorSessionStore
 from scheduler.metrics import scheduler_metrics
 from core.orchestrator import TOOL_MARKER, ACTIVITY_MARKER
 from interfaces.api.architecture import register_architecture_routes
@@ -233,6 +234,7 @@ def create_web_app(
         router=orchestrator.router,
         roles_path=roles_path,
     )
+    app.state.orchestrator_store = OrchestratorSessionStore()
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -656,12 +658,46 @@ def create_web_app(
                 goal = str(msg.get("goal", "") or "").strip()
                 mode = str(msg.get("mode", "task_chain") or "task_chain").strip()
                 agents = msg.get("agents", [])
+                session_id = str(msg.get("session_id", "") or "").strip()
+                run_id = str(msg.get("run_id") or uuid.uuid4())
                 max_rounds = msg.get("max_rounds", 3)
                 try:
                     max_rounds = int(max_rounds)
                 except Exception:
                     max_rounds = 3
                 max_rounds = max(1, min(max_rounds, 10))
+
+                sm = app.state.session_manager
+                if sm:
+                    if session_id:
+                        existing = await sm.get_session(session_id)
+                        if existing is None:
+                            session_id = await sm.create_session()
+                    else:
+                        session_id = await sm.create_session()
+                else:
+                    session_id = ""
+
+                store = app.state.orchestrator_store
+                await store.create_run(
+                    mode=mode,
+                    goal=goal,
+                    agents=agents if isinstance(agents, list) else [],
+                    max_rounds=max_rounds,
+                    session_id=session_id or None,
+                    run_id=run_id,
+                )
+
+                await websocket.send_text(
+                    json.dumps(
+                        {
+                            "type": "run_accepted",
+                            "run_id": run_id,
+                            "session_id": session_id or None,
+                            "mode": mode,
+                        }
+                    )
+                )
 
                 claude_settings = await _load_claude_settings()
                 codex_settings = await _load_codex_settings()
@@ -680,7 +716,27 @@ def create_web_app(
                     agents=agents if isinstance(agents, list) else [],
                     max_rounds=max_rounds,
                     cli_settings=cli_settings,
+                    run_id=run_id,
                 ):
+                    etype = str(event.get("type", "") or "event")
+                    event["session_id"] = session_id or None
+                    await store.append_event(run_id, etype, event)
+                    if etype == "run_done":
+                        await store.complete_run(
+                            run_id,
+                            final_output=str(event.get("final_output", "") or ""),
+                            steps_count=int(event.get("steps_count", 0) or 0),
+                            status="completed",
+                            error_message="",
+                        )
+                    elif etype == "error":
+                        await store.complete_run(
+                            run_id,
+                            status="failed",
+                            final_output="",
+                            steps_count=0,
+                            error_message=str(event.get("message", "orchestrator error")),
+                        )
                     await websocket.send_text(json.dumps(event))
         except WebSocketDisconnect:
             pass
@@ -821,12 +877,59 @@ def create_web_app(
         mo = app.state.multi_orchestrator
         return mo.recommend_mode(goal)
 
+    @app.get("/api/orchestrator/runs")
+    async def get_orchestrator_runs(
+        session_id: str = "",
+        limit: int = Query(30, ge=1, le=200),
+        _=Depends(auth_dep),
+    ):
+        store = app.state.orchestrator_store
+        runs = await store.list_runs(
+            session_id=(session_id.strip() or None),
+            limit=limit,
+        )
+        return {"runs": runs}
+
+    @app.get("/api/orchestrator/runs/{run_id}")
+    async def get_orchestrator_run(run_id: str, _=Depends(auth_dep)):
+        store = app.state.orchestrator_store
+        run = await store.get_run(run_id)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found")
+        return run
+
+    @app.get("/api/orchestrator/runs/{run_id}/events")
+    async def get_orchestrator_run_events(
+        run_id: str,
+        limit: int = Query(1000, ge=1, le=5000),
+        _=Depends(auth_dep),
+    ):
+        store = app.state.orchestrator_store
+        run = await store.get_run(run_id)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found")
+        events = await store.get_events(run_id, limit=limit)
+        return {"run": run, "events": events}
+
+    @app.get("/api/orchestrator/latest")
+    async def get_orchestrator_latest(session_id: str, _=Depends(auth_dep)):
+        if not session_id.strip():
+            raise HTTPException(status_code=400, detail="session_id is required")
+        store = app.state.orchestrator_store
+        run = await store.get_latest_run(session_id.strip())
+        if not run:
+            return {"run": None, "events": []}
+        events = await store.get_events(run["id"], limit=1000)
+        return {"run": run, "events": events}
+
     @app.post("/api/orchestrator/run")
     async def run_orchestrator(request: Request, _=Depends(auth_dep)):
         body = await request.json()
         mode = str(body.get("mode", "task_chain") or "task_chain").strip()
         goal = str(body.get("goal", "") or "").strip()
         agents = body.get("agents", [])
+        session_id = str(body.get("session_id", "") or "").strip()
+        run_id = str(body.get("run_id") or uuid.uuid4())
         max_rounds = body.get("max_rounds", 3)
         try:
             max_rounds = int(max_rounds)
@@ -845,6 +948,27 @@ def create_web_app(
             "codex_working_dir": codex_settings.get("working_dir", ""),
         }
 
+        sm = app.state.session_manager
+        if sm:
+            if session_id:
+                existing = await sm.get_session(session_id)
+                if existing is None:
+                    session_id = await sm.create_session()
+            else:
+                session_id = await sm.create_session()
+        else:
+            session_id = ""
+
+        store = app.state.orchestrator_store
+        await store.create_run(
+            mode=mode,
+            goal=goal,
+            agents=agents if isinstance(agents, list) else [],
+            max_rounds=max_rounds,
+            session_id=session_id or None,
+            run_id=run_id,
+        )
+
         steps = []
         final_event = {}
         async for event in app.state.multi_orchestrator.run_stream(
@@ -853,15 +977,38 @@ def create_web_app(
             agents=agents if isinstance(agents, list) else [],
             max_rounds=max_rounds,
             cli_settings=cli_settings,
+            run_id=run_id,
         ):
             etype = event.get("type")
+            event["session_id"] = session_id or None
+            await store.append_event(run_id, str(etype or "event"), event)
             if etype == "step_done":
                 steps.append(event)
             elif etype == "run_done":
                 final_event = event
+                await store.complete_run(
+                    run_id,
+                    final_output=str(event.get("final_output", "") or ""),
+                    steps_count=int(event.get("steps_count", 0) or 0),
+                    status="completed",
+                    error_message="",
+                )
             elif etype == "error":
+                await store.complete_run(
+                    run_id,
+                    status="failed",
+                    final_output="",
+                    steps_count=0,
+                    error_message=str(event.get("message", "orchestrator error")),
+                )
                 return {"ok": False, "error": event.get("message", "orchestrator error")}
-        return {"ok": True, "steps": steps, "result": final_event}
+        return {
+            "ok": True,
+            "run_id": run_id,
+            "session_id": session_id or None,
+            "steps": steps,
+            "result": final_event,
+        }
 
     # ── Weather widget ────────────────────────────────────────────────────────
     _wttr_cache: dict = {}

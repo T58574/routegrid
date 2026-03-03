@@ -227,6 +227,37 @@ async def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id);
 
+            CREATE TABLE IF NOT EXISTS orchestrator_runs (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                mode TEXT NOT NULL,
+                goal TEXT NOT NULL,
+                agents_json TEXT DEFAULT '[]',
+                max_rounds INTEGER DEFAULT 3,
+                status TEXT DEFAULT 'running',
+                final_output TEXT DEFAULT '',
+                error_message TEXT DEFAULT '',
+                steps_count INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_orchestrator_runs_session
+            ON orchestrator_runs(session_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS orchestrator_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                payload TEXT DEFAULT '{}',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (run_id) REFERENCES orchestrator_runs(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_orchestrator_events_run
+            ON orchestrator_events(run_id, id);
+
             CREATE TABLE IF NOT EXISTS prompts (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,

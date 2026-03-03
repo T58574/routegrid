@@ -34,17 +34,20 @@ class CodexBridge:
         self._approval = approval.strip() or "never"
         self._working_dir = working_dir.strip()
         self._skip_git_repo_check = bool(skip_git_repo_check)
+        # Cache the full path — on Windows npm installs .cmd wrappers
+        # that asyncio.create_subprocess_exec cannot resolve by bare name.
+        self._exe: str | None = shutil.which("codex")
 
     @property
     def is_available(self) -> bool:
-        return shutil.which("codex") is not None
+        return self._exe is not None
 
     async def test_connection(self) -> dict:
         if not self.is_available:
             return {"ok": False, "error": "codex CLI not found in PATH"}
         try:
             proc = await asyncio.create_subprocess_exec(
-                "codex",
+                self._exe,
                 "--version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
@@ -73,16 +76,18 @@ class CodexBridge:
         os.close(tmp_fd)
         try:
             cmd: list[str] = [
-                "codex",
+                self._exe,
                 "exec",
                 "--json",
                 "--sandbox",
                 self._sandbox,
-                "--ask-for-approval",
-                self._approval,
                 "--output-last-message",
                 tmp_path,
             ]
+            # `codex exec` does not support --ask-for-approval;
+            # use --full-auto for automatic approval with sandboxing.
+            if self._approval in ("never", "on-request"):
+                cmd.append("--full-auto")
             if self._skip_git_repo_check:
                 cmd.append("--skip-git-repo-check")
             if self._model:

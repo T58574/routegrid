@@ -155,6 +155,9 @@ window.NexusChat = (function() {
     var _logsViewEl = null;
     var _logsBtn = null;
     var _logsActive = false;
+    var _orchestratorViewEl = null;
+    var _orchestratorBtn = null;
+    var _orchMounted = false;
 
     function render(container) {
         var chatPage = document.createElement('div');
@@ -246,6 +249,16 @@ window.NexusChat = (function() {
         });
         chatContainerHeader.appendChild(_logsBtn);
 
+        _orchestratorBtn = document.createElement('button');
+        _orchestratorBtn.className = 'chat-logs-toggle-btn chat-orch-btn';
+        _orchestratorBtn.title = 'Multi-Agent Orchestrator';
+        _orchestratorBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><line x1="8" y1="7.5" x2="10.5" y2="15.5"/><line x1="16" y1="7.5" x2="13.5" y2="15.5"/><line x1="8" y1="6" x2="16" y2="6"/></svg> Orchestrator';
+        _orchestratorBtn.addEventListener('click', function() {
+            if (_orchestratorViewEl && _orchestratorViewEl.style.display !== 'none') showChat();
+            else showOrchestrator();
+        });
+        chatContainerHeader.appendChild(_orchestratorBtn);
+
         var debugBtn = document.createElement('button');
         debugBtn.className = 'chat-logs-toggle-btn chat-debug-btn';
         debugBtn.title = 'Open diagnostics page';
@@ -261,6 +274,11 @@ window.NexusChat = (function() {
         _logsViewEl.className = 'chat-logs-panel';
         _logsViewEl.style.display = 'none';
         chatContainer.appendChild(_logsViewEl);
+
+        _orchestratorViewEl = document.createElement('div');
+        _orchestratorViewEl.className = 'chat-orchestrator-panel';
+        _orchestratorViewEl.style.display = 'none';
+        chatContainer.appendChild(_orchestratorViewEl);
 
         chatContainer.appendChild(_messagesEl);
         chatContainer.appendChild(_actionsEl);
@@ -306,6 +324,9 @@ window.NexusChat = (function() {
 
         _loadSessions();
         _loadWorkspace();
+        if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
+            NexusOrchestrator.setSessionContext(_currentSessionId || '');
+        }
         _inputEl.focus();
     }
 
@@ -320,6 +341,11 @@ window.NexusChat = (function() {
         try {
             var data = await NexusAPI.get('/api/sessions');
             _renderSessionsList(data.sessions);
+            if (window._pendingSessionId) {
+                var pendingId = String(window._pendingSessionId);
+                window._pendingSessionId = null;
+                _switchSession(pendingId);
+            }
         } catch(e) {
             console.error('Failed to load sessions:', e);
         }
@@ -379,6 +405,9 @@ window.NexusChat = (function() {
         }
         _highlightActiveSession();
         _scrollToBottom();
+        if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
+            NexusOrchestrator.setSessionContext(_currentSessionId || '');
+        }
     }
 
     function _startNewSession() {
@@ -386,6 +415,22 @@ window.NexusChat = (function() {
         if (_messagesEl) _messagesEl.innerHTML = '';
         _hideActions();
         _highlightActiveSession();
+        if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
+            NexusOrchestrator.setSessionContext('');
+        }
+    }
+
+    async function _ensureSessionForOrchestrator() {
+        if (_currentSessionId) return _currentSessionId;
+        try {
+            var created = await NexusAPI.post('/api/sessions/new');
+            _currentSessionId = (created && created.session_id) ? created.session_id : _currentSessionId;
+            _highlightActiveSession();
+            _loadSessions();
+        } catch (e) {
+            console.error('Failed to create chat session for orchestrator:', e);
+        }
+        return _currentSessionId;
     }
 
     async function _deleteSession(sessionId) {
@@ -1112,6 +1157,9 @@ window.NexusChat = (function() {
         if (data && data.session_id) {
             _currentSessionId = data.session_id;
             _loadSessions();
+            if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
+                NexusOrchestrator.setSessionContext(_currentSessionId || '');
+            }
         }
         if (_inputEl) _inputEl.focus();
     }
@@ -1412,9 +1460,11 @@ window.NexusChat = (function() {
     function showLogs() {
         if (!_logsViewEl || !_messagesEl) return;
         _logsActive = true;
+        if (_orchestratorViewEl) _orchestratorViewEl.style.display = 'none';
         _messagesEl.style.display = 'none';
         _logsViewEl.style.display = 'flex';
         if (_logsBtn) _logsBtn.classList.add('active');
+        if (_orchestratorBtn) _orchestratorBtn.classList.remove('active');
         if (window.NexusLogs) {
             NexusLogs.injectStyles();
             _logsViewEl.innerHTML = NexusLogs.render();
@@ -1422,12 +1472,35 @@ window.NexusChat = (function() {
         }
     }
 
+    function showOrchestrator() {
+        if (!_orchestratorViewEl || !_messagesEl) return;
+        _logsActive = false;
+        _messagesEl.style.display = 'none';
+        if (_logsViewEl) _logsViewEl.style.display = 'none';
+        _orchestratorViewEl.style.display = 'block';
+        if (_logsBtn) _logsBtn.classList.remove('active');
+        if (_orchestratorBtn) _orchestratorBtn.classList.add('active');
+
+        if (window.NexusOrchestrator && !_orchMounted) {
+            NexusOrchestrator.renderEmbedded(_orchestratorViewEl, {
+                getSessionId: function() { return _currentSessionId || ''; },
+                ensureSession: _ensureSessionForOrchestrator,
+                onSessionBound: function(sessionId) { _currentSessionId = sessionId || _currentSessionId; _loadSessions(); },
+            });
+            _orchMounted = true;
+        } else if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
+            NexusOrchestrator.setSessionContext(_currentSessionId || '');
+        }
+    }
+
     function showChat() {
         if (!_logsViewEl || !_messagesEl) return;
         _logsActive = false;
         _logsViewEl.style.display = 'none';
+        if (_orchestratorViewEl) _orchestratorViewEl.style.display = 'none';
         _messagesEl.style.display = '';
         if (_logsBtn) _logsBtn.classList.remove('active');
+        if (_orchestratorBtn) _orchestratorBtn.classList.remove('active');
     }
 
     return {
@@ -1438,7 +1511,6 @@ window.NexusChat = (function() {
         onParallelPlan: onParallelPlan, onSubagentEvent: onSubagentEvent,
         onParallelPlanComplete: onParallelPlanComplete, onSessionNamed: onSessionNamed,
         sendMessage: sendMessage, sendQuickAction: sendQuickAction, clearChat: clearChat,
-        showLogs: showLogs, showChat: showChat,
+        showLogs: showLogs, showChat: showChat, showOrchestrator: showOrchestrator,
     };
 })();
-

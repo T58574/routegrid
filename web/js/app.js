@@ -157,7 +157,14 @@ window.NexusApp = (function() {
             case 'hooks':        NexusDashboard.renderHooks(content); break;
             case 'pipelines':    NexusDashboard.renderPipelines(content); break;
             case 'claude-settings': NexusClaudeSettings.render(content); break;
-            case 'orchestrator':    NexusOrchestrator.render(content); break;
+            case 'orchestrator':
+                NexusChat.render(content);
+                setTimeout(function() {
+                    if (window.NexusChat && typeof NexusChat.showOrchestrator === 'function') {
+                        NexusChat.showOrchestrator();
+                    }
+                }, 20);
+                break;
             case 'soul':            NexusSoul.render(content); break;
             case 'logs':            _renderLogsSection(content); break;
         }

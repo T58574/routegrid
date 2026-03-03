@@ -1,66 +1,140 @@
 # NEXUS — Project Knowledge
 
 ## Identity
-- **Name**: NEXUS — personal AI agent (Jarvis-style)
-- **Interface**: Web UI (primary), Telegram (alerts only)
-- **Root**: C:\Users\zalupix\Documents\VibeProjecting\NEXUS
-- **Stack**: Python 3.12, FastAPI, asyncio, SQLite + FTS5
-
-## Directory Map
-- `main.py` — entry point, wires all components
-- `config.py` — Pydantic settings from .env
-- `core/` — orchestrator (ReAct loop), planner (multi-step), router (provider selection), context, subagent
-- `providers/` — LLM providers: GenericOpenAI (Groq, Cerebras, OpenRouter, etc.), Anthropic, Gemini. Config in `data/models.yaml`
-- `tools/` — 37+ LLM-callable tools (+ MCP external), group-based filtering, registry
-- `memory/` — SQLite + FTS5, summarizer, storage backends, graph_builder
-- `interfaces/` — web_server (FastAPI + WS), notifier (WebSocket + Telegram), telegram_bot
-- `symbiont/` — background engine: 3 monitors (system/crypto/news), habits, briefing, 9 feeds
-- `scheduler/` — APScheduler jobs
-- `web/` — static frontend (Vanilla JS SPA, dark theme)
-- `data/` — `models.yaml` (LLM config), `apps.json`, `nexus.db`
-- `mcp_client/` — MCP protocol client, auto-discovers external tools
-- `mcp_factory/` — scaffold, deploy, remove custom MCP servers
-- `utils/` — translator (RU->EN for token optimization)
+- **NEXUS** — personal AI agent (Jarvis-style), ReAct loop, multi-provider LLM routing
+- **Stack**: Python 3.12+, FastAPI, asyncio, SQLite + FTS5, Vanilla JS SPA
+- **Interface**: Web UI (primary, port 8765), Telegram (alerts only)
+- **Run**: `python main.py` | **Config**: `config.py` (Pydantic from `.env`)
 
 ## Architecture
-
-### Orchestrator (core/orchestrator.py)
-- ReAct agent loop: think -> act -> observe -> repeat
-- Multi-step planning: AgentPlanner detects complex queries -> generates 2-5 step plan
-- Parallel sub-agents: independent sub-tasks run via asyncio.gather(), Semaphore(3)
-- Self-correction: checks tool errors, injects hints. Budget: 3/session, 2 retries/tool
-- Context summarization on >30 msgs or >12K tokens
-
-### Router (core/router.py)
-- Provider selection based on models.yaml chains
-- On 429: 60s cooldown -> chain rotation -> failover -> last-resort
-- task_brief injected on model rotation to preserve context
-
-### Tools
-- 6 core tools always available: web_search, execute_shell, read_file, fetch_webpage, notes, reminders
-- 6 optional groups toggled via Web UI: info, files, windows, pc, symbiont, feeds
-- Code tools: edit_file (find-and-replace), list_project (directory tree), verify_code, run_pipeline
-- MCP tools: external servers from `data/mcp_servers.yaml`, each = toggleable group `mcp_{name}`
-- All tool functions: async, return English str
-- Tool schemas must NOT contain "default" fields (breaks Groq/Gemini)
-- Dangerous actions (delete/format/shutdown/registry/kill): UI shows confirm buttons
-
-### Code Editing Flow
-1. `list_project` — explore structure (depth 1-4, excludes __pycache__/.git)
-2. `read_file` — read file with line numbers (blocks .env/keys)
-3. `edit_file` — exact find-and-replace (must match once, 5-30 lines)
-
-### Symbiont
-- 3 monitors: system (CPU/RAM/disk), crypto (BTC/ETH prices), news (RSS)
-- HabitTracker: learns user patterns from every message
-- BriefingGenerator: LLM morning digest (weather+tasks+crypto+APOD+chess+stoic)
-- 9 content feeds: NASA APOD, Lichess puzzle, Stoic quote, Reddit, HN, 5x RSS
-- Alerts deduped 2h. Feed dedup via content_items table
+- `main.py` — entry, wires all components
+- `core/` — orchestrator (ReAct), planner, router, context, subagent, soul, agentic_loop, completion_engine
+- `providers/` — GenericOpenAI (Groq/Cerebras/OpenRouter/SambaNova/Cloudflare/Mistral), Anthropic, Gemini
+- `tools/` — 37+ tools (+ MCP external), group-based filtering, registry
+- `memory/` — SQLite+FTS5, singleton pool (`_PooledConnection`), summarizer, fact store, knowledge graph
+- `interfaces/` — web_server (FastAPI+WS+48 REST endpoints), notifier (WS+Telegram), telegram_bot
+- `symbiont/` — engine, 3 monitors (system/crypto/news), habits, briefing, 9 feeds in `sources/`
+- `data/` — `models.yaml` (LLM config), `mcp_servers.yaml`, `soul.yaml`, `nexus.db`
+- `mcp_client/` — MCP client, auto-discovers external tools
+- `mcp_factory/` — scaffold/deploy/remove custom MCP servers via Web UI wizard
+- `gamification/` — git XP, 15 levels, 14 achievements, streaks
+- `web/` — Vanilla JS SPA, dark glassmorphism theme, IIFE modules (20+ JS files)
+- `cli/` — Rich CLI, startup display, setup commands
+- `scheduler/` — APScheduler jobs
 
 ## Rules
-- System prompt, tool results, orchestrator messages — English (token optimization)
-- User-facing responses — Russian
-- Dangerous actions: confirm=true parameter, UI renders buttons. Never ask in text.
-- No speculation about file contents — use read_file
-- No partial answers — finish what you started
-- Tools first, talk after. One-line report after each tool
+
+### Providers — Config-Driven
+- **All config in `data/models.yaml`** — never hardcode models/chains/limits in Python
+- Adding model: edit `models.yaml` (models + model_metadata), restart
+- Adding OpenAI-compatible provider: add key to `.env` + section in `models.yaml`, zero Python
+- On 429: 60s cooldown → chain rotation → failover → last-resort ignores cooldowns
+- 3-level error classification: daily exhaustion / too large / temporary rate limit
+- Quirks (`providers/quirks.py`): TPM retry, tool_use_failed, quota tracking
+
+### Tools
+- Async, return `str` (English). Schemas must NOT contain `"default"` (breaks Groq/Gemini)
+- 6 core always: web_search, execute_shell, read_file, fetch_webpage, notes, reminders
+- 6 optional groups (Web UI toggle): info, files, windows, pc, symbiont, feeds
+- MCP: `data/mcp_servers.yaml`, each = group `mcp_{name}`, results prefixed `[MCP:source]`
+- Dangerous actions: confirm=true, UI renders buttons. Never ask in text.
+
+### Token Optimization
+- System/tool/orchestrator messages — English (Cyrillic tokenizes 2-3x worse)
+- `utils/translator.py`: RU input → EN before LLM. UI strings stay Russian.
+
+### Orchestrator
+- asyncio.Lock serializes (single-user), 120s timeout
+- Multi-step: AgentPlanner → 2-5 step plan. Parallel: SubAgentCoordinator via asyncio.gather()
+- Sub-agent: own messages, shared router+tools, Semaphore(3), max 5 rounds, 120s timeout
+- Self-correction: 3/session, 2 retries/tool. Context: summarize >30 msgs or >12K tokens.
+
+### Code Editing
+1. `list_project` — explore (depth 1-4, excludes __pycache__/.git)
+2. `read_file` — read with line numbers (blocks .env/keys)
+3. `edit_file` — exact find-and-replace (must match once, 5-30 lines)
+
+## Stats (session 45, 2026-03-02)
+- ~58 Python files | 37+ tools | ~43 models (9 providers)
+- 25 SQLite tables | 48+ REST endpoints | 32 ENV vars | 9 feeds
+- Memory: 3-layer (core + semantic + episodic) | Soul Engine | Gamification
+
+---
+
+## Extended Reference
+
+> Below is detailed documentation for development tools (Claude Code, Codex, etc.).
+> The NEXUS runtime uses only the section above (≤4000 chars).
+
+### Web Interface
+- `web_server.py` — thin layer, all logic in orchestrator/memory/symbiont, never duplicate
+- WebSocket `/ws/chat` with streaming. 48+ REST endpoints.
+- Frontend: Vanilla JS, IIFE modules (NexusChat/NexusDashboard/NexusAPI/NexusApp)
+- Markdown: marked.js + DOMPurify (CDN). Auth optional: `WEB_AUTH_TOKEN`
+- 10+ sections: chat, dashboard, tools, models config, architecture, notes, reminders, sessions, gamification, soul
+
+### Memory System (3-layer)
+- **Core Memory** (`memory/core_memory.py`) — self-editable persistent facts, always in system prompt
+- **Semantic Facts** (`memory/fact_store.py`) — LLM-extracted, searchable
+- **Episodic** (`memory/db.py`) — conversations, sessions, timeline
+- Singleton pool `_PooledConnection` in `memory/db.py`, all access via `get_connection()`
+- Maintenance: TTL/LFU eviction, decay. Migrations: `memory/migrations.py`
+
+### Soul Engine
+- Personality/sentiment/relationship tracking (`core/soul.py`)
+- Nightly self-reflection via LLM. Config: `data/soul.yaml`
+- Personas: 4 modes (assistant, coder, analyst, creative)
+
+### Symbiont
+- 3 monitors: system (CPU/RAM/disk), crypto (BTC/ETH), news (RSS) — alerts deduped 2h
+- HabitTracker: learns from every message
+- BriefingGenerator: LLM morning digest (weather+tasks+crypto+APOD+chess+stoic)
+- 9 feeds: NASA APOD, Lichess puzzle, Stoic quote, Reddit, HN, 5x RSS
+- Adding feed: create class in `symbiont/sources/`, register in main.py
+
+### Gamification
+- Git-based XP tracking, 15 levels, 14 achievements, streaks
+- Auto-scan scheduler. Engine: `gamification/engine.py`
+
+### MCP Factory
+- Scaffold, deploy, remove custom MCP servers via Web UI wizard
+- AI code generation + validation pipeline + hot-deploy
+- Generated servers in `mcp_servers/`
+
+### Provider Details
+- `GenericOpenAIProvider` — all OpenAI-compatible (Groq, Cerebras, OpenRouter, SambaNova, Cloudflare, Mistral)
+- `AnthropicProvider` — native Messages API (not OpenAI-compatible)
+- `GeminiProvider` — Google SDK (not OpenAI-compatible)
+- Auto-disable provider 1h on daily limit, same-provider fallback guard
+- `task_brief` injected on model rotation — preserves context across providers
+
+### Telegram
+- Alert-only: startup briefing + mood check (21:00)
+- `start_bot()` receives all components from main.py
+
+### NotificationService
+- `interfaces/notifier.py` — sends to WebSocket + Telegram
+- Created in main.py, injected into symbiont/scheduler/reminders/web_server
+
+### CLI
+- `cli/setup.py` — command router. Adding: add to COMMANDS dict, implement function.
+- `python main.py setup anthropic` for API key setup
+
+### Environment
+- See `.env.example` for API keys, `config.py` for all settings with defaults
+- Key providers: Groq (primary, free), Gemini, Cerebras, OpenRouter, SambaNova, Cloudflare, Mistral
+- TTS: edge-tts + ElevenLabs | STT: Groq Whisper + Speechmatics
+- Content: NASA_API_KEY, REDDIT_SUBREDDITS, HN_KEYWORDS, ARXIV_CATEGORIES
+
+### Database (SQLite — data/nexus.db)
+- Core: messages, notes, reminders, sessions, users
+- Memory: memory_entries, memory_facts, timeline_events
+- Content: content_items, feed_configs
+- Monitoring: system_metrics, crypto_prices, news_items
+- Tracking: xp_events, habit_entries, activity_log
+- Config: core_memory, soul_state
+
+### Active TODOs
+**High**: End-to-end test | Web UI for Core Memory/Soul
+**Medium**: MCP Factory pip auto-install | MCP Factory validation | Gamification in briefing
+**Ideas**: Plugin system | Multilingual prompt | Steam monitor | LLM content ranking | Mood check UI

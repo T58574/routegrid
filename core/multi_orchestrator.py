@@ -230,8 +230,9 @@ class MultiOrchestrator:
         agents: list[dict[str, Any]],
         max_rounds: int = 3,
         cli_settings: dict[str, Any] | None = None,
+        run_id: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        run_id = str(uuid.uuid4())
+        run_id = str(run_id or uuid.uuid4())
         started_at = datetime.now(timezone.utc).isoformat()
         agent_specs = self._normalize_agents(agents)
         if not goal.strip():
@@ -252,38 +253,231 @@ class MultiOrchestrator:
             "mode": mode,
             "goal": goal,
             "agents": len(agent_specs),
+            "max_rounds": max_rounds,
             "started_at": started_at,
         }
 
+        final_text = ""
+        steps_count = 0
+        stream: AsyncGenerator[dict[str, Any], None]
+        cli_cfg = cli_settings or {}
+        if mode == "task_chain":
+            stream = self._run_task_chain_stream(goal, agent_specs, cli_cfg)
+        elif mode == "pipeline":
+            stream = self._run_pipeline_stream(goal, agent_specs, cli_cfg)
+        elif mode == "orchestration":
+            stream = self._run_orchestration_stream(goal, agent_specs, cli_cfg)
+        else:
+            stream = self._run_agentic_loop_stream(
+                goal,
+                agent_specs,
+                max_rounds=max_rounds,
+                cli_settings=cli_cfg,
+            )
+
         try:
-            if mode == "task_chain":
-                final_text, steps = await self._run_task_chain(goal, agent_specs, cli_settings or {})
-            elif mode == "pipeline":
-                final_text, steps = await self._run_pipeline(goal, agent_specs, cli_settings or {})
-            elif mode == "orchestration":
-                final_text, steps = await self._run_orchestration(goal, agent_specs, cli_settings or {})
-            else:
-                final_text, steps = await self._run_agentic_loop(
-                    goal, agent_specs, max_rounds=max_rounds, cli_settings=cli_settings or {}
-                )
+            async for event in stream:
+                etype = event.get("type")
+                payload = dict(event)
+                payload["run_id"] = run_id
+                payload["emitted_at"] = datetime.now(timezone.utc).isoformat()
+                if etype == "step_done":
+                    steps_count += 1
+                elif etype == "mode_done":
+                    final_text = str(payload.get("final_output", "") or "")
+                    steps_count = int(payload.get("steps_count", steps_count) or steps_count)
+                    continue
+                yield payload
         except Exception as e:
             logger.error("MultiOrchestrator run failed: %s", e, exc_info=True)
             yield {"type": "error", "run_id": run_id, "message": str(e)}
             return
-
-        for step in steps:
-            step["type"] = "step_done"
-            step["run_id"] = run_id
-            yield step
 
         yield {
             "type": "run_done",
             "run_id": run_id,
             "mode": mode,
             "final_output": final_text,
-            "steps_count": len(steps),
+            "steps_count": steps_count,
             "completed_at": datetime.now(timezone.utc).isoformat(),
         }
+
+    async def _run_task_chain_stream(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        prev = ""
+        total = len(agents)
+        steps_count = 0
+
+        for idx, agent in enumerate(agents, start=1):
+            prompt = goal if not prev else (
+                f"Original goal:\n{goal}\n\nPrevious agent output:\n{prev}\n\n"
+                "Continue and improve the result."
+            )
+            yield self._make_step_started(idx, total, agent)
+            output, meta = await self._execute_agent(agent, prompt, cli_settings)
+            prev = output.strip() or prev
+            steps_count += 1
+            step = self._make_step(idx, total, agent, output, meta)
+            step["type"] = "step_done"
+            step["progress_pct"] = int((idx / max(total, 1)) * 100)
+            yield step
+
+        yield {"type": "mode_done", "final_output": prev, "steps_count": steps_count}
+
+    async def _run_pipeline_stream(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        stage_input = goal
+        total = len(agents)
+        steps_count = 0
+
+        for idx, agent in enumerate(agents, start=1):
+            prompt = (
+                f"Pipeline stage {idx}/{total}\n"
+                f"Goal:\n{goal}\n\n"
+                f"Input from previous stage:\n{stage_input}\n\n"
+                "Produce a high-quality output for the next stage."
+            )
+            yield self._make_step_started(idx, total, agent)
+            output, meta = await self._execute_agent(agent, prompt, cli_settings)
+            stage_input = output.strip() or stage_input
+            steps_count += 1
+            step = self._make_step(idx, total, agent, output, meta)
+            step["type"] = "step_done"
+            step["progress_pct"] = int((idx / max(total, 1)) * 100)
+            yield step
+
+        yield {"type": "mode_done", "final_output": stage_input, "steps_count": steps_count}
+
+    async def _run_orchestration_stream(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        total = len(agents)
+        pending: dict[asyncio.Task, tuple[int, AgentSpec]] = {}
+        ordered_outputs: dict[int, str] = {}
+        steps_count = 0
+
+        for idx, agent in enumerate(agents, start=1):
+            prompt = (
+                f"Goal:\n{goal}\n\n"
+                "Analyze this goal from your role perspective and produce your best contribution."
+            )
+            yield self._make_step_started(idx, total, agent)
+            task = asyncio.create_task(self._execute_agent(agent, prompt, cli_settings))
+            pending[task] = (idx, agent)
+
+        while pending:
+            done_set, _ = await asyncio.wait(
+                set(pending.keys()),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for done in done_set:
+                idx, agent = pending.pop(done)
+                output, meta = await done
+                ordered_outputs[idx] = output
+                steps_count += 1
+                step = self._make_step(idx, total, agent, output, meta)
+                step["type"] = "step_done"
+                step["progress_pct"] = int((steps_count / max(total, 1)) * 100)
+                yield step
+
+        assembled = []
+        for idx in sorted(ordered_outputs):
+            assembled.append(f"Agent {idx}:\n{ordered_outputs[idx]}")
+        merged_input = "\n\n".join(assembled)
+        yield {"type": "synthesis_started", "steps_count": steps_count}
+        summary = await self._synthesize(goal, merged_input)
+        yield {"type": "synthesis_done", "preview": summary[:280]}
+        yield {"type": "mode_done", "final_output": summary, "steps_count": steps_count}
+
+    async def _run_agentic_loop_stream(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        *,
+        max_rounds: int,
+        cli_settings: dict[str, Any],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        planner = agents[0]
+        worker = agents[1] if len(agents) > 1 else agents[0]
+        critic = agents[2] if len(agents) > 2 else agents[-1]
+
+        context = f"Goal:\n{goal}"
+        step_idx = 0
+        total_steps = max(1, max_rounds) * 3
+
+        for round_num in range(1, max(1, max_rounds) + 1):
+            yield {
+                "type": "round_started",
+                "round": round_num,
+                "max_rounds": max_rounds,
+                "progress_pct": int(((round_num - 1) / max(max_rounds, 1)) * 100),
+            }
+
+            plan_prompt = f"{context}\n\nRound {round_num}: create a concise next-step plan."
+            step_idx += 1
+            yield self._make_step_started(step_idx, total_steps, planner, round_num=round_num)
+            plan_out, plan_meta = await self._execute_agent(planner, plan_prompt, cli_settings)
+            plan_step = self._make_step(step_idx, total_steps, planner, plan_out, plan_meta, round_num)
+            plan_step["type"] = "step_done"
+            plan_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            yield plan_step
+
+            work_prompt = (
+                f"{context}\n\nPlan:\n{plan_out}\n\nExecute the plan and provide concrete output."
+            )
+            step_idx += 1
+            yield self._make_step_started(step_idx, total_steps, worker, round_num=round_num)
+            work_out, work_meta = await self._execute_agent(worker, work_prompt, cli_settings)
+            work_step = self._make_step(step_idx, total_steps, worker, work_out, work_meta, round_num)
+            work_step["type"] = "step_done"
+            work_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            yield work_step
+
+            review_prompt = (
+                f"Goal:\n{goal}\n\nLatest output:\n{work_out}\n\n"
+                "Critique the result and say if done. Start with `COMPLETE` if done, "
+                "or `CONTINUE` if more iterations are needed."
+            )
+            step_idx += 1
+            yield self._make_step_started(step_idx, total_steps, critic, round_num=round_num)
+            review_out, review_meta = await self._execute_agent(critic, review_prompt, cli_settings)
+            review_step = self._make_step(step_idx, total_steps, critic, review_out, review_meta, round_num)
+            review_step["type"] = "step_done"
+            review_step["progress_pct"] = int((step_idx / max(total_steps, 1)) * 100)
+            yield review_step
+
+            context = (
+                f"Goal:\n{goal}\n\n"
+                f"Plan:\n{plan_out}\n\n"
+                f"Execution:\n{work_out}\n\n"
+                f"Review:\n{review_out}"
+            )
+
+            complete = review_out.upper().lstrip().startswith("COMPLETE")
+            yield {
+                "type": "round_done",
+                "round": round_num,
+                "complete": complete,
+                "progress_pct": int((step_idx / max(total_steps, 1)) * 100),
+            }
+            if complete:
+                break
+
+        yield {"type": "synthesis_started", "steps_count": step_idx}
+        summary = await self._synthesize(goal, context)
+        yield {"type": "synthesis_done", "preview": summary[:280]}
+        yield {"type": "mode_done", "final_output": summary, "steps_count": step_idx}
 
     async def _run_task_chain(
         self,
@@ -436,6 +630,27 @@ class MultiOrchestrator:
         if round_num is not None:
             step["round"] = round_num
         return step
+
+    def _make_step_started(
+        self,
+        index: int,
+        total: int,
+        agent: AgentSpec,
+        round_num: int | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            "type": "step_started",
+            "index": index,
+            "total": total,
+            "agent_id": agent.id,
+            "agent_name": agent.name,
+            "backend": agent.backend,
+            "role": agent.role,
+            "progress_pct": int(((index - 1) / max(total, 1)) * 100),
+        }
+        if round_num is not None:
+            payload["round"] = round_num
+        return payload
 
     async def _synthesize(self, goal: str, combined: str) -> str:
         route = self.router.select_provider(TaskType.REASONING, prefer_light=False, needs_tools=False)
