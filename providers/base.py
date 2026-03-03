@@ -12,7 +12,6 @@ class TaskType(Enum):
     REASONING = "reasoning"
     CODING = "coding"
     VISION = "vision"
-    STT = "stt"
 
 @dataclass
 class Message:

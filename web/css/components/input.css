@@ -1,4 +1,4 @@
-/* ── Input area ──────────────────────────────────────────────── */
+﻿/* ── Input area ──────────────────────────────────────────────── */
 .input-area {
     display: flex;
     align-items: flex-end;
@@ -116,42 +116,6 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.4; }
 }
-
-/* ── Voice waveform ──────────────────────────────────────────── */
-.voice-waveform {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    height: 44px;
-    padding: 0 6px;
-    flex-shrink: 0;
-}
-
-.voice-waveform.hidden { display: none !important; }
-
-.waveform-bar {
-    display: block;
-    width: 3px;
-    height: 20px;
-    background: var(--red);
-    border-radius: 2px;
-    transform: scaleY(0.15);
-    transform-origin: center;
-    transition: transform 0.05s ease;
-    box-shadow: 0 0 4px rgba(255, 68, 102, 0.3);
-}
-
-/* ── Mic hint ────────────────────────────────────────────────── */
-.mic-hint {
-    font-size: 0.75rem;
-    color: #ff6680;
-    white-space: nowrap;
-    flex-shrink: 0;
-    opacity: 1;
-    transition: opacity 0.4s ease;
-}
-
-.mic-hint-fade { opacity: 0; }
 
 /* ── Working project indicator ──────────────────────────────── */
 .working-project {

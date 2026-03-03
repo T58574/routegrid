@@ -400,7 +400,7 @@ window.NexusModels = (function() {
             table.appendChild(thead);
             var tbody = document.createElement('tbody');
 
-            var taskTypes = ['chat', 'coding', 'reasoning', 'vision', 'stt'];
+            var taskTypes = ['chat', 'coding', 'reasoning', 'vision'];
             taskTypes.forEach(function(tt) {
                 var tr = document.createElement('tr');
                 tr.innerHTML = '<td><strong>' + _esc(tt) + '</strong></td>';
@@ -887,7 +887,7 @@ window.NexusModels = (function() {
             var parsed = data.parsed || {};
             var routing = parsed.routing || {};
             var providerNames = Object.keys(parsed.providers || {});
-            var taskTypes = ['chat', 'coding', 'reasoning', 'vision', 'stt'];
+            var taskTypes = ['chat', 'coding', 'reasoning', 'vision'];
 
             taskTypes.forEach(function(tt) {
                 var variants = routing[tt] || {};

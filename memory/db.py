@@ -479,7 +479,7 @@ _SEED_IMPROVEMENTS = [
     ("memory", "Memory categories UI", "Expose memory categories in Web UI with filtering and bulk delete by category", "low", "low", "ux"),
     ("interfaces", "REST API versioning", "Add /api/v1/ prefix with backward-compatible versioning before the API surface grows further", "low", "low", "architecture"),
     ("interfaces", "WebSocket reconnection", "Frontend should auto-reconnect on WS disconnect with exponential backoff", "medium", "low", "fix"),
-    ("interfaces", "API rate limiting", "Add per-IP rate limiting on expensive endpoints (/api/voice, /api/chat/image) to prevent abuse", "medium", "low", "security"),
+    ("interfaces", "API rate limiting", "Add per-IP rate limiting on expensive endpoints (/api/chat/image) to prevent abuse", "medium", "low", "security"),
     ("symbiont", "Proactive suggestions", "Push unsolicited suggestions to chat based on habit patterns", "medium", "high", "feature"),
     ("symbiont", "Custom monitor plugins", "Allow defining custom monitors via YAML config without writing Python code", "low", "high", "feature"),
     ("symbiont", "Feed summarization", "LLM-summarize feed items daily into a digest rather than showing raw items", "low", "medium", "feature"),

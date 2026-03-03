@@ -46,14 +46,12 @@ class ProviderRouter:
             TaskType.CODING: ["cerebras", "groq", "openrouter", "gemini"],
             TaskType.REASONING: ["cerebras", "groq", "openrouter", "gemini"],
             TaskType.VISION: ["gemini", "groq"],
-            TaskType.STT: ["groq"],
         }
         self.ROUTING_TABLE_LIGHT: dict[TaskType, list[str]] = routing_table_light or {
             TaskType.CHAT: ["cerebras", "groq", "openrouter", "gemini"],
             TaskType.CODING: ["cerebras", "groq", "openrouter", "gemini"],
             TaskType.REASONING: ["groq", "cerebras", "openrouter", "gemini"],
             TaskType.VISION: ["gemini", "groq"],
-            TaskType.STT: ["groq"],
         }
 
     def register(self, provider: BaseProvider) -> None:

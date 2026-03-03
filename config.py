@@ -25,17 +25,6 @@ class Settings(BaseSettings):
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     mistral_api_key: str = ""
-    elevenlabs_api_key: str = ""
-    elevenlabs_voice_id: str = ""
-    tts_provider: str = "edge"  # "edge", "elevenlabs", "auto"
-    tts_voice_ru: str = "ru-RU-SvetlanaNeural"
-    tts_voice_en: str = "en-US-EmmaMultilingualNeural"
-    tts_rate: str = "+20%"
-    voice_responses: bool = False
-
-    # STT
-    stt_provider: str = "groq"  # "groq" or "speechmatics"
-    speechmatics_api_key: str = ""
 
     # Storage (SQLite only)
     storage_backend: str = "sqlite"

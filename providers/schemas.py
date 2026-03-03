@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 logger = logging.getLogger(__name__)
 
 VALID_PROVIDER_TYPES = {"openai_compatible", "gemini", "anthropic"}
-VALID_TASK_TYPES = {"chat", "coding", "reasoning", "vision", "stt"}
+VALID_TASK_TYPES = {"chat", "coding", "reasoning", "vision"}
 VALID_VARIANTS = {"heavy", "light"}
 VALID_TIERS = {1, 2, 3}
 VALID_CAPABILITIES = {

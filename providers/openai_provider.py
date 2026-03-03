@@ -250,13 +250,3 @@ class GenericOpenAIProvider(BaseProvider):
                 "error": str(e)[:200],
             }
 
-    async def transcribe(self, audio_path: str, language: str = "ru") -> str:
-        stt_chain = self.MODEL_CHAINS.get(TaskType.STT, [])
-        stt_model = stt_chain[0] if stt_chain else "whisper-large-v3-turbo"
-        with open(audio_path, "rb") as audio_file:
-            transcription = await self.client.audio.transcriptions.create(
-                model=stt_model,
-                file=audio_file,
-                language=language,
-            )
-        return transcription.text

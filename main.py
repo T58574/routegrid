@@ -10,8 +10,6 @@ from memory.manager import MemoryManager
 from memory.storage import get_backend
 from memory.summarizer import Summarizer
 from memory.db import get_connection, init_db, close_pool
-from audio.stt import STTManager
-from audio.tts import TextToSpeech
 from tools.registry import ToolRegistry
 from tools.app_database import AppDatabase
 from providers.base import TaskType
@@ -129,11 +127,6 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
 
     # Load NEXUS.md project knowledge into context
     context.load_project_knowledge(os.path.dirname(os.path.abspath(__file__)))
-
-    # Audio
-    stt = STTManager()
-    tts = TextToSpeech()
-    startup.step("Audio")
 
     # App database (singleton — scans registry + verifies paths)
     app_db = AppDatabase()
@@ -357,8 +350,6 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         memory=memory,
         symbiont_engine=symbiont_engine,
         content_manager=content_manager,
-        stt=stt,
-        tts=tts,
         app_db=app_db,
         auth_token=settings.web_auth_token,
         notifier=notifier,

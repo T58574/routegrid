@@ -3,7 +3,6 @@ anthropic>=0.40.0
 groq==0.15.0
 google-generativeai>=0.8.0
 openai>=1.50.0
-edge-tts>=6.1.12
 aiosqlite==0.20.0
 apscheduler==3.10.4
 pydantic-settings>=2.0.0

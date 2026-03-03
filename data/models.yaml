@@ -374,11 +374,6 @@ providers:
           - meta-llama/llama-4-maverick-17b-128e-instruct  # 6K TPM, more capable
         light:
           - meta-llama/llama-4-scout-17b-16e-instruct
-      stt:
-        heavy:
-          - whisper-large-v3-turbo
-        light:
-          - whisper-large-v3-turbo
 
   gemini:
     type: gemini
@@ -699,6 +694,3 @@ routing:
   vision:
     heavy: [gemini, groq, sambanova, mistral, zai]
     light: [gemini, groq, sambanova, mistral, zai]
-  stt:
-    heavy: [groq]
-    light: [groq]

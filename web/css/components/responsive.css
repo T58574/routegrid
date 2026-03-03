@@ -1,4 +1,4 @@
-/* ── Responsive ──────────────────────────────────────────────── */
+﻿/* ── Responsive ──────────────────────────────────────────────── */
 @media (max-width: 768px) {
     .menu-btn { display: flex !important; }
 
@@ -15,8 +15,8 @@
 
     .section-title { font-size: 1.1rem; }
 
-    .tool-chip span, .transcribe-chip span { display: none; }
-    .tool-chip, .transcribe-chip { padding: 6px 8px; }
+    .tool-chip span { display: none; }
+    .tool-chip { padding: 6px 8px; }
     .volume-slider { width: 50px; }
     .media-controls { gap: 2px; padding: 2px 4px; }
 

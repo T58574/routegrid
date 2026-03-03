@@ -1,4 +1,4 @@
-/* ── Header ──────────────────────────────────────────────────── */
+﻿/* ── Header ──────────────────────────────────────────────────── */
 #header {
     position: fixed;
     top: 0;
@@ -235,48 +235,6 @@
     background: var(--accent);
     border: none;
     cursor: pointer;
-}
-
-/* Transcribe chip */
-.transcribe-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 14px;
-    border: 1px solid rgba(124, 93, 250, 0.35);
-    border-radius: var(--radius-sm);
-    background: rgba(124, 93, 250, 0.08);
-    color: #b8a4ff;
-    cursor: pointer;
-    transition: all var(--transition-base);
-    font-size: var(--font-sm);
-    white-space: nowrap;
-    flex-shrink: 0;
-    position: relative;
-    backdrop-filter: blur(8px);
-}
-
-.transcribe-chip svg {
-    opacity: 0.8;
-    transition: opacity 0.2s;
-    flex-shrink: 0;
-}
-
-.transcribe-chip:hover {
-    border-color: rgba(124, 93, 250, 0.6);
-    background: rgba(124, 93, 250, 0.16);
-    color: #d0c4ff;
-    box-shadow: 0 0 16px var(--purple-glow);
-}
-
-.transcribe-chip:hover svg { opacity: 1; }
-.transcribe-chip:active { transform: scale(0.96); }
-
-.transcribe-chip.recording {
-    border-color: var(--red);
-    background: var(--red-glow);
-    color: #ff6680;
-    animation: pulse-recording 1.2s ease-in-out infinite;
 }
 
 .clear-btn {

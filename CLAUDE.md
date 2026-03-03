@@ -18,7 +18,6 @@ Personal Jarvis-style AI assistant. **Web UI** is the primary interface (FastAPI
 - `core/` — orchestrator (ReAct loop), planner (multi-step), router (provider selection), context (history + system prompt)
 - `providers/` — BaseProvider ABC, GenericOpenAIProvider (all OpenAI-compatible), AnthropicProvider, GeminiProvider, quirks, loader
 - `tools/` — 37 LLM-callable tools (+ MCP external), group-based filtering, registry
-- `audio/` — STT (Groq Whisper), TTS (edge-tts + ElevenLabs)
 - `memory/` — SQLite + FTS5 memory store, **singleton connection pool** (`_PooledConnection`), non-destructive summarizer, TTL/LFU eviction, fact store, `graph_builder.py` (knowledge graph link analysis)
 - `interfaces/` — notifier (WebSocket + Telegram), telegram_bot (alert-only), web_server (FastAPI + WS + REST)
 - `symbiont/` — engine, monitors (system/crypto/news), habits, briefing, feeds (9 content sources in `sources/`)

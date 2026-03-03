@@ -1,4 +1,4 @@
-"""Markdown to Telegram HTML converter and TTS text stripper.
+﻿"""Markdown to Telegram HTML converter.
 
 Uses only stdlib (re). Handles Telegram's supported HTML subset:
 <b>, <i>, <s>, <code>, <pre>, <a href="">.
@@ -85,7 +85,7 @@ def md_to_telegram_html(text: str) -> str:
     # Bold with underscores: __text__
     text = re.sub(r"__(.+?)__", r"<b>\1</b>", text)
 
-    # Italic: *text* — content must start/end with non-space to avoid matching stray *
+    # Italic: *text* вЂ” content must start/end with non-space to avoid matching stray *
     text = re.sub(r"(?<!\w)\*(\S(?:[^*]*\S)?)\*(?!\w)", r"<i>\1</i>", text)
 
     # Italic with underscores: _text_
@@ -121,70 +121,10 @@ def md_to_telegram_html(text: str) -> str:
     return text.strip()
 
 
-def strip_for_tts(text: str) -> str:
-    """Strip all markdown/HTML formatting for clean TTS input.
-
-    Returns plain text with no markup, suitable for speech synthesis.
-    Optimized for natural pauses via punctuation (edge-tts has no SSML support).
-    """
-    if not text or not text.strip():
-        return text or ""
-
-    # Remove fenced code blocks — replace with spoken label
-    text = re.sub(r"```\w*\n.*?```", " ... код пропущен ... ", text, flags=re.DOTALL)
-
-    # Remove inline code backticks
-    text = re.sub(r"`([^`]+)`", r"\1", text)
-
-    # Remove links, keep text: [text](url) -> text
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-
-    # Remove headers markers, add pause after
-    text = re.sub(r"^#{1,6}\s+(.+)$", r"\1.", text, flags=re.MULTILINE)
-
-    # Remove bold markers
-    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    text = re.sub(r"__(.+?)__", r"\1", text)
-
-    # Remove italic markers
-    text = re.sub(r"\*(.+?)\*", r"\1", text)
-    text = re.sub(r"_(.+?)_", r"\1", text)
-
-    # Remove strikethrough
-    text = re.sub(r"~~(.+?)~~", r"\1", text)
-
-    # Convert bullet lists — add comma for natural pause
-    text = re.sub(r"^[\-\*]\s+", "  ", text, flags=re.MULTILINE)
-
-    # Convert numbered lists — keep number, add pause
-    text = re.sub(r"^(\d+)\.\s+", r"\1, ", text, flags=re.MULTILINE)
-
-    # Remove any remaining stray markdown characters
-    text = re.sub(r"(?<![a-zA-Z0-9])[\*_~`#](?![a-zA-Z0-9])", "", text)
-
-    # Remove HTML tags if any slipped through
-    text = re.sub(r"<[^>]+>", "", text)
-
-    # Convert paragraph breaks to natural pauses (double newline → period + space)
-    text = re.sub(r"\n{2,}", ". ", text)
-
-    # Single newlines → comma for slight pause
-    text = re.sub(r"\n", ", ", text)
-
-    # Clean up double punctuation from conversions
-    text = re.sub(r"[.,]{2,}", ".", text)
-    text = re.sub(r"\.\s*,", ".", text)
-    text = re.sub(r",\s*\.", ".", text)
-
-    # Collapse multiple spaces
-    text = re.sub(r" {2,}", " ", text)
-
-    return text.strip()
-
-
 def _escape_html(text: str) -> str:
     """Escape HTML special characters."""
     text = text.replace("&", "&amp;")
     text = text.replace("<", "&lt;")
     text = text.replace(">", "&gt;")
     return text
+

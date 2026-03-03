@@ -22,7 +22,6 @@ TASK_TYPE_MAP = {
     "coding": TaskType.CODING,
     "reasoning": TaskType.REASONING,
     "vision": TaskType.VISION,
-    "stt": TaskType.STT,
 }
 
 
@@ -214,7 +213,7 @@ def validate_config(raw_yaml: str) -> list[str]:
             errors.append(f"Provider '{name}': unknown type '{ptype}' (valid: {valid_types})")
 
     provider_names = set((data.get("providers") or {}).keys())
-    valid_tasks = {"chat", "coding", "reasoning", "vision", "stt"}
+    valid_tasks = {"chat", "coding", "reasoning", "vision"}
     for task, variants in (data.get("routing") or {}).items():
         if task not in valid_tasks:
             errors.append(f"Routing: unknown task type '{task}'")
