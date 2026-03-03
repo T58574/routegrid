@@ -298,10 +298,23 @@ class SubAgent:
                     )
                 except asyncio.TimeoutError:
                     tool_result = f"Error: tool {func_name} timed out"
+                    logger.warning(
+                        "SubAgent[step=%s] tool %s timed out after 30s",
+                        self.step_id, func_name,
+                    )
                 except Exception as e:
                     tool_result = f"Error: {e}"
+                    logger.error(
+                        "SubAgent[step=%s] tool %s failed: %s",
+                        self.step_id, func_name, e,
+                    )
 
                 result_str = str(tool_result)
+                if result_str.startswith("Error"):
+                    logger.warning(
+                        "SubAgent[step=%s] tool %s returned error: %s",
+                        self.step_id, func_name, result_str[:200],
+                    )
                 if len(result_str) > 2000:
                     result_str = result_str[:2000] + "\n... [truncated]"
                 self.messages.append(Message(

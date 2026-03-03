@@ -515,6 +515,20 @@ _LOOP_EXPLICIT_KW = [
     "agent team",
     "agent swarm",
     "agentic loop",
+    # extended triggers
+    "используй агентов",
+    "создай параллелизацию",
+    "параллельно агент",
+    "оркестрируй",
+    "оркестрацию",
+    "swarm",
+    "параллельные агенты",
+    "агентами",
+    "use agents",
+    "spawn agents",
+    "orchestrate",
+    "parallel agents",
+    "team of agents",
 ]
 
 _PARALLEL_PLAN_PROMPT = """Analyze this task and split it into groups of steps.

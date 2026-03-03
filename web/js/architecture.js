@@ -139,6 +139,127 @@ window.NexusArchitecture = (function () {
         return '';
     }
 
+    function _buildImprovementPrompt(node, item, intent) {
+        var label = node.label || node.id;
+        var title = item.title || '';
+        var desc = item.description || '';
+        var priority = item.priority || '';
+        var effort = item.effort || '';
+        var category = item.category || '';
+        if (intent === 'discuss') {
+            return 'Давай обсудим улучшение для модуля ' + label + ': \u00ab' + title + '\u00bb. ' +
+                (desc ? desc + '. ' : '') +
+                'Приоритет: ' + priority + ', трудозатраты: ' + effort +
+                (category ? ', категория: ' + category : '') +
+                '. Как лучше подойти к реализации этого улучшения?';
+        }
+        if (intent === 'implement') {
+            return 'Начинаю работу над улучшением модуля ' + label + ': \u00ab' + title + '\u00bb. ' +
+                (desc ? desc + '. ' : '') +
+                'Приоритет: ' + priority + ', трудозатраты: ' + effort +
+                (category ? ', категория: ' + category : '') +
+                '. Давай составим план реализации и начнём.';
+        }
+        return '';
+    }
+
+    function _showImprovementActionModal(item, node, newStatus, listEl, moduleId, priColor, effortColor) {
+        var title = _esc(item.title || 'Улучшение');
+        var desc = item.description ? _esc(item.description) : '';
+        var stColor = IMP_STATUS_COLORS[newStatus] || '#888';
+        var stLabel = IMP_STATUS_LABELS[newStatus] || newStatus;
+
+        var actionsHtml = '';
+        if (newStatus === 'accepted') {
+            actionsHtml =
+                '<button class="imp-modal-btn imp-modal-btn-discuss" data-intent="discuss">\uD83D\uDCAC \u041E\u0431\u0441\u0443\u0434\u0438\u0442\u044C \u0441 \u041D\u0435\u043A\u0441\u0443\u0441\u043E\u043C</button>' +
+                '<button class="imp-modal-btn imp-modal-btn-start">\u25B6 \u041D\u0430\u0447\u0430\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443</button>' +
+                '<button class="imp-modal-btn imp-modal-btn-close">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>';
+        } else if (newStatus === 'in_progress') {
+            actionsHtml =
+                '<button class="imp-modal-btn imp-modal-btn-discuss" data-intent="implement">\uD83D\uDCAC \u041E\u0431\u0441\u0443\u0434\u0438\u0442\u044C \u0440\u0435\u0430\u043B\u0438\u0437\u0430\u0446\u0438\u044E</button>' +
+                '<button class="imp-modal-btn imp-modal-btn-close">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>';
+        }
+
+        var overlay = document.createElement('div');
+        overlay.className = 'imp-modal-overlay';
+        overlay.innerHTML =
+            '<div class="imp-modal-card">' +
+                '<div class="imp-modal-header">' +
+                    '<span class="imp-modal-icon">\u2705</span>' +
+                    '<span class="imp-modal-title">' + title + '</span>' +
+                    '<button class="imp-modal-close">&times;</button>' +
+                '</div>' +
+                '<div class="imp-modal-body">' +
+                    '<div class="imp-modal-status" style="color:' + stColor + ';">' +
+                        '\u0421\u0442\u0430\u0442\u0443\u0441 \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D: ' + stLabel +
+                    '</div>' +
+                    (desc ? '<p class="imp-modal-desc">' + desc + '</p>' : '') +
+                '</div>' +
+                '<div class="imp-modal-actions">' + actionsHtml + '</div>' +
+            '</div>';
+
+        document.body.appendChild(overlay);
+        requestAnimationFrame(function() { overlay.classList.add('visible'); });
+
+        function dismiss() {
+            overlay.classList.remove('visible');
+            overlay.classList.add('hiding');
+            setTimeout(function() {
+                if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            }, 300);
+        }
+
+        overlay.querySelector('.imp-modal-close').addEventListener('click', dismiss);
+        var closeBtn = overlay.querySelector('.imp-modal-btn-close');
+        if (closeBtn) closeBtn.addEventListener('click', dismiss);
+
+        overlay.addEventListener('click', function(e) {
+            if (e.target === overlay) dismiss();
+        });
+
+        function onKey(e) {
+            if (e.key === 'Escape') { dismiss(); document.removeEventListener('keydown', onKey); }
+        }
+        document.addEventListener('keydown', onKey);
+
+        var discussBtn = overlay.querySelector('.imp-modal-btn-discuss');
+        if (discussBtn) {
+            discussBtn.addEventListener('click', function() {
+                var intent = this.dataset.intent || 'discuss';
+                var prompt = _buildImprovementPrompt(node, item, intent);
+                dismiss();
+                setTimeout(function() {
+                    NexusApp.navigate('chat');
+                    setTimeout(function() { NexusChat.sendQuickAction(prompt); }, 100);
+                }, 300);
+            });
+        }
+
+        var startBtn = overlay.querySelector('.imp-modal-btn-start');
+        if (startBtn) {
+            startBtn.addEventListener('click', function() {
+                startBtn.disabled = true;
+                startBtn.textContent = '...';
+                NexusAPI.patch('/api/architecture/improvements/' + item.id, { status: 'in_progress' }).then(function() {
+                    dismiss();
+                    NexusAPI.get('/api/architecture/improvements/' + moduleId).then(function(data) {
+                        _renderImpList(listEl, (data && data.improvements) || [], moduleId, node, priColor, effortColor);
+                    });
+                    if (window.NexusApp && NexusApp.showToast) {
+                        NexusApp.showToast('\u0423\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u00ab' + (item.title || '') + '\u00bb \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0435\u043D\u043E \u0432 \u0440\u0430\u0431\u043E\u0442\u0443');
+                    }
+                }).catch(function(err) {
+                    startBtn.disabled = false;
+                    startBtn.textContent = '\u25B6 \u041D\u0430\u0447\u0430\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443';
+                    if (window.NexusApp && NexusApp.showToast) {
+                        NexusApp.showToast('\u041E\u0448\u0438\u0431\u043A\u0430: ' + (err.message || err));
+                    }
+                });
+            });
+        }
+    }
+
     function _renderImprovementCard(item, priColor, effortColor) {
         var st = item.status || 'pending';
         var stColor = IMP_STATUS_COLORS[st] || '#888';
@@ -310,13 +431,30 @@ window.NexusArchitecture = (function () {
                 e.stopPropagation();
                 var id = this.dataset.id;
                 var newStatus = this.dataset.status;
-                NexusAPI.patch('/api/architecture/improvements/' + id, { status: newStatus }).then(function() {
-                    // Reload
+                var self = this;
+                self.disabled = true;
+                self.style.opacity = '0.5';
+
+                NexusAPI.patch('/api/architecture/improvements/' + id, { status: newStatus }).then(function(response) {
+                    // Reload list
                     NexusAPI.get('/api/architecture/improvements/' + moduleId).then(function(data) {
                         _renderImpList(listEl, (data && data.improvements) || [], moduleId, node, priColor, effortColor);
                     });
+
+                    var updatedItem = (response && response.improvement) || { id: id, title: '' };
+                    if (newStatus === 'accepted' || newStatus === 'in_progress') {
+                        _showImprovementActionModal(updatedItem, node, newStatus, listEl, moduleId, priColor, effortColor);
+                    } else if (newStatus === 'rejected') {
+                        if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('\u0423\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u043E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u043E');
+                    } else if (newStatus === 'done') {
+                        if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('\u2705 \u0423\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E!');
+                    } else if (newStatus === 'pending') {
+                        if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('\u0423\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0432\u043E\u0437\u0432\u0440\u0430\u0449\u0435\u043D\u043E \u0432 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0435');
+                    }
                 }).catch(function(err) {
-                    if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('Ошибка: ' + (err.message || err));
+                    self.disabled = false;
+                    self.style.opacity = '1';
+                    if (window.NexusApp && NexusApp.showToast) NexusApp.showToast('\u041E\u0448\u0438\u0431\u043A\u0430: ' + (err.message || err));
                 });
             });
         });

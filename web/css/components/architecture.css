@@ -223,6 +223,143 @@
     color: #f0a030;
 }
 
+/* ── Improvement action modal ─────────────────────────────────── */
+.imp-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(8px);
+    z-index: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+}
+.imp-modal-overlay.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+.imp-modal-overlay.hiding {
+    opacity: 0;
+    pointer-events: none;
+}
+.imp-modal-card {
+    background: rgba(12, 12, 22, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg, 16px);
+    width: 90%;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    backdrop-filter: blur(24px);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+    animation: impModalSlideUp 0.3s ease;
+}
+@keyframes impModalSlideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.imp-modal-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.imp-modal-icon { font-size: 1.2rem; }
+.imp-modal-title {
+    flex: 1;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #e0e0e0;
+}
+.imp-modal-close {
+    background: none;
+    border: none;
+    color: #666;
+    font-size: 1.4rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.15s ease;
+}
+.imp-modal-close:hover { color: #e0e0e0; }
+.imp-modal-body { padding: 16px 20px; }
+.imp-modal-status {
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+.imp-modal-desc {
+    font-size: 0.85rem;
+    color: #888;
+    line-height: 1.5;
+    margin: 0;
+}
+.imp-modal-actions {
+    display: flex;
+    gap: 8px;
+    padding: 12px 20px 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    flex-wrap: wrap;
+}
+.imp-modal-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.04);
+    color: #aaa;
+    font-family: Inter, sans-serif;
+    white-space: nowrap;
+}
+.imp-modal-btn:hover {
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #e0e0e0;
+}
+.imp-modal-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.imp-modal-btn-discuss {
+    border-color: rgba(0, 229, 200, 0.2);
+    background: rgba(0, 229, 200, 0.07);
+    color: #00e5c8;
+}
+.imp-modal-btn-discuss:hover {
+    background: rgba(0, 229, 200, 0.14);
+    border-color: rgba(0, 229, 200, 0.35);
+    box-shadow: 0 0 14px rgba(0, 229, 200, 0.1);
+}
+.imp-modal-btn-start {
+    border-color: rgba(74, 158, 255, 0.2);
+    background: rgba(74, 158, 255, 0.07);
+    color: #4a9eff;
+}
+.imp-modal-btn-start:hover {
+    background: rgba(74, 158, 255, 0.14);
+    border-color: rgba(74, 158, 255, 0.35);
+    box-shadow: 0 0 14px rgba(74, 158, 255, 0.1);
+}
+.imp-modal-btn-close {
+    border-color: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.03);
+    color: #666;
+    flex: 0 0 auto;
+}
+.imp-modal-btn-close:hover {
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #aaa;
+}
+
 /* Mobile override for .arch-panel */
 @media (max-width: 640px) {
     .arch-panel {

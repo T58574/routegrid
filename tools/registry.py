@@ -50,6 +50,18 @@ _CORE_TOOLS = {
     "fetch_webpage", "notes", "reminders", "memory",
 }
 
+# Common aliases LLMs may use instead of the canonical tool name
+_TOOL_ALIASES: dict[str, str] = {
+    "search": "web_search",
+    "google": "web_search",
+    "browse": "fetch_webpage",
+    "shell": "execute_shell",
+    "run": "execute_shell",
+    "bash": "execute_shell",
+    "read": "read_file",
+    "write": "create_file",
+}
+
 # Tool groups -- enabled/disabled via web UI
 _TOOL_GROUPS: dict[str, set[str]] = {
     "info": {"get_weather", "get_exchange_rate", "get_news"},
@@ -188,6 +200,12 @@ class ToolRegistry:
     async def execute(self, name: str, args: dict) -> str:
         tool = self._tools.get(name)
         if not tool:
+            resolved = _TOOL_ALIASES.get(name)
+            if resolved:
+                tool = self._tools.get(resolved)
+                logger.info("Tool alias resolved: '%s' -> '%s'", name, resolved)
+        if not tool:
+            logger.warning("Unknown tool requested: '%s'", name)
             return f"Error: Unknown tool '{name}'"
         try:
             if not isinstance(args, dict):
