@@ -41,6 +41,7 @@ from providers.base import TaskType, Message
 from core.claude_bridge import ClaudeBridge
 from core.codex_bridge import CodexBridge
 from core.multi_orchestrator import MultiOrchestrator
+from audio.sounds import play_sound
 
 logger = logging.getLogger(__name__)
 
@@ -398,6 +399,7 @@ def create_web_app(
                                             )
                                     event["session_id"] = session_id
                                     event["working_project"] = None
+                                    asyncio.ensure_future(play_sound("task_complete"))
                                     await websocket.send_text(json.dumps(event))
                                 elif etype == "error":
                                     await websocket.send_text(json.dumps(event))
@@ -455,6 +457,7 @@ def create_web_app(
                                             )
                                     event["session_id"] = session_id
                                     event["working_project"] = None
+                                    asyncio.ensure_future(play_sound("task_complete"))
                                     await websocket.send_text(json.dumps(event))
                                 elif etype == "error":
                                     await websocket.send_text(json.dumps(event))
@@ -609,6 +612,7 @@ def create_web_app(
                                 }
                             else:
                                 done_payload["working_project"] = None
+                            asyncio.ensure_future(play_sound("task_complete"))
                             await websocket.send_text(json.dumps(done_payload))
 
                     except Exception as e:
@@ -888,6 +892,18 @@ def create_web_app(
         goal = str(body.get("goal", "")).strip()
         mo = app.state.multi_orchestrator
         return mo.recommend_mode(goal)
+
+    @app.post("/api/orchestrator/decompose")
+    async def decompose_orchestrator_goal(request: Request, _=Depends(auth_dep)):
+        """Smart auto-decomposition: analyzes the goal via LLM and returns
+        optimal mode, agents, max_rounds, and reasoning."""
+        body = await request.json()
+        goal = str(body.get("goal", "")).strip()
+        if not goal:
+            return {"error": "Goal is required", "auto": False}
+        mo = app.state.multi_orchestrator
+        result = await mo.auto_decompose(goal)
+        return result
 
     @app.get("/api/orchestrator/runs")
     async def get_orchestrator_runs(

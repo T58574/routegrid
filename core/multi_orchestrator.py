@@ -10,8 +10,10 @@ Backends:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -166,6 +168,233 @@ class MultiOrchestrator:
             "reason": "Simple sequential execution",
             "emoji": "🔗",
         }
+
+    # ── Smart Auto-Decomposition ──────────────────────────────────────
+
+    _DECOMPOSE_SYSTEM = (
+        "You are an expert AI orchestration planner. "
+        "Your task is to analyze a user goal and produce the optimal multi-agent execution plan.\n\n"
+        "Available backends:\n"
+        "- provider_api: Fast LLM via API (Groq, Gemini, Mistral, etc). Best for analysis, planning, coding, review.\n"
+        "- claude_code_cli: Claude Code CLI with file/shell access. Best for complex coding, architecture, file editing.\n"
+        "- codex_cli: Codex CLI with sandbox execution. Best for code generation and execution in sandbox.\n\n"
+        "Available roles: analyst, strategist, architect, planner, researcher, builder, reviewer, "
+        "critic, summarizer, creative, validator, smart_architect\n\n"
+        "Available modes:\n"
+        "- task_chain: Sequential — each agent passes output to the next. For step-by-step tasks.\n"
+        "- pipeline: Staged — each stage sees ALL previous results. For multi-stage analysis.\n"
+        "- orchestration: Parallel — agents work simultaneously, results synthesized. For independent subtasks.\n"
+        "- agentic_loop: Iterative — Planner→Worker→Critic loop until done. For iterative refinement.\n\n"
+        "RULES:\n"
+        "1. Create 2-6 agents depending on task complexity.\n"
+        "2. Choose the mode that best fits the task structure.\n"
+        "3. For agentic_loop, always create exactly 3 agents: planner, worker, critic.\n"
+        "4. Use claude_code_cli or codex_cli for agents that need to modify files.\n"
+        "5. Use provider_api for analysis, research, planning, review tasks.\n"
+        "6. Give each agent a descriptive Russian name.\n"
+        "7. Set max_rounds 1-5 for agentic_loop (higher for complex tasks).\n"
+        "8. Provide a brief system_prompt in Russian for each agent explaining its specific sub-task.\n\n"
+        "Return ONLY valid JSON (no markdown, no comments) with this exact structure:\n"
+        '{"mode":"...","max_rounds":3,"reasoning":"why this decomposition (in Russian)",'
+        '"agents":[{"name":"...","backend":"...","role":"...","system_prompt":"..."}]}'
+    )
+
+    async def auto_decompose(self, goal: str) -> dict[str, Any]:
+        """Use an LLM to intelligently decompose a goal into agents and mode.
+
+        Returns a dict with: mode, max_rounds, reasoning, agents[].
+        """
+        if not goal.strip():
+            return self._fallback_decompose(goal)
+
+        route = self.router.select_provider(
+            TaskType.REASONING, prefer_light=False, needs_tools=False
+        )
+        if not route:
+            logger.warning("auto_decompose: no provider available, using fallback")
+            return self._fallback_decompose(goal)
+
+        provider, model = route
+        messages = [
+            Message(role="system", content=self._DECOMPOSE_SYSTEM),
+            Message(
+                role="user",
+                content=(
+                    f"Analyze this goal and create the optimal multi-agent execution plan.\n\n"
+                    f"GOAL:\n{goal}\n\n"
+                    f"Return JSON only."
+                ),
+            ),
+        ]
+        try:
+            result = await provider.complete(messages=messages, model=model, tools=None)
+            text = (result.content or "").strip()
+            # Extract JSON from response (handle markdown fences)
+            json_match = re.search(r'\{[\s\S]*\}', text)
+            if not json_match:
+                logger.warning("auto_decompose: no JSON in LLM response, using fallback")
+                return self._fallback_decompose(goal)
+            parsed = json.loads(json_match.group())
+            return self._validate_decomposition(parsed, goal)
+        except Exception as e:
+            logger.error("auto_decompose LLM call failed: %s", e, exc_info=True)
+            return self._fallback_decompose(goal)
+
+    def _validate_decomposition(self, data: dict[str, Any], goal: str) -> dict[str, Any]:
+        """Validate and sanitize the LLM decomposition output."""
+        valid_modes = {"task_chain", "pipeline", "orchestration", "agentic_loop"}
+        valid_backends = {"provider_api", "claude_code_cli", "codex_cli"}
+        valid_roles = set(self._roles.keys()) | {
+            "analyst", "strategist", "architect", "planner",
+            "researcher", "builder", "reviewer", "critic",
+            "summarizer", "creative", "validator", "smart_architect",
+        }
+
+        mode = str(data.get("mode", "task_chain")).strip()
+        if mode not in valid_modes:
+            mode = "task_chain"
+
+        max_rounds = data.get("max_rounds", 3)
+        try:
+            max_rounds = max(1, min(10, int(max_rounds)))
+        except (ValueError, TypeError):
+            max_rounds = 3
+
+        reasoning = str(data.get("reasoning", "Автоматическая декомпозиция")).strip()
+
+        raw_agents = data.get("agents", [])
+        if not isinstance(raw_agents, list) or len(raw_agents) == 0:
+            return self._fallback_decompose(goal)
+
+        agents = []
+        for i, raw in enumerate(raw_agents[:8]):  # max 8 agents
+            if not isinstance(raw, dict):
+                continue
+            name = str(raw.get("name", f"Агент {i+1}")).strip() or f"Агент {i+1}"
+            backend = str(raw.get("backend", "provider_api")).strip()
+            if backend not in valid_backends:
+                backend = "provider_api"
+            role = str(raw.get("role", "analyst")).strip()
+            if role not in valid_roles:
+                role = "analyst"
+            system_prompt = str(raw.get("system_prompt", "")).strip()
+            agents.append({
+                "id": f"auto_{i+1}",
+                "name": name,
+                "backend": backend,
+                "role": role,
+                "provider": "",
+                "model": "",
+                "system_prompt": system_prompt,
+            })
+
+        if not agents:
+            return self._fallback_decompose(goal)
+
+        # For agentic_loop, ensure exactly 3 agents
+        if mode == "agentic_loop":
+            if len(agents) < 3:
+                while len(agents) < 3:
+                    agents.append({
+                        "id": f"auto_{len(agents)+1}",
+                        "name": ["Планировщик", "Исполнитель", "Критик"][len(agents)],
+                        "backend": "provider_api",
+                        "role": ["planner", "builder", "critic"][len(agents)],
+                        "provider": "",
+                        "model": "",
+                        "system_prompt": "",
+                    })
+            elif len(agents) > 3:
+                agents = agents[:3]
+
+        return {
+            "mode": mode,
+            "max_rounds": max_rounds,
+            "reasoning": reasoning,
+            "agents": agents,
+            "auto": True,
+        }
+
+    def _fallback_decompose(self, goal: str) -> dict[str, Any]:
+        """Keyword-based fallback when LLM is unavailable."""
+        rec = self.recommend_mode(goal)
+        mode = rec["mode"]
+        reasoning = f"Автоподбор по ключевым словам: {rec['reason']}"
+
+        text = goal.lower()
+
+        # Detect task complexity
+        has_code = any(k in text for k in (
+            "код", "code", "напиши", "реализуй", "implement", "build",
+            "создай", "сделай", "fix", "bug", "refactor", ".py", ".js",
+            ".ts", "frontend", "backend", "api",
+        ))
+        has_analysis = any(k in text for k in (
+            "анализ", "исследуй", "research", "analyze", "review",
+            "проверь", "аудит", "audit", "найди", "search",
+        ))
+        has_design = any(k in text for k in (
+            "спроектируй", "архитектур", "design", "plan", "структур",
+        ))
+
+        if mode == "agentic_loop":
+            agents = [
+                {"id": "auto_1", "name": "Планировщик", "backend": "provider_api",
+                 "role": "planner", "provider": "", "model": "",
+                 "system_prompt": "Создай детальный план выполнения задачи."},
+                {"id": "auto_2", "name": "Исполнитель", "backend": "claude_code_cli" if has_code else "provider_api",
+                 "role": "builder", "provider": "", "model": "",
+                 "system_prompt": "Выполни план и предоставь конкретный результат."},
+                {"id": "auto_3", "name": "Критик", "backend": "provider_api",
+                 "role": "critic", "provider": "", "model": "",
+                 "system_prompt": "Проверь результат на качество, ошибки и полноту."},
+            ]
+            return {"mode": mode, "max_rounds": 3, "reasoning": reasoning,
+                    "agents": agents, "auto": True}
+
+        agents = []
+        idx = 1
+
+        if has_analysis:
+            agents.append({
+                "id": f"auto_{idx}", "name": "Аналитик", "backend": "provider_api",
+                "role": "analyst", "provider": "", "model": "",
+                "system_prompt": "Проведи глубокий анализ задачи.",
+            })
+            idx += 1
+
+        if has_design:
+            agents.append({
+                "id": f"auto_{idx}", "name": "Архитектор", "backend": "provider_api",
+                "role": "architect", "provider": "", "model": "",
+                "system_prompt": "Спроектируй решение и архитектуру.",
+            })
+            idx += 1
+
+        if has_code:
+            agents.append({
+                "id": f"auto_{idx}", "name": "Разработчик", "backend": "claude_code_cli",
+                "role": "builder", "provider": "", "model": "",
+                "system_prompt": "Реализуй конкретный код и изменения.",
+            })
+            idx += 1
+
+        # Always add reviewer
+        agents.append({
+            "id": f"auto_{idx}", "name": "Ревьюер", "backend": "provider_api",
+            "role": "reviewer", "provider": "", "model": "",
+            "system_prompt": "Проверь результат на ошибки и качество.",
+        })
+
+        if len(agents) < 2:
+            agents.insert(0, {
+                "id": "auto_0", "name": "Исследователь", "backend": "provider_api",
+                "role": "researcher", "provider": "", "model": "",
+                "system_prompt": "Изучи задачу и собери необходимую информацию.",
+            })
+
+        return {"mode": mode, "max_rounds": 3, "reasoning": reasoning,
+                "agents": agents, "auto": True}
 
     def get_templates(self) -> list[dict[str, Any]]:
         return [
