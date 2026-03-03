@@ -6,10 +6,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Invoke-Git {
-    param([string[]]$Args)
-    & git @Args
+    param([string[]]$GitArgs)
+    & git @GitArgs
     if ($LASTEXITCODE -ne 0) {
-        throw "git $($Args -join ' ') failed."
+        throw "git $($GitArgs -join ' ') failed."
     }
 }
 
@@ -21,10 +21,10 @@ if (-not (Test-Path ".githooks/pre-push")) {
     throw "Missing .githooks/pre-push. Pull latest repository changes first."
 }
 
-Invoke-Git @("config", "--local", "core.hooksPath", ".githooks")
-Invoke-Git @("config", "--local", "nexus.owner", $Owner)
-Invoke-Git @("config", "--local", "nexus.defaultBranch", $DefaultBranch)
-Invoke-Git @("config", "--local", "alias.submit", "!powershell -ExecutionPolicy Bypass -File scripts/submit-pr.ps1")
+Invoke-Git -GitArgs @("config", "--local", "core.hooksPath", ".githooks")
+Invoke-Git -GitArgs @("config", "--local", "nexus.owner", $Owner)
+Invoke-Git -GitArgs @("config", "--local", "nexus.defaultBranch", $DefaultBranch)
+Invoke-Git -GitArgs @("config", "--local", "alias.submit", "!powershell -ExecutionPolicy Bypass -File scripts/submit-pr.ps1")
 
 $gh = Get-Command gh -ErrorAction SilentlyContinue
 if ($gh) {

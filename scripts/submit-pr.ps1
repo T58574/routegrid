@@ -8,10 +8,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Invoke-Git {
-    param([string[]]$Args)
-    $output = & git @Args
+    param([string[]]$GitArgs)
+    $output = & git @GitArgs
     if ($LASTEXITCODE -ne 0) {
-        throw "git $($Args -join ' ') failed."
+        throw "git $($GitArgs -join ' ') failed."
     }
     return ($output -join "`n").Trim()
 }
@@ -32,7 +32,7 @@ function Get-RepoOwner {
         return $owner
     }
 
-    $origin = Invoke-Git @("remote", "get-url", "origin")
+    $origin = Invoke-Git -GitArgs @("remote", "get-url", "origin")
     if ($origin -match "github\.com[:/](?<owner>[^/]+)/(?<repo>[^/\.]+)") {
         return $Matches.owner
     }
@@ -40,7 +40,7 @@ function Get-RepoOwner {
     throw "Cannot detect repository owner. Run scripts/setup-collab.ps1 first."
 }
 
-$branch = Invoke-Git @("rev-parse", "--abbrev-ref", "HEAD")
+$branch = Invoke-Git -GitArgs @("rev-parse", "--abbrev-ref", "HEAD")
 if ($branch -eq "HEAD") {
     throw "Detached HEAD is not supported. Checkout a branch first."
 }
@@ -68,18 +68,18 @@ if (-not $SkipChecks) {
 
 $dirty = (& git status --porcelain) -join "`n"
 if (-not [string]::IsNullOrWhiteSpace($dirty)) {
-    Invoke-Git @("add", "-A") | Out-Null
-    $staged = Invoke-Git @("diff", "--cached", "--name-only")
+    Invoke-Git -GitArgs @("add", "-A") | Out-Null
+    $staged = Invoke-Git -GitArgs @("diff", "--cached", "--name-only")
     if (-not [string]::IsNullOrWhiteSpace($staged)) {
         if ([string]::IsNullOrWhiteSpace($Message)) {
             $Message = "chore: update $branch"
         }
-        Invoke-Git @("commit", "-m", $Message) | Out-Null
+        Invoke-Git -GitArgs @("commit", "-m", $Message) | Out-Null
     }
 }
 
 Write-Host "Pushing branch '$branch'..."
-Invoke-Git @("push", "-u", "origin", $branch) | Out-Null
+Invoke-Git -GitArgs @("push", "-u", "origin", $branch) | Out-Null
 
 if (-not (Test-GitHubCliReady)) {
     Write-Host "Branch pushed, but GitHub CLI is not ready."
@@ -91,7 +91,7 @@ if (-not (Test-GitHubCliReady)) {
 $owner = Get-RepoOwner
 
 if ([string]::IsNullOrWhiteSpace($Title)) {
-    $lastSubject = Invoke-Git @("log", "-1", "--pretty=%s")
+    $lastSubject = Invoke-Git -GitArgs @("log", "-1", "--pretty=%s")
     if ([string]::IsNullOrWhiteSpace($lastSubject)) {
         $Title = "Update: $branch"
     } else {
