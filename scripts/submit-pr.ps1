@@ -26,18 +26,29 @@ function Test-GitHubCliReady {
 }
 
 function Get-RepoOwner {
-    $owner = (& git config --local --get nexus.owner) 2>$null
-    $owner = ($owner -join "`n").Trim()
-    if (-not [string]::IsNullOrWhiteSpace($owner)) {
-        return $owner
-    }
-
     $origin = Invoke-Git -GitArgs @("remote", "get-url", "origin")
     if ($origin -match "github\.com[:/](?<owner>[^/]+)/(?<repo>[^/\.]+)") {
         return $Matches.owner
     }
 
     throw "Cannot detect repository owner. Run scripts/setup-collab.ps1 first."
+}
+
+function Get-ReviewerLogin {
+    $reviewer = (& git config --local --get nexus.reviewer) 2>$null
+    $reviewer = ($reviewer -join "`n").Trim()
+    if (-not [string]::IsNullOrWhiteSpace($reviewer)) {
+        return $reviewer
+    }
+
+    if (Test-Path ".github/CODEOWNERS") {
+        $firstOwner = Select-String -Path ".github/CODEOWNERS" -Pattern "@([A-Za-z0-9-]+)" -AllMatches | Select-Object -First 1
+        if ($firstOwner -and $firstOwner.Matches.Count -gt 0) {
+            return $firstOwner.Matches[0].Groups[1].Value
+        }
+    }
+
+    return ""
 }
 
 $branch = Invoke-Git -GitArgs @("rev-parse", "--abbrev-ref", "HEAD")
@@ -89,6 +100,7 @@ if (-not (Test-GitHubCliReady)) {
 }
 
 $owner = Get-RepoOwner
+$reviewer = Get-ReviewerLogin
 
 if ([string]::IsNullOrWhiteSpace($Title)) {
     $lastSubject = Invoke-Git -GitArgs @("log", "-1", "--pretty=%s")
@@ -118,18 +130,35 @@ if (-not [string]::IsNullOrWhiteSpace(($existingRaw -join "`n"))) {
 if ($existing.Count -gt 0) {
     $prNumber = $existing[0].number
     Write-Host "Updating existing PR #$prNumber..."
-    & gh pr edit $prNumber --add-reviewer $owner *> $null
+    if (-not [string]::IsNullOrWhiteSpace($reviewer)) {
+        & gh pr edit $prNumber --add-reviewer $reviewer *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Warning: could not request reviewer @$reviewer."
+        }
+    }
     if (-not $NoAutoMerge) {
         & gh pr edit $prNumber --add-label automerge *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Warning: could not add label 'automerge'."
+        }
     }
 } else {
     Write-Host "Creating PR..."
-    & gh pr create --base $defaultBranch --head $branch --title $Title --body $prBody --reviewer $owner
+    & gh pr create --base $defaultBranch --head $branch --title $Title --body $prBody
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create PR."
     }
+    if (-not [string]::IsNullOrWhiteSpace($reviewer)) {
+        & gh pr edit $branch --add-reviewer $reviewer *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Warning: could not request reviewer @$reviewer."
+        }
+    }
     if (-not $NoAutoMerge) {
         & gh pr edit $branch --add-label automerge *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Warning: could not add label 'automerge'."
+        }
     }
 }
 
