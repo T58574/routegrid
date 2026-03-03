@@ -33,6 +33,7 @@ class NexusState:
     web_host: str = "127.0.0.1"
     web_port: int = 8765
     auth_token: str = ""
+    web_public_host: str = ""
     storage_name: str = ""
     tools_count: int = 0
     skills_count: int = 0
@@ -135,8 +136,13 @@ class NexusApp(App):
             self.nexus_state = state
 
             # Show URLs
-            from cli.net_utils import format_web_urls
-            urls = format_web_urls(state.web_host, state.web_port, state.auth_token)
+            from cli.net_utils import format_web_urls_with_public_host
+            urls = format_web_urls_with_public_host(
+                state.web_host,
+                state.web_port,
+                state.auth_token,
+                state.web_public_host,
+            )
             url_text = Text()
             for url in urls:
                 url_text.append("  🌐 ", style="bold")

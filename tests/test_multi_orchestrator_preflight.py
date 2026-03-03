@@ -139,6 +139,17 @@ def test_normalize_agents_uses_backend_timeout_defaults():
     assert specs[3].timeout == 300
 
 
+def test_classify_chunk_longer_than_limit_as_prompt_overflow():
+    mo = _build_orchestrator()
+    assert mo._classify_error_message("Separator is found, but chunk is longer than limit") == "prompt_overflow"
+
+
+def test_codex_compaction_inserts_chunk_separators_for_long_single_block():
+    mo = _build_orchestrator()
+    compacted = mo._compact_prompt_for_heavy_backend("codex_cli", "A" * 1800)
+    assert "\n\n---\n\n" in compacted
+
+
 @pytest.mark.asyncio
 async def test_execute_agent_retries_with_prompt_compaction_on_overflow(monkeypatch):
     mo = _build_orchestrator()
@@ -175,6 +186,86 @@ async def test_execute_agent_retries_with_prompt_compaction_on_overflow(monkeypa
     assert output == "ok"
     assert len(observed_prompts) == 2
     assert len(observed_prompts[1]) < len(observed_prompts[0])
+    assert meta.get("used_prompt_compaction_fallback") is True
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_retries_when_prompt_shape_changes_without_shrinking(monkeypatch):
+    mo = _build_orchestrator()
+    agent = AgentSpec(
+        id="x1b",
+        name="Codex Agent",
+        backend="codex_cli",
+        role="builder",
+        timeout=30,
+    )
+    observed_prompts: list[str] = []
+
+    async def _fake_execute(active_agent, prompt, cli_settings):
+        observed_prompts.append(prompt)
+        if len(observed_prompts) == 1:
+            raise RuntimeError("Separator is not found, and chunk exceed the limit")
+        return "ok", {
+            "provider": "codex-cli",
+            "model": "codex-default",
+            "tools": [],
+            "input_tokens": 0,
+            "output_tokens": 1,
+        }
+
+    monkeypatch.setattr(mo, "_execute_agent", _fake_execute)
+
+    # Below total codex limit, but a single giant line still causes separator overflow.
+    output, meta = await mo._execute_agent_with_timeout(
+        agent,
+        "A" * 1800,
+        {},
+        retries=1,
+    )
+
+    assert output == "ok"
+    assert len(observed_prompts) == 2
+    assert observed_prompts[1] != observed_prompts[0]
+    assert "\n" in observed_prompts[1]
+    assert meta.get("used_prompt_compaction_fallback") is True
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_uses_codex_emergency_prompt_after_second_overflow(monkeypatch):
+    mo = _build_orchestrator()
+    agent = AgentSpec(
+        id="x1c",
+        name="Codex Agent",
+        backend="codex_cli",
+        role="builder",
+        timeout=30,
+    )
+    observed_prompts: list[str] = []
+
+    async def _fake_execute(active_agent, prompt, cli_settings):
+        observed_prompts.append(prompt)
+        if len(observed_prompts) <= 2:
+            raise RuntimeError("Separator is found, but chunk is longer than limit")
+        return "ok", {
+            "provider": "codex-cli",
+            "model": "codex-default",
+            "tools": [],
+            "input_tokens": 0,
+            "output_tokens": 1,
+        }
+
+    monkeypatch.setattr(mo, "_execute_agent", _fake_execute)
+
+    output, meta = await mo._execute_agent_with_timeout(
+        agent,
+        "A" * 2600,
+        {},
+        retries=1,
+    )
+
+    assert output == "ok"
+    assert len(observed_prompts) == 3
+    assert "Prompt was emergency-compacted" in observed_prompts[2]
     assert meta.get("used_prompt_compaction_fallback") is True
 
 

@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import textwrap
 import time
 import uuid
 from collections import defaultdict
@@ -99,11 +100,11 @@ class MultiOrchestrator:
     _CLAUDE_MODEL_ALIASES = {"sonnet", "opus", "haiku"}
     _HEAVY_PROMPT_LIMITS = {
         "claude_code_cli": (8000, 5600, 1800),
-        "codex_cli": (5200, 3400, 1200),
+        "codex_cli": (4200, 2700, 1000),
     }
     _HEAVY_PROMPT_LIMITS_AGGRESSIVE = {
         "claude_code_cli": (5200, 3200, 1200),
-        "codex_cli": (3200, 1900, 700),
+        "codex_cli": (2200, 1300, 500),
     }
 
     def __init__(self, router: ProviderRouter, roles_path: str):
@@ -162,6 +163,66 @@ class MultiOrchestrator:
     ) -> str:
         if backend not in cls._HEAVY_BACKENDS:
             return prompt
+        normalized_prompt = str(prompt or "").replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+        line_limit = 900 if backend == "claude_code_cli" else 420
+        if aggressive:
+            line_limit = max(200, line_limit // 2)
+        wrapped_lines: list[str] = []
+        for line in normalized_prompt.split("\n"):
+            if len(line) <= line_limit:
+                wrapped_lines.append(line)
+                continue
+            wrapped_lines.extend(
+                textwrap.wrap(
+                    line,
+                    width=line_limit,
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                    replace_whitespace=False,
+                    drop_whitespace=False,
+                )
+            )
+        prompt = "\n".join(wrapped_lines)
+        prompt = re.sub(r"\n{4,}", "\n\n\n", prompt)
+        if backend == "codex_cli":
+            # Codex CLI may fail even on medium-sized prompts if there are no stable chunk boundaries.
+            chunk_limit = 900 if not aggressive else 420
+            chunks: list[str] = []
+            current_lines: list[str] = []
+            current_len = 0
+            for raw_line in prompt.split("\n"):
+                line = raw_line.rstrip()
+                if len(line) > chunk_limit:
+                    if current_lines:
+                        merged = "\n".join(current_lines).strip()
+                        if merged:
+                            chunks.append(merged)
+                        current_lines = []
+                        current_len = 0
+                    for start in range(0, len(line), chunk_limit):
+                        part = line[start:start + chunk_limit].strip()
+                        if part:
+                            chunks.append(part)
+                    continue
+
+                next_len = len(line) if not current_lines else current_len + 1 + len(line)
+                if current_lines and next_len > chunk_limit:
+                    merged = "\n".join(current_lines).strip()
+                    if merged:
+                        chunks.append(merged)
+                    current_lines = [line]
+                    current_len = len(line)
+                    continue
+
+                current_lines.append(line)
+                current_len = next_len
+
+            if current_lines:
+                merged = "\n".join(current_lines).strip()
+                if merged:
+                    chunks.append(merged)
+            if chunks:
+                prompt = "\n\n---\n\n".join(chunks)
         limits = cls._HEAVY_PROMPT_LIMITS_AGGRESSIVE if aggressive else cls._HEAVY_PROMPT_LIMITS
         max_chars, head_chars, tail_chars = limits.get(backend, (8000, 5600, 1800))
         if len(prompt) <= max_chars:
@@ -303,7 +364,10 @@ class MultiOrchestrator:
             return "invalid_model"
         if any(token in text for token in (
             "separator is not found",
+            "separator is found",
             "chunk exceed",
+            "chunk is longer than limit",
+            "longer than limit",
             "context length",
             "prompt is too long",
             "too large",
@@ -383,6 +447,28 @@ class MultiOrchestrator:
             "3. Lower per-agent timeout or split heavy tasks into smaller stages.",
         ])
         return "\n".join(lines).strip()
+
+    @staticmethod
+    def _build_codex_emergency_prompt(prompt: str) -> str:
+        text = str(prompt or "").strip()
+        if not text:
+            return "Goal:\nProvide a concise actionable answer."
+        head = text[:900].strip()
+        tail = text[-300:].strip() if len(text) > 1200 else ""
+        parts = [
+            "Prompt was emergency-compacted after repeated Codex chunk overflow.",
+            "Keep output concise and actionable.",
+            "",
+            head,
+        ]
+        if tail:
+            parts.extend([
+                "",
+                "[... context omitted due backend limits ...]",
+                "",
+                tail,
+            ])
+        return "\n".join(parts).strip()
 
     async def _preflight_sanitize_agents(
         self,
@@ -1999,6 +2085,7 @@ class MultiOrchestrator:
         used_model_fallback = False
         used_prompt_compaction_fallback = False
         prompt_compaction_retry_pending = agent.backend in self._HEAVY_BACKENDS
+        codex_emergency_retry_pending = agent.backend == "codex_cli"
 
         while True:
             attempt += 1
@@ -2054,7 +2141,7 @@ class MultiOrchestrator:
                         aggressive=True,
                     )
                     prompt_compaction_retry_pending = False
-                    if len(compacted_prompt) < len(active_prompt):
+                    if compacted_prompt != active_prompt:
                         logger.warning(
                             "Agent '%s' hit prompt overflow; retrying with aggressive prompt compaction (%d -> %d chars).",
                             active_agent.name,
@@ -2062,6 +2149,29 @@ class MultiOrchestrator:
                             len(compacted_prompt),
                         )
                         active_prompt = compacted_prompt
+                        used_prompt_compaction_fallback = True
+                        continue
+
+                if (
+                    last_error_kind == "prompt_overflow"
+                    and codex_emergency_retry_pending
+                    and active_agent.backend == "codex_cli"
+                ):
+                    emergency_prompt = self._build_codex_emergency_prompt(active_prompt)
+                    emergency_prompt = self._compact_prompt_for_heavy_backend(
+                        "codex_cli",
+                        emergency_prompt,
+                        aggressive=True,
+                    )
+                    codex_emergency_retry_pending = False
+                    if emergency_prompt != active_prompt:
+                        logger.warning(
+                            "Agent '%s' still hit Codex overflow after aggressive compaction; retrying with emergency prompt (%d -> %d chars).",
+                            active_agent.name,
+                            len(active_prompt),
+                            len(emergency_prompt),
+                        )
+                        active_prompt = emergency_prompt
                         used_prompt_compaction_fallback = True
                         continue
 
@@ -2160,7 +2270,7 @@ class MultiOrchestrator:
         backend = agent.backend
         original_prompt = prompt
         prompt = self._compact_prompt_for_heavy_backend(backend, prompt)
-        if len(prompt) < len(original_prompt):
+        if prompt != original_prompt:
             logger.info(
                 "Compacted prompt for backend '%s' from %d to %d chars",
                 backend,
@@ -2292,7 +2402,7 @@ class MultiOrchestrator:
         full_prompt = prompt if not system_prompt else f"{system_prompt}\n\n{prompt}"
         original_full_prompt = full_prompt
         full_prompt = self._compact_prompt_for_heavy_backend("codex_cli", full_prompt)
-        if len(full_prompt) < len(original_full_prompt):
+        if full_prompt != original_full_prompt:
             logger.info(
                 "Compacted Codex full prompt from %d to %d chars",
                 len(original_full_prompt),

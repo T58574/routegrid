@@ -252,6 +252,68 @@ def register_content_memory_routes(app, auth_dep):
             sessions = await sm.get_sessions()
         return {"sessions": sessions}
 
+    @app.get("/api/sessions/achievements/summary")
+    async def get_sessions_achievements_summary(_=Depends(auth_dep)):
+        service = getattr(app.state, "session_achievements", None)
+        if not service:
+            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+        return await service.get_summary()
+
+    @app.get("/api/sessions/achievements/history")
+    async def get_sessions_achievements_history(
+        limit: int = Query(50, ge=1, le=500),
+        session_id: str = "",
+        _=Depends(auth_dep),
+    ):
+        service = getattr(app.state, "session_achievements", None)
+        if not service:
+            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+        try:
+            return await service.get_history(limit=limit, session_id=session_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/sessions/{session_id}/achievements")
+    async def get_session_achievements(session_id: str, _=Depends(auth_dep)):
+        service = getattr(app.state, "session_achievements", None)
+        if not service:
+            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+        try:
+            return await service.recalculate_session(session_id)
+        except ValueError as exc:
+            text = str(exc)
+            if "not found" in text:
+                raise HTTPException(status_code=404, detail=text)
+            raise HTTPException(status_code=400, detail=text)
+
+    @app.post("/api/sessions/achievements/recompute")
+    async def recompute_sessions_achievements(
+        session_id: str = "",
+        batch_size: int = Query(50, ge=1, le=500),
+        limit: int = Query(0, ge=0, le=100000),
+        _=Depends(auth_dep),
+    ):
+        service = getattr(app.state, "session_achievements", None)
+        if not service:
+            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+
+        if session_id:
+            try:
+                return await service.recalculate_session(session_id)
+            except ValueError as exc:
+                text = str(exc)
+                if "not found" in text:
+                    raise HTTPException(status_code=404, detail=text)
+                raise HTTPException(status_code=400, detail=text)
+
+        try:
+            return await service.recalculate_all_sessions(
+                batch_size=batch_size,
+                limit=limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.get("/api/sessions/{session_id}/messages")
     async def get_session_messages(session_id: str, _=Depends(auth_dep)):
         messages = await app.state.session_manager.get_messages(session_id)

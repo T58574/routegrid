@@ -1,10 +1,10 @@
 import asyncio
 import logging
-import socket
 import psutil
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 from config import settings
+from cli.net_utils import format_web_urls_with_public_host
 from scheduler.jobs import setup_scheduler, set_bot_ref, get_scheduler
 from interfaces.notifier import NotificationService
 
@@ -80,29 +80,16 @@ async def _send_startup_briefing(bot_instance: Bot, user_id: int) -> None:
     """Send startup message with Web UI link and system status."""
     try:
         port = settings.web_port
-        token_param = f"?token={settings.web_auth_token}" if settings.web_auth_token else ""
-        local_ip = None
-        try:
-            _skip = {"virtual", "vethernet", "vpn", "radmin", "loopback", "hyper-v"}
-            for iface, addrs in psutil.net_if_addrs().items():
-                if any(s in iface.lower() for s in _skip):
-                    continue
-                for addr in addrs:
-                    if addr.family == socket.AF_INET and not addr.address.startswith("127."):
-                        ip = addr.address
-                        if ip.startswith("192.168.") or ip.startswith("10."):
-                            local_ip = ip
-                            break
-                if local_ip:
-                    break
-        except Exception:
-            pass
+        web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
+        web_urls = format_web_urls_with_public_host(
+            web_host,
+            port,
+            settings.web_auth_token,
+            settings.web_public_host,
+        )
 
         parts = ["\u26a1 NEXUS \u0437\u0430\u043f\u0443\u0449\u0435\u043d\n"]
-        local_url = f"http://localhost:{port}/{token_param}"
-        web_lines = [f"\U0001f310 Web UI:\n  \u2022 {local_url}"]
-        if local_ip:
-            web_lines.append(f"  \u2022 http://{local_ip}:{port}/{token_param}")
+        web_lines = [f"\U0001f310 Web UI:\n  \u2022 {web_urls[0]}"]
         parts.append("\n".join(web_lines))
 
         cpu = await asyncio.to_thread(psutil.cpu_percent, interval=0.5)

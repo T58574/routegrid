@@ -177,6 +177,236 @@
     max-width: 400px;
 }
 
+.sessions-achievements-showcase {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+}
+
+.sessions-achievements-loading,
+.session-achievements-loading {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.sessions-achievements-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.sessions-achievements-title {
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.sessions-achievements-subtitle {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.sessions-achievements-recompute {
+    border: 1px solid var(--border-accent);
+    color: var(--accent);
+    background: rgba(0, 229, 200, 0.08);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 0.78rem;
+}
+
+.sessions-achievements-recompute:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.sessions-achievements-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+}
+
+.sessions-achievements-stat {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+}
+
+.sessions-achievements-stat-value {
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.sessions-achievements-stat-label {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    margin-top: 2px;
+}
+
+.sessions-achievements-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 10px;
+}
+
+.sessions-achievements-col {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+    min-height: 160px;
+}
+
+.sessions-achievements-col-title {
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.session-achievements-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.session-achievements-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.session-achievements-session-name {
+    color: var(--text-primary);
+    font-size: 0.86rem;
+    font-weight: 600;
+}
+
+.session-achievements-progress {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+}
+
+.session-achievements-list {
+    display: grid;
+    gap: 8px;
+}
+
+.session-achievement-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px;
+}
+
+.session-achievement-card.unlocked {
+    border-color: rgba(76, 175, 80, 0.35);
+}
+
+.session-achievement-card.locked {
+    opacity: 0.72;
+}
+
+.session-achievement-card-title {
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.session-achievement-card-desc {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    margin-top: 2px;
+}
+
+.session-achievement-card-meta {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    margin-top: 4px;
+}
+
+.session-achievement-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    margin-top: 6px;
+    overflow: hidden;
+}
+
+.session-achievement-bar > div {
+    height: 100%;
+    background: linear-gradient(90deg, rgba(0, 229, 200, 0.8), rgba(0, 212, 255, 0.85));
+}
+
+.session-achievements-history {
+    display: grid;
+    gap: 8px;
+    max-height: 320px;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.session-achievement-history-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    padding: 8px;
+}
+
+.session-achievement-history-main {
+    min-width: 0;
+}
+
+.session-achievement-history-title {
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.session-achievement-history-meta,
+.session-achievement-history-session {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+}
+
+.session-achievement-open {
+    border: 1px solid var(--border);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border-radius: var(--radius-xs);
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    cursor: pointer;
+    align-self: center;
+}
+
+.session-achievement-open:hover {
+    border-color: var(--border-accent);
+}
+
+.session-achievements-empty,
+.session-achievements-placeholder,
+.sessions-achievements-error {
+    color: var(--text-muted);
+    font-size: 0.82rem;
+}
+
 .sessions-tab-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -207,6 +437,10 @@
 .session-card.session-card-active {
     border-color: var(--border-accent);
     box-shadow: 0 0 0 1px rgba(0, 229, 200, 0.08), var(--shadow-glow-accent);
+}
+
+.session-card.session-card-showcase {
+    border-color: rgba(0, 212, 255, 0.35);
 }
 
 .session-card-body {
@@ -275,6 +509,28 @@
 
 .session-card:hover .session-card-delete { opacity: 1; }
 
+.session-card-showcase-btn {
+    position: absolute;
+    right: 44px;
+    top: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    border-radius: var(--radius-xs);
+    font-size: 0.7rem;
+    padding: 3px 7px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--transition-base), border-color var(--transition-base);
+}
+
+.session-card:hover .session-card-showcase-btn { opacity: 1; }
+
+.session-card-showcase-btn:hover {
+    border-color: var(--border-accent);
+    color: var(--text-primary);
+}
+
 .session-card-delete:hover {
     color: var(--red);
     background: rgba(255, 68, 102, 0.08);
@@ -305,6 +561,15 @@
 
 /* ── Responsive ───────────────────────────────────────────────── */
 @media (max-width: 640px) {
+    .sessions-achievements-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .sessions-achievements-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
     .sessions-tab-list {
         grid-template-columns: 1fr;
     }

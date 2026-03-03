@@ -11,7 +11,7 @@ import psutil
 from rich.table import Table
 from rich.text import Text
 
-from cli.net_utils import format_web_urls
+from cli.net_utils import format_web_urls_with_public_host
 
 if TYPE_CHECKING:
     from cli.tui import NexusApp
@@ -139,7 +139,12 @@ def _cmd_url(app: NexusApp, args: str) -> Text:
     if not state:
         return Text("Not initialized yet", style="warning")
 
-    urls = format_web_urls(state.web_host, state.web_port, state.auth_token)
+    urls = format_web_urls_with_public_host(
+        state.web_host,
+        state.web_port,
+        state.auth_token,
+        state.web_public_host,
+    )
     # Auto-copy first URL to clipboard
     if urls:
         _copy_to_clipboard(app, urls[0])
@@ -160,7 +165,12 @@ def _cmd_copy(app: NexusApp, args: str) -> Text:
         state = app.nexus_state
         if not state:
             return Text("Not initialized yet", style="warning")
-        urls = format_web_urls(state.web_host, state.web_port, state.auth_token)
+        urls = format_web_urls_with_public_host(
+            state.web_host,
+            state.web_port,
+            state.auth_token,
+            state.web_public_host,
+        )
         if urls:
             _copy_to_clipboard(app, urls[0])
             return Text(f"✓ Copied: {urls[0]}", style="green")

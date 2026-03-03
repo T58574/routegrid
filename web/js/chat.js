@@ -121,7 +121,7 @@ window.NexusChat = (function() {
         });
     }
 
-    var _currentSessionId = null;
+    var _currentSessionId = window._currentSessionId || null;
     var _sessionsListEl = null;
     var _messagesEl = null;
     var _inputEl = null;
@@ -350,11 +350,19 @@ window.NexusChat = (function() {
     async function _loadSessions() {
         try {
             var data = await NexusAPI.get('/api/sessions');
-            _renderSessionsList(data.sessions);
+            var sessions = data.sessions || [];
+            _renderSessionsList(sessions);
             if (window._pendingSessionId) {
                 var pendingId = String(window._pendingSessionId);
                 window._pendingSessionId = null;
-                _switchSession(pendingId);
+                await _switchSession(pendingId);
+                return;
+            }
+            var hasCurrent = sessions.some(function(s) {
+                return String(s.id) === String(_currentSessionId || '');
+            });
+            if ((!_currentSessionId || !hasCurrent) && sessions.length) {
+                await _switchSession(String(sessions[0].id));
             }
         } catch(e) {
             console.error('Failed to load sessions:', e);
@@ -392,6 +400,7 @@ window.NexusChat = (function() {
     async function _switchSession(sessionId) {
         if (sessionId === _currentSessionId) return;
         _currentSessionId = sessionId;
+        window._currentSessionId = _currentSessionId || '';
         _messagesEl.innerHTML = '';
         try {
             var data = await NexusAPI.get('/api/sessions/' + sessionId + '/messages');
@@ -422,6 +431,7 @@ window.NexusChat = (function() {
 
     function _startNewSession() {
         _currentSessionId = null;
+        window._currentSessionId = '';
         if (_messagesEl) _messagesEl.innerHTML = '';
         _hideActions();
         _highlightActiveSession();
@@ -435,6 +445,7 @@ window.NexusChat = (function() {
         try {
             var created = await NexusAPI.post('/api/sessions/new');
             _currentSessionId = (created && created.session_id) ? created.session_id : _currentSessionId;
+            window._currentSessionId = _currentSessionId || '';
             _highlightActiveSession();
             _loadSessions();
         } catch (e) {
@@ -1218,6 +1229,7 @@ window.NexusChat = (function() {
         _showActions();
         if (data && data.session_id) {
             _currentSessionId = data.session_id;
+            window._currentSessionId = _currentSessionId || '';
             _loadSessions();
             if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
                 NexusOrchestrator.setSessionContext(_currentSessionId || '');
@@ -1515,6 +1527,7 @@ window.NexusChat = (function() {
         _parallelPlanEl = null;
         _isStreaming = false;
         _currentSessionId = null;
+        window._currentSessionId = '';
         _hideActions();
         _clearImagePreview();
         if (_sendBtn) _sendBtn.disabled = false;
@@ -1548,7 +1561,11 @@ window.NexusChat = (function() {
             NexusOrchestrator.renderEmbedded(_orchestratorViewEl, {
                 getSessionId: function() { return _currentSessionId || ''; },
                 ensureSession: _ensureSessionForOrchestrator,
-                onSessionBound: function(sessionId) { _currentSessionId = sessionId || _currentSessionId; _loadSessions(); },
+                onSessionBound: function(sessionId) {
+                    _currentSessionId = sessionId || _currentSessionId;
+                    window._currentSessionId = _currentSessionId || '';
+                    _loadSessions();
+                },
             });
             _orchMounted = true;
         } else if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {

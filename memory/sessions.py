@@ -1,15 +1,30 @@
+import asyncio
 import json
-import uuid
 import logging
-from memory.db import get_connection, _db_lock
-from providers.base import TaskType, Message
+import uuid
+
+from gamification.session_achievements import SessionAchievementsService
+from memory.db import _db_lock, get_connection
+from providers.base import Message, TaskType
 
 logger = logging.getLogger(__name__)
 
 
 class SessionManager:
-    def __init__(self, db_factory=get_connection):
+    def __init__(
+        self,
+        db_factory=get_connection,
+        achievements_service: SessionAchievementsService | None = None,
+    ):
         self._db_factory = db_factory
+        self._achievements_service = (
+            achievements_service or SessionAchievementsService(db_factory)
+        )
+        self._achievement_tasks: dict[str, asyncio.Task] = {}
+        self._achievement_pending: set[str] = set()
+
+    def get_achievements_service(self) -> SessionAchievementsService:
+        return self._achievements_service
 
     async def create_session(self) -> str:
         session_id = uuid.uuid4().hex[:12]
@@ -149,6 +164,14 @@ class SessionManager:
                 await db.commit()
             finally:
                 await db.close()
+        try:
+            self._schedule_achievement_refresh(session_id)
+        except Exception as exc:
+            logger.warning(
+                "Session achievements refresh scheduling failed for %s: %s",
+                session_id,
+                exc,
+            )
 
     async def rename_session(self, session_id: str, name: str) -> None:
         async with _db_lock:
@@ -170,6 +193,10 @@ class SessionManager:
                 await db.commit()
             finally:
                 await db.close()
+        task = self._achievement_tasks.pop(session_id, None)
+        if task and not task.done():
+            task.cancel()
+        self._achievement_pending.discard(session_id)
 
     async def generate_session_name(self, text: str, router) -> str:
         try:
@@ -189,3 +216,30 @@ class SessionManager:
         except Exception as e:
             logger.warning(f"Failed to generate session name: {e}")
             return ""
+
+    def _schedule_achievement_refresh(self, session_id: str) -> None:
+        running = self._achievement_tasks.get(session_id)
+        if running is not None and not running.done():
+            self._achievement_pending.add(session_id)
+            return
+
+        async def _runner() -> None:
+            try:
+                while True:
+                    await self._achievements_service.recalculate_session(session_id)
+                    if session_id not in self._achievement_pending:
+                        break
+                    self._achievement_pending.discard(session_id)
+                    await asyncio.sleep(0)
+            except Exception as exc:
+                logger.debug(
+                    "Session achievements refresh skipped for %s: %s",
+                    session_id,
+                    exc,
+                )
+            finally:
+                self._achievement_pending.discard(session_id)
+                self._achievement_tasks.pop(session_id, None)
+
+        loop = asyncio.get_running_loop()
+        self._achievement_tasks[session_id] = loop.create_task(_runner())

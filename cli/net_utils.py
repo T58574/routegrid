@@ -1,4 +1,4 @@
-"""Network utilities — LAN IP detection and URL formatting."""
+"""Network utilities for LAN IP detection and Web UI URL formatting."""
 
 import ipaddress
 import logging
@@ -40,7 +40,7 @@ def get_lan_ip() -> str | None:
             # Priority: lower = better
             first_octet = int(str(ip).split(".")[0])
             if first_octet == 192:
-                priority = 0  # 192.168.x.x — most common home LAN
+                priority = 0  # 192.168.x.x most common home LAN
             elif first_octet == 10:
                 priority = 1
             elif first_octet == 172:
@@ -57,13 +57,34 @@ def get_lan_ip() -> str | None:
     return candidates[0][1]
 
 
-def format_web_urls(host: str, port: int, token: str = "") -> list[str]:
-    """Build a single Web UI URL using the LAN IP (works on all devices in the network)."""
-    suffix = f"?token={token}" if token else ""
+def _resolve_public_host(host: str, public_host: str = "") -> str:
+    """Resolve host for user-facing URL (explicit > bind host > LAN IP > localhost)."""
+    explicit = (public_host or "").strip()
+    if explicit:
+        return explicit
+
+    bind_host = (host or "").strip()
+    if bind_host and bind_host not in {"0.0.0.0", "::", "127.0.0.1", "localhost"}:
+        return bind_host
 
     lan_ip = get_lan_ip()
     if lan_ip:
-        return [f"http://{lan_ip}:{port}/{suffix}"]
+        return lan_ip
+    return "localhost"
 
-    # Fallback — no LAN IP found, use localhost
-    return [f"http://localhost:{port}/{suffix}"]
+
+def format_web_urls(host: str, port: int, token: str = "") -> list[str]:
+    """Build a single Web UI URL suitable for both desktop and phone in LAN."""
+    return format_web_urls_with_public_host(host, port, token, public_host="")
+
+
+def format_web_urls_with_public_host(
+    host: str,
+    port: int,
+    token: str = "",
+    public_host: str = "",
+) -> list[str]:
+    """Build a single Web UI URL and optionally force a specific public host."""
+    suffix = f"?token={token}" if token else ""
+    resolved_host = _resolve_public_host(host, public_host)
+    return [f"http://{resolved_host}:{port}/{suffix}"]

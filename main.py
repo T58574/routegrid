@@ -42,6 +42,7 @@ from core.session import StateTracker
 from symbiont.learning import InstinctEngine
 from tools.pipeline_tool import set_pipeline_engine
 from gamification.engine import GamificationEngine
+from gamification.session_achievements import SessionAchievementsService
 from memory.core_memory import CoreMemoryManager
 from memory.fact_store import FactStore
 from memory.extractor import MemoryExtractor
@@ -62,7 +63,11 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     await init_db()
     startup.step("Database")
 
-    session_manager = SessionManager(get_connection)
+    session_achievements = SessionAchievementsService(get_connection)
+    session_manager = SessionManager(
+        get_connection,
+        achievements_service=session_achievements,
+    )
 
     # Storage backend (SQLite)
     storage = await get_backend(settings)
@@ -371,8 +376,14 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
     web_host = "0.0.0.0" if settings.web_auth_token else "127.0.0.1"
     startup.step("Web UI")
 
-    from cli.net_utils import get_lan_ip
-    display_ip = get_lan_ip() or web_host
+    from cli.net_utils import format_web_urls_with_public_host
+    web_urls = format_web_urls_with_public_host(
+        web_host,
+        settings.web_port,
+        settings.web_auth_token,
+        settings.web_public_host,
+    )
+    web_url = web_urls[0]
     startup.summary({
         "providers": provider_names,
         "tools": len(tools.list_tools()),
@@ -380,8 +391,15 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         "feeds": len(content_manager.get_feeds()),
         "monitors": len(symbiont_engine.monitors),
         "storage": storage_name,
-        "web_url": f"http://{display_ip}:{settings.web_port}",
+        "web_url": web_url,
     })
+
+    if notifier.is_telegram_ready:
+        try:
+            await notifier.send(f"⚡ NEXUS запущен\n\n🌐 Web UI:\n{web_url}")
+            logger.info("Startup Web UI alert sent to Telegram")
+        except Exception as e:
+            logger.warning(f"Failed to send startup Web UI alert to Telegram: {e}")
 
     return NexusState(
         router=router,
@@ -395,6 +413,7 @@ async def initialize_nexus(write_callback: Optional[Callable] = None):
         web_host=web_host,
         web_port=settings.web_port,
         auth_token=settings.web_auth_token,
+        web_public_host=settings.web_public_host,
         storage_name=storage_name,
         tools_count=len(tools.list_tools()),
         skills_count=len(skill_router._skills),

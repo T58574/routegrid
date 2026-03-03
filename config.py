@@ -14,9 +14,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    telegram_bot_token: str
-    telegram_user_id: int
-    groq_api_key: str
+    # --- Required for full functionality, optional for CI/import ---
+    telegram_bot_token: str = ""
+    telegram_user_id: int = 0
+    groq_api_key: str = ""
     gemini_api_key: str = ""
     cerebras_api_key: str = ""
     openrouter_api_key: str = ""
@@ -77,6 +78,7 @@ class Settings(BaseSettings):
     # Web interface
     web_port: int = 8765
     web_auth_token: str = ""
+    web_public_host: str = ""
 
     # Data directory — override via env NEXUS_DATA_DIR for Docker/custom deploys
     nexus_data_dir: str = ""

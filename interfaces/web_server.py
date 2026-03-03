@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 import uvicorn
+from gamification.session_achievements import SessionAchievementsService
 from memory.db import get_connection
 from memory.graph_builder import build_session_links
 from memory.orchestrator_sessions import OrchestratorSessionStore
@@ -223,6 +224,10 @@ def create_web_app(
     app.state.notifier = notifier
     app.state.mcp_manager = mcp_manager
     app.state.session_manager = session_manager
+    if session_manager and hasattr(session_manager, "get_achievements_service"):
+        app.state.session_achievements = session_manager.get_achievements_service()
+    else:
+        app.state.session_achievements = SessionAchievementsService(get_connection)
     app.state.hook_manager = hook_manager
     app.state.pipeline_engine = pipeline_engine
     app.state.gamification_engine = gamification_engine

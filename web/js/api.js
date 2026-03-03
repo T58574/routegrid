@@ -1,7 +1,11 @@
 window.NexusAPI = (function() {
     let _ws = null;
-    let _token = new URLSearchParams(window.location.search).get('token') || sessionStorage.getItem('nexus_token') || '';
+    let _token = new URLSearchParams(window.location.search).get('token') ||
+        localStorage.getItem('nexus_token') ||
+        sessionStorage.getItem('nexus_token') ||
+        '';
     if (_token) {
+        localStorage.setItem('nexus_token', _token);
         sessionStorage.setItem('nexus_token', _token);
         var _cleanUrl = new URL(window.location);
         if (_cleanUrl.searchParams.has('token')) {
