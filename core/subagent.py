@@ -89,6 +89,23 @@ class SubAgentResult:
     elapsed_seconds: float = 0.0
 
 
+def _get_workspace_context() -> str:
+    """Build workspace context string for sub-agent system prompts."""
+    try:
+        from tools.file_management import get_workspace
+        ws = get_workspace()
+        if ws:
+            return (
+                f"\n\nWORKSPACE: {ws}\n"
+                f"All file tools (read_file, edit_file, list_project, create_file, list_directory) "
+                f"resolve relative paths to this directory. Use relative paths like 'src/main.py' "
+                f"or absolute paths within {ws}. Shell cwd is also set to this directory."
+            )
+    except Exception:
+        pass
+    return ""
+
+
 class SubAgent:
     """Lightweight agent: system prompt + task + tools + max_rounds LLM loops."""
 
@@ -141,7 +158,8 @@ class SubAgent:
         self._emit("subagent_start", description=self.description)
 
         persona_cfg = _PERSONAS[self.persona]
-        system = f"{persona_cfg['prompt']}\nTask: {self.description}"
+        workspace_ctx = _get_workspace_context()
+        system = f"{persona_cfg['prompt']}{workspace_ctx}\nTask: {self.description}"
         self.messages = [
             Message(role="system", content=system),
             Message(role="user", content=self.description),

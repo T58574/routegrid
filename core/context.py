@@ -94,6 +94,9 @@ class ConversationContext:
     def load_working_project(self, project_root: str) -> bool:
         """Load CLAUDE.md/NEXUS.md from an external project for context injection.
 
+        Also propagates workspace to file tools and shell so they resolve
+        relative paths to the working project, not to user home or NEXUS root.
+
         Skips if same as NEXUS self-project or already loaded for this root.
         Returns True if loaded successfully.
         """
@@ -109,6 +112,9 @@ class ConversationContext:
         # Skip if already loaded for this root
         if self._working_project_root and os.path.normcase(norm_root) == os.path.normcase(os.path.normpath(self._working_project_root)):
             return True
+
+        # Propagate workspace to tools (critical — this is what makes tools workspace-aware)
+        self._sync_workspace_to_tools(project_root)
 
         # Try CLAUDE.md first, then NEXUS.md
         for filename in ("CLAUDE.md", "NEXUS.md"):
@@ -132,6 +138,26 @@ class ConversationContext:
         self._working_project_root = project_root
         self._working_project_md = ""
         return False
+
+    @staticmethod
+    def _sync_workspace_to_tools(project_root: str) -> None:
+        """Propagate workspace path to file_management and shell tools."""
+        try:
+            from tools.file_management import set_workspace as fm_set_workspace
+            fm_set_workspace(project_root)
+        except Exception as e:
+            logger.warning(f"Failed to sync workspace to file tools: {e}")
+        try:
+            from tools.shell import set_workspace as shell_set_workspace
+            shell_set_workspace(project_root)
+        except Exception as e:
+            logger.warning(f"Failed to sync workspace to shell: {e}")
+
+    def clear_workspace(self) -> None:
+        """Clear workspace from context AND tools."""
+        self._working_project_md = ""
+        self._working_project_root = ""
+        self._sync_workspace_to_tools("")
 
     def _safe_trim(self, messages: list[Message], keep: int) -> list[Message]:
         """Trim messages to `keep` count without breaking tool call pairs.
@@ -290,7 +316,17 @@ class ConversationContext:
             system_content += f"\n\n<self_knowledge>\n{self._nexus_md}\n</self_knowledge>"
 
         # Add working project knowledge (dynamic, from file tool access)
-        if self._working_project_md:
+        if self._working_project_root:
+            workspace_block = f"\n\n<workspace root=\"{self._working_project_root}\">\n"
+            workspace_block += "IMPORTANT: All file tools (read_file, edit_file, list_project, list_directory, create_file) "
+            workspace_block += f"resolve relative paths to THIS workspace: {self._working_project_root}\n"
+            workspace_block += "Use relative paths (e.g. 'src/main.py') or absolute paths within this directory.\n"
+            workspace_block += f"Shell (execute_shell) cwd is also set to: {self._working_project_root}\n"
+            if self._working_project_md:
+                workspace_block += f"\nProject docs:\n{self._working_project_md}\n"
+            workspace_block += "</workspace>"
+            system_content += workspace_block
+        elif self._working_project_md:
             system_content += f"\n\n<working_project>\n{self._working_project_md}\n</working_project>"
 
         if self.plan_context:
@@ -449,6 +485,8 @@ class ConversationContext:
         self._tool_call_count = 0
         self._edit_call_count = 0
         self._needs_compaction = False
+        # Clear workspace in tools when switching sessions
+        self._sync_workspace_to_tools("")
 
         for msg in messages:
             role = msg.get("role", "user")
@@ -468,3 +506,5 @@ class ConversationContext:
         self._tool_call_count = 0
         self._edit_call_count = 0
         self._needs_compaction = False
+        # Clear workspace in tools
+        self._sync_workspace_to_tools("")

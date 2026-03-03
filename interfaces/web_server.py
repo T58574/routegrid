@@ -3576,8 +3576,7 @@ def create_web_app(
     @app.delete("/api/workspace", dependencies=[Depends(auth_dep)])
     async def clear_workspace():
         ctx = orchestrator.context
-        ctx._working_project_md = ""
-        ctx._working_project_root = ""
+        ctx.clear_workspace()  # clears context + syncs tools
         return {"status": "ok"}
 
     @app.post("/api/workspace/browse", dependencies=[Depends(auth_dep)])

@@ -12,6 +12,19 @@ DEFAULT_TIMEOUT = 120
 # Persistent working directory across calls
 _cwd: str = os.path.expanduser("~")
 
+
+def set_workspace(path: str) -> None:
+    """Set working directory to workspace root when user switches project."""
+    global _cwd
+    if path and os.path.isdir(path):
+        _cwd = os.path.normpath(path)
+        logger.info(f"Shell cwd set to workspace: {_cwd}")
+
+
+def get_cwd() -> str:
+    """Return current working directory."""
+    return _cwd
+
 # Dangerous command patterns -- require explicit confirm=True
 _DANGEROUS_PATTERNS = [
     r"\bformat\b",

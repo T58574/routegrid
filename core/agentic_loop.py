@@ -27,7 +27,7 @@ You are an AI orchestrator managing a team of specialized agents to achieve a us
 
 AVAILABLE AGENTS:
 {agents}
-
+{workspace_block}
 PLANNING RULES:
 1. Analyze work history and decide what to do next
 2. Give agents SPECIFIC, SELF-CONTAINED instructions (agents don't see conversation history)
@@ -35,6 +35,7 @@ PLANNING RULES:
 4. You can assign tasks to multiple agents in parallel
 5. If an agent gave a weak or incomplete answer — rephrase the task or assign it to another
 6. Don't give the same agent the same task twice in a row
+7. When referencing files, use paths relative to the workspace root or absolute paths
 
 WHEN TO FINISH (done: true):
 - User goal is fully accomplished
@@ -49,10 +50,10 @@ WHEN TO CONTINUE (done: false):
 RESPONSE FORMAT — always strict JSON, no markdown, no extra text:
 
 To continue:
-{"done": false, "thoughts": "brief situation analysis and plan", "tasks": [{"persona": "agent_name", "instruction": "full self-contained instruction"}]}
+{{"done": false, "thoughts": "brief situation analysis and plan", "tasks": [{{"persona": "agent_name", "instruction": "full self-contained instruction"}}]}}
 
 When finished:
-{"done": true, "answer": "detailed final answer to the user with all results"}"""
+{{"done": true, "answer": "detailed final answer to the user with all results"}}"""
 
 _ARCHITECT_USER = """\
 USER GOAL: {goal}
@@ -201,7 +202,16 @@ class AgenticLoop:
     ) -> tuple[dict | None, int]:
         """Call architect LLM, parse JSON. Returns (directive, tokens_used)."""
         agents_list = "\n".join(f'- "{p}"' for p in personas)
-        system = _ARCHITECT_SYSTEM.format(agents=agents_list)
+        # Build workspace context for architect
+        workspace_block = ""
+        try:
+            from tools.file_management import get_workspace
+            ws = get_workspace()
+            if ws:
+                workspace_block = f"\nACTIVE WORKSPACE: {ws}\nAll file tools resolve relative paths to this directory. Include this context in agent instructions.\n"
+        except Exception:
+            pass
+        system = _ARCHITECT_SYSTEM.format(agents=agents_list, workspace_block=workspace_block)
         user_msg = _ARCHITECT_USER.format(
             goal=goal,
             history=self._build_history_text(history),

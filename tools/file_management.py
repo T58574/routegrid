@@ -11,24 +11,61 @@ _SAFE_DIRS = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"
 _USER_HOME = Path.home()
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# ── Workspace (set dynamically when user picks a working project) ──
+_workspace_root: Path | None = None
+
+
+def set_workspace(path: str) -> None:
+    """Set the active workspace root. Called when user selects a working project."""
+    global _workspace_root
+    if path:
+        _workspace_root = Path(path).resolve()
+        logger.info(f"File tools workspace set: {_workspace_root}")
+    else:
+        _workspace_root = None
+        logger.info("File tools workspace cleared")
+
+
+def get_workspace() -> str:
+    """Return current workspace root or empty string."""
+    return str(_workspace_root) if _workspace_root else ""
+
 
 def _validate_path(path_str: str) -> Path:
-    """Validate that path is inside one of the safe directories.
+    """Validate that path is inside workspace, project root, or safe directories.
 
     Returns resolved Path or raises ValueError.
     """
     p = Path(path_str).expanduser()
 
-    # If relative — treat as relative to user home
+    # If relative — resolve to workspace (if set), then project root, then user home
     if not p.is_absolute():
-        p = _USER_HOME / p
+        if _workspace_root and _workspace_root.is_dir():
+            p = _workspace_root / p
+        else:
+            p = _USER_HOME / p
 
     try:
         p = p.resolve()
     except (OSError, ValueError) as e:
         raise ValueError(f"Cannot resolve path '{path_str}': {e}")
 
-    # Check that path is inside one of the safe directories
+    # Allow workspace directory
+    if _workspace_root:
+        try:
+            p.relative_to(_workspace_root)
+            return p
+        except ValueError:
+            pass
+
+    # Allow project root (NEXUS itself)
+    try:
+        p.relative_to(_PROJECT_ROOT)
+        return p
+    except ValueError:
+        pass
+
+    # Allow safe user directories
     for safe_dir in _SAFE_DIRS:
         try:
             safe_path = (_USER_HOME / safe_dir).resolve()
@@ -40,8 +77,13 @@ def _validate_path(path_str: str) -> Path:
         except ValueError:
             continue
 
-    allowed = ", ".join(_SAFE_DIRS)
-    raise ValueError(f"Path '{path_str}' outside safe directories ({allowed})")
+    allowed_parts = []
+    if _workspace_root:
+        allowed_parts.append(f"workspace ({_workspace_root})")
+    allowed_parts.append(f"project ({_PROJECT_ROOT})")
+    allowed_parts.extend(_SAFE_DIRS)
+    allowed = ", ".join(allowed_parts)
+    raise ValueError(f"Path '{path_str}' outside allowed directories ({allowed})")
 
 
 async def create_file(path: str, content: str = "") -> str:
@@ -211,7 +253,19 @@ async def read_file(path: str, offset: int = 0, limit: int = 200) -> str:
     def _work() -> str:
         p = Path(path).expanduser()
         if not p.is_absolute():
-            p = _USER_HOME / p
+            # Resolve relative paths: workspace → project root → user home
+            if _workspace_root and _workspace_root.is_dir():
+                candidate = _workspace_root / p
+                if candidate.exists():
+                    p = candidate
+                elif (_PROJECT_ROOT / p).exists():
+                    p = _PROJECT_ROOT / p
+                else:
+                    p = candidate  # default to workspace even if not found yet
+            elif (_PROJECT_ROOT / p).exists():
+                p = _PROJECT_ROOT / p
+            else:
+                p = _USER_HOME / p
         try:
             p = p.resolve()
         except (OSError, ValueError) as e:
@@ -247,17 +301,31 @@ async def read_file(path: str, offset: int = 0, limit: int = 200) -> str:
 
 
 def _validate_edit_path(path_str: str) -> Path:
-    """Validate path for edit_file: allows project dir + safe dirs. Blocks sensitive files."""
+    """Validate path for edit_file: allows workspace, project dir, and safe dirs. Blocks sensitive files."""
     p = Path(path_str).expanduser()
     if not p.is_absolute():
-        # Relative paths treated as relative to project root
-        p = _PROJECT_ROOT / p
+        # Relative paths: workspace first (if set), then project root
+        if _workspace_root and _workspace_root.is_dir():
+            p = _workspace_root / p
+        else:
+            p = _PROJECT_ROOT / p
     try:
         p = p.resolve()
     except (OSError, ValueError) as e:
         raise ValueError(f"Cannot resolve path '{path_str}': {e}")
 
-    # Allow project root
+    # Allow workspace directory
+    if _workspace_root:
+        try:
+            p.relative_to(_workspace_root)
+            if _is_sensitive_path(p):
+                raise ValueError(f"Cannot edit sensitive file: {p.name}")
+            return p
+        except ValueError as e:
+            if "sensitive" in str(e).lower():
+                raise
+
+    # Allow project root (NEXUS itself)
     try:
         p.relative_to(_PROJECT_ROOT)
         if _is_sensitive_path(p):
@@ -280,7 +348,12 @@ def _validate_edit_path(path_str: str) -> Path:
                 raise
             continue
 
-    allowed = f"project root ({_PROJECT_ROOT}), " + ", ".join(_SAFE_DIRS)
+    allowed_parts = []
+    if _workspace_root:
+        allowed_parts.append(f"workspace ({_workspace_root})")
+    allowed_parts.append(f"project root ({_PROJECT_ROOT})")
+    allowed_parts.extend(_SAFE_DIRS)
+    allowed = ", ".join(allowed_parts)
     raise ValueError(f"Path '{path_str}' outside allowed directories ({allowed})")
 
 
@@ -365,18 +438,20 @@ _TREE_EXCLUDE = {
 
 
 async def list_project(path: str = "", depth: int = 2) -> str:
-    """List project directory tree."""
+    """List project directory tree. Uses workspace if set, otherwise NEXUS project root."""
 
     def _work() -> str:
-        root = _PROJECT_ROOT / path if path else _PROJECT_ROOT
+        # Use workspace if set, otherwise NEXUS project root
+        effective_root = _workspace_root if _workspace_root and _workspace_root.is_dir() else _PROJECT_ROOT
+        root = effective_root / path if path else effective_root
         try:
             root = root.resolve()
         except (OSError, ValueError) as e:
             return f"Cannot resolve path: {e}"
 
-        # Ensure within project
+        # Ensure within effective project root
         try:
-            root.relative_to(_PROJECT_ROOT)
+            root.relative_to(effective_root)
         except ValueError:
             return f"Path outside project root: {root}"
 
@@ -386,7 +461,8 @@ async def list_project(path: str = "", depth: int = 2) -> str:
             return f"Not a directory: {root}"
 
         depth_clamped = max(1, min(4, depth))
-        lines = [f"Project: {_PROJECT_ROOT.name}/{'  (' + path + ')' if path else ''}"]
+        label = effective_root.name
+        lines = [f"Project: {label}/{'  (' + path + ')' if path else ''}"]
         _tree_walk(root, "", depth_clamped, 0, lines)
         return "\n".join(lines)
 
@@ -445,15 +521,15 @@ def get_tool_definitions() -> list[dict]:
             "name": "create_file",
             "description": (
                 "Create a new file at the specified path with optional content. "
-                "Only works within safe directories: Desktop, Documents, Downloads, Pictures, Videos, Music. "
-                "All file operations are restricted to these directories."
+                "Works within active workspace (if set), project root, or safe user directories. "
+                "Relative paths resolve to workspace first."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "File path (absolute or relative to user home)",
+                        "description": "File path (absolute, or relative to active workspace/project root)",
                     },
                     "content": {
                         "type": "string",
@@ -466,13 +542,13 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "create_folder",
-            "description": "Create a new folder (with parent directories if needed). Restricted to safe user directories.",
+            "description": "Create a new folder (with parent directories if needed). Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Folder path (absolute or relative to user home)",
+                        "description": "Folder path (absolute, or relative to active workspace/project root)",
                     },
                 },
                 "required": ["path"],
@@ -481,7 +557,7 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "delete_file",
-            "description": "Delete a file. Restricted to safe user directories.",
+            "description": "Delete a file. Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -496,7 +572,7 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "delete_folder",
-            "description": "Delete a folder and all its contents recursively. Restricted to safe user directories.",
+            "description": "Delete a folder and all its contents recursively. Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -511,7 +587,7 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "rename",
-            "description": "Rename or move a file/folder. Restricted to safe user directories.",
+            "description": "Rename or move a file/folder. Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -530,7 +606,7 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "copy_file",
-            "description": "Copy a file from source to destination. Restricted to safe user directories.",
+            "description": "Copy a file from source to destination. Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -549,7 +625,7 @@ def get_tool_definitions() -> list[dict]:
         },
         {
             "name": "list_directory",
-            "description": "List contents of a directory with file sizes and folder item counts. Restricted to safe user directories.",
+            "description": "List contents of a directory with file sizes and folder item counts. Works within workspace, project root, or safe user directories.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -566,7 +642,8 @@ def get_tool_definitions() -> list[dict]:
             "name": "read_file",
             "description": (
                 "Read text content of a file with line numbers. "
-                "Can read files outside safe directories, but blocks sensitive files (.env, SSH keys, credentials). "
+                "Relative paths resolve to active workspace first, then project root. "
+                "Blocks sensitive files (.env, SSH keys, credentials). "
                 "Use offset and limit to read specific portions of large files."
             ),
             "parameters": {
@@ -574,7 +651,7 @@ def get_tool_definitions() -> list[dict]:
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "File path (absolute or relative to user home)",
+                        "description": "File path (absolute, or relative to active workspace/project root)",
                     },
                     "offset": {
                         "type": "integer",
@@ -595,7 +672,7 @@ def get_tool_definitions() -> list[dict]:
                 "SURGICAL find-and-replace editor. old_text must match exactly once in the file. "
                 "IMPORTANT: old_text must be a SMALL fragment (5-30 lines) — never the whole file. "
                 "For multiple changes, call edit_file several times with different small fragments. "
-                "Works in project directory and safe user directories. Blocks sensitive files. "
+                "Relative paths resolve to active workspace first, then project root. Blocks sensitive files. "
                 "To create a new file: set old_text to empty string and path to a non-existing file."
             ),
             "parameters": {
@@ -603,7 +680,7 @@ def get_tool_definitions() -> list[dict]:
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "File path (absolute, or relative to project root)",
+                        "description": "File path (absolute, or relative to active workspace/project root)",
                     },
                     "old_text": {
                         "type": "string",
@@ -621,7 +698,8 @@ def get_tool_definitions() -> list[dict]:
         {
             "name": "list_project",
             "description": (
-                "Show the project directory tree. Use path to focus on a subdirectory. "
+                "Show the project directory tree of the active workspace (or NEXUS if no workspace set). "
+                "Use path to focus on a subdirectory. "
                 "Excludes __pycache__, .git, node_modules, .venv, hidden files."
             ),
             "parameters": {
