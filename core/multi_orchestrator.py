@@ -1,0 +1,513 @@
+"""
+Multi-Agent Orchestrator for NEXUS Web UI.
+
+Backends:
+- provider_api (native provider/model via NEXUS router)
+- claude_code_cli (ClaudeBridge)
+- codex_cli (CodexBridge)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, AsyncGenerator
+
+import yaml
+
+from core.claude_bridge import ClaudeBridge
+from core.codex_bridge import CodexBridge
+from core.router import ProviderRouter
+from providers.base import Message, TaskType
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_ROLES = {
+    "analyst": (
+        "You analyze tasks deeply, identify assumptions, risks, and missing constraints. "
+        "Return structured findings and recommendations."
+    ),
+    "architect": (
+        "You design implementation plans and system architecture. "
+        "Focus on interfaces, data flow, and migration safety."
+    ),
+    "builder": (
+        "You implement practical solutions. Produce concrete, testable outputs."
+    ),
+    "reviewer": (
+        "You review for bugs, regressions, security risks, and maintainability issues."
+    ),
+}
+
+
+@dataclass
+class AgentSpec:
+    id: str
+    name: str
+    backend: str
+    role: str
+    provider: str = ""
+    model: str = ""
+    system_prompt: str = ""
+
+
+class MultiOrchestrator:
+    """Runs multi-agent workflows for UI orchestration."""
+
+    def __init__(self, router: ProviderRouter, roles_path: str):
+        self.router = router
+        self.roles_path = roles_path
+        self._roles = self._load_roles()
+
+    def _load_roles(self) -> dict[str, str]:
+        try:
+            with open(self.roles_path, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            roles = data.get("roles") or {}
+            parsed: dict[str, str] = {}
+            for key, value in roles.items():
+                if isinstance(value, str) and value.strip():
+                    parsed[str(key)] = value.strip()
+            if parsed:
+                return parsed
+        except Exception as e:
+            logger.warning("Failed to load orchestrator roles from %s: %s", self.roles_path, e)
+        return dict(_DEFAULT_ROLES)
+
+    def list_roles(self) -> list[dict[str, str]]:
+        return [{"id": rid, "prompt": prompt} for rid, prompt in self._roles.items()]
+
+    def get_templates(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "research-api",
+                "name": "Research API Agent",
+                "backend": "provider_api",
+                "role": "analyst",
+                "provider": "",
+                "model": "",
+            },
+            {
+                "id": "build-api",
+                "name": "Build API Agent",
+                "backend": "provider_api",
+                "role": "builder",
+                "provider": "",
+                "model": "",
+            },
+            {
+                "id": "claude-cli",
+                "name": "Claude Code CLI Agent",
+                "backend": "claude_code_cli",
+                "role": "architect",
+                "provider": "",
+                "model": "",
+            },
+            {
+                "id": "codex-cli",
+                "name": "Codex CLI Agent",
+                "backend": "codex_cli",
+                "role": "builder",
+                "provider": "",
+                "model": "",
+            },
+        ]
+
+    def _normalize_agents(self, agents: list[dict[str, Any]]) -> list[AgentSpec]:
+        normalized: list[AgentSpec] = []
+        for idx, raw in enumerate(agents or []):
+            backend = str(raw.get("backend", "provider_api")).strip() or "provider_api"
+            role = str(raw.get("role", "analyst")).strip() or "analyst"
+            name = str(raw.get("name", "")).strip() or f"Agent {idx + 1}"
+            normalized.append(
+                AgentSpec(
+                    id=str(raw.get("id") or f"agent-{idx + 1}"),
+                    name=name,
+                    backend=backend,
+                    role=role,
+                    provider=str(raw.get("provider", "")).strip(),
+                    model=str(raw.get("model", "")).strip(),
+                    system_prompt=str(raw.get("system_prompt", "")).strip(),
+                )
+            )
+        return normalized
+
+    async def run_stream(
+        self,
+        *,
+        mode: str,
+        goal: str,
+        agents: list[dict[str, Any]],
+        max_rounds: int = 3,
+        cli_settings: dict[str, Any] | None = None,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        run_id = str(uuid.uuid4())
+        started_at = datetime.now(timezone.utc).isoformat()
+        agent_specs = self._normalize_agents(agents)
+        if not goal.strip():
+            yield {"type": "error", "run_id": run_id, "message": "Goal is required"}
+            return
+        if not agent_specs:
+            yield {"type": "error", "run_id": run_id, "message": "At least one agent is required"}
+            return
+
+        mode = (mode or "task_chain").strip()
+        if mode not in {"task_chain", "pipeline", "orchestration", "agentic_loop"}:
+            yield {"type": "error", "run_id": run_id, "message": f"Unsupported mode: {mode}"}
+            return
+
+        yield {
+            "type": "run_started",
+            "run_id": run_id,
+            "mode": mode,
+            "goal": goal,
+            "agents": len(agent_specs),
+            "started_at": started_at,
+        }
+
+        try:
+            if mode == "task_chain":
+                final_text, steps = await self._run_task_chain(goal, agent_specs, cli_settings or {})
+            elif mode == "pipeline":
+                final_text, steps = await self._run_pipeline(goal, agent_specs, cli_settings or {})
+            elif mode == "orchestration":
+                final_text, steps = await self._run_orchestration(goal, agent_specs, cli_settings or {})
+            else:
+                final_text, steps = await self._run_agentic_loop(
+                    goal, agent_specs, max_rounds=max_rounds, cli_settings=cli_settings or {}
+                )
+        except Exception as e:
+            logger.error("MultiOrchestrator run failed: %s", e, exc_info=True)
+            yield {"type": "error", "run_id": run_id, "message": str(e)}
+            return
+
+        for step in steps:
+            step["type"] = "step_done"
+            step["run_id"] = run_id
+            yield step
+
+        yield {
+            "type": "run_done",
+            "run_id": run_id,
+            "mode": mode,
+            "final_output": final_text,
+            "steps_count": len(steps),
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    async def _run_task_chain(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        steps: list[dict[str, Any]] = []
+        prev = ""
+        for idx, agent in enumerate(agents, start=1):
+            prompt = goal if not prev else (
+                f"Original goal:\n{goal}\n\nPrevious agent output:\n{prev}\n\n"
+                "Continue and improve the result."
+            )
+            output, meta = await self._execute_agent(agent, prompt, cli_settings)
+            prev = output.strip() or prev
+            steps.append(self._make_step(idx, len(agents), agent, output, meta))
+        return prev, steps
+
+    async def _run_pipeline(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        steps: list[dict[str, Any]] = []
+        stage_input = goal
+        total = len(agents)
+        for idx, agent in enumerate(agents, start=1):
+            prompt = (
+                f"Pipeline stage {idx}/{total}\n"
+                f"Goal:\n{goal}\n\n"
+                f"Input from previous stage:\n{stage_input}\n\n"
+                "Produce a high-quality output for the next stage."
+            )
+            output, meta = await self._execute_agent(agent, prompt, cli_settings)
+            stage_input = output.strip() or stage_input
+            steps.append(self._make_step(idx, total, agent, output, meta))
+        return stage_input, steps
+
+    async def _run_orchestration(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        steps: list[dict[str, Any]] = []
+        total = len(agents)
+        pending: dict[asyncio.Task, tuple[int, AgentSpec]] = {}
+        for idx, agent in enumerate(agents, start=1):
+            prompt = (
+                f"Goal:\n{goal}\n\n"
+                "Analyze this goal from your role perspective and produce your best contribution."
+            )
+            task = asyncio.create_task(self._execute_agent(agent, prompt, cli_settings))
+            pending[task] = (idx, agent)
+
+        ordered_outputs: dict[int, str] = {}
+        while pending:
+            done_set, _ = await asyncio.wait(
+                set(pending.keys()),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for done in done_set:
+                idx, agent = pending.pop(done)
+                output, meta = await done
+                ordered_outputs[idx] = output
+                steps.append(self._make_step(idx, total, agent, output, meta))
+
+        assembled = []
+        for idx in sorted(ordered_outputs):
+            assembled.append(f"Agent {idx}:\n{ordered_outputs[idx]}")
+        merged_input = "\n\n".join(assembled)
+        summary = await self._synthesize(goal, merged_input)
+        return summary, steps
+
+    async def _run_agentic_loop(
+        self,
+        goal: str,
+        agents: list[AgentSpec],
+        *,
+        max_rounds: int,
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        planner = agents[0]
+        worker = agents[1] if len(agents) > 1 else agents[0]
+        critic = agents[2] if len(agents) > 2 else agents[-1]
+
+        steps: list[dict[str, Any]] = []
+        context = f"Goal:\n{goal}"
+        step_idx = 0
+        for round_num in range(1, max(1, max_rounds) + 1):
+            plan_prompt = (
+                f"{context}\n\nRound {round_num}: create a concise next-step plan."
+            )
+            plan_out, plan_meta = await self._execute_agent(planner, plan_prompt, cli_settings)
+            step_idx += 1
+            steps.append(self._make_step(step_idx, max_rounds * 3, planner, plan_out, plan_meta, round_num))
+
+            work_prompt = (
+                f"{context}\n\nPlan:\n{plan_out}\n\nExecute the plan and provide concrete output."
+            )
+            work_out, work_meta = await self._execute_agent(worker, work_prompt, cli_settings)
+            step_idx += 1
+            steps.append(self._make_step(step_idx, max_rounds * 3, worker, work_out, work_meta, round_num))
+
+            review_prompt = (
+                f"Goal:\n{goal}\n\nLatest output:\n{work_out}\n\n"
+                "Critique the result and say if done. Start with `COMPLETE` if done, "
+                "or `CONTINUE` if more iterations are needed."
+            )
+            review_out, review_meta = await self._execute_agent(critic, review_prompt, cli_settings)
+            step_idx += 1
+            steps.append(self._make_step(step_idx, max_rounds * 3, critic, review_out, review_meta, round_num))
+
+            context = (
+                f"Goal:\n{goal}\n\n"
+                f"Plan:\n{plan_out}\n\n"
+                f"Execution:\n{work_out}\n\n"
+                f"Review:\n{review_out}"
+            )
+            if review_out.upper().lstrip().startswith("COMPLETE"):
+                break
+
+        summary = await self._synthesize(goal, context)
+        return summary, steps
+
+    def _make_step(
+        self,
+        index: int,
+        total: int,
+        agent: AgentSpec,
+        output: str,
+        meta: dict[str, Any],
+        round_num: int | None = None,
+    ) -> dict[str, Any]:
+        step = {
+            "index": index,
+            "total": total,
+            "agent_id": agent.id,
+            "agent_name": agent.name,
+            "backend": agent.backend,
+            "role": agent.role,
+            "provider": meta.get("provider", ""),
+            "model": meta.get("model", ""),
+            "tools": meta.get("tools", []),
+            "output": output,
+            "preview": (output or "").strip()[:280],
+        }
+        if round_num is not None:
+            step["round"] = round_num
+        return step
+
+    async def _synthesize(self, goal: str, combined: str) -> str:
+        route = self.router.select_provider(TaskType.REASONING, prefer_light=False, needs_tools=False)
+        if not route:
+            return combined
+        provider, model = route
+        messages = [
+            Message(
+                role="system",
+                content=(
+                    "You are a synthesis orchestrator. Merge multi-agent outputs into one coherent final answer. "
+                    "Preserve concrete details and remove duplication."
+                ),
+            ),
+            Message(
+                role="user",
+                content=f"Goal:\n{goal}\n\nAgent outputs:\n{combined}\n\nReturn final merged answer.",
+            ),
+        ]
+        result = await provider.complete(messages=messages, model=model, tools=None)
+        return (result.content or combined).strip()
+
+    async def _execute_agent(
+        self,
+        agent: AgentSpec,
+        prompt: str,
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        backend = agent.backend
+        role_prompt = self._roles.get(agent.role, "")
+        if agent.system_prompt:
+            system_prompt = f"{role_prompt}\n\n{agent.system_prompt}".strip()
+        else:
+            system_prompt = role_prompt.strip()
+
+        if backend == "provider_api":
+            return await self._run_provider_agent(agent, prompt, system_prompt)
+        if backend == "claude_code_cli":
+            return await self._run_claude_agent(agent, prompt, system_prompt, cli_settings)
+        if backend == "codex_cli":
+            return await self._run_codex_agent(agent, prompt, system_prompt, cli_settings)
+        raise RuntimeError(f"Unsupported backend: {backend}")
+
+    async def _run_provider_agent(
+        self,
+        agent: AgentSpec,
+        prompt: str,
+        system_prompt: str,
+    ) -> tuple[str, dict[str, Any]]:
+        task_type = TaskType.CODING if self._is_coding_prompt(prompt) else TaskType.REASONING
+
+        provider = None
+        model = ""
+        if agent.provider:
+            provider = self.router.providers.get(agent.provider)
+            if provider:
+                model = agent.model or provider.get_model_for_task(task_type, light=False, max_tier=3)
+
+        if provider is None:
+            route = self.router.select_provider(task_type, prefer_light=False, needs_tools=False, max_tier=3)
+            if not route:
+                raise RuntimeError("No available provider for provider_api agent")
+            provider, model = route
+
+        if not model:
+            model = provider.get_model_for_task(task_type, light=False, max_tier=3)
+            if not model:
+                raise RuntimeError(f"No model available for provider: {provider.name}")
+
+        messages = []
+        if system_prompt:
+            messages.append(Message(role="system", content=system_prompt))
+        messages.append(Message(role="user", content=prompt))
+        result = await provider.complete(messages=messages, model=model, tools=None)
+        text = (result.content or "").strip()
+        return text, {"provider": provider.name, "model": model, "tools": []}
+
+    async def _run_claude_agent(
+        self,
+        agent: AgentSpec,
+        prompt: str,
+        system_prompt: str,
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        model = agent.model or str(cli_settings.get("claude_model", "")).strip()
+        allowed_tools = cli_settings.get("claude_allowed_tools")
+        if not isinstance(allowed_tools, list) or not allowed_tools:
+            allowed_tools = ClaudeBridge.DEFAULT_TOOLS
+
+        bridge = ClaudeBridge(
+            system_prompt=system_prompt,
+            model=model,
+            allowed_tools=allowed_tools,
+        )
+        chunks: list[str] = []
+        tools: list[str] = []
+        done_model = model
+        try:
+            async for event in bridge.stream_response(prompt):
+                etype = event.get("type")
+                if etype == "chunk":
+                    chunks.append(str(event.get("data", "")))
+                elif etype == "tool":
+                    tools.append(str(event.get("name", "")))
+                elif etype == "done":
+                    done_model = str(event.get("model", done_model or "claude"))
+                elif etype == "error":
+                    raise RuntimeError(str(event.get("message", "Claude CLI failed")))
+        finally:
+            await bridge.disconnect()
+
+        text = "".join(chunks).strip()
+        return text, {"provider": "claude-code", "model": done_model or "claude", "tools": tools}
+
+    async def _run_codex_agent(
+        self,
+        agent: AgentSpec,
+        prompt: str,
+        system_prompt: str,
+        cli_settings: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        model = agent.model or str(cli_settings.get("codex_model", "")).strip()
+        sandbox = str(cli_settings.get("codex_sandbox", "workspace-write")).strip() or "workspace-write"
+        approval = str(cli_settings.get("codex_approval", "never")).strip() or "never"
+        working_dir = str(cli_settings.get("codex_working_dir", "")).strip()
+        if not working_dir:
+            try:
+                working_dir = os.getcwd()
+            except Exception:
+                working_dir = ""
+
+        full_prompt = prompt if not system_prompt else f"{system_prompt}\n\n{prompt}"
+        bridge = CodexBridge(
+            model=model,
+            sandbox=sandbox,
+            approval=approval,
+            working_dir=working_dir,
+            skip_git_repo_check=True,
+        )
+        chunks: list[str] = []
+        tools: list[str] = []
+        done_model = model
+        async for event in bridge.stream_response(full_prompt):
+            etype = event.get("type")
+            if etype == "chunk":
+                chunks.append(str(event.get("data", "")))
+            elif etype == "tool":
+                tools.append(str(event.get("name", "")))
+            elif etype == "done":
+                done_model = str(event.get("model", done_model or "default"))
+            elif etype == "error":
+                raise RuntimeError(str(event.get("message", "Codex CLI failed")))
+
+        text = "\n".join([c for c in chunks if c.strip()]).strip()
+        return text, {"provider": "codex-cli", "model": done_model or "default", "tools": tools}
+
+    @staticmethod
+    def _is_coding_prompt(prompt: str) -> bool:
+        p = prompt.lower()
+        keywords = ("code", "bug", "fix", "test", "refactor", "api", "frontend", "backend", ".py", ".js")
+        return any(k in p for k in keywords)

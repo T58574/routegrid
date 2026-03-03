@@ -38,6 +38,8 @@ from interfaces.api.graph import register_graph_routes
 from interfaces.api.system import register_system_routes
 from providers.base import TaskType, Message
 from core.claude_bridge import ClaudeBridge
+from core.codex_bridge import CodexBridge
+from core.multi_orchestrator import MultiOrchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,20 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
 _core_memory = None
 _soul_engine = None
 _fact_store = None
+_CLAUDE_DEFAULT_TOOLS = list(ClaudeBridge.DEFAULT_TOOLS)
+
+_CLAUDE_DEFAULT_SETTINGS = {
+    "model": "",
+    "system_prompt": "",
+    "allowed_tools": _CLAUDE_DEFAULT_TOOLS,
+}
+
+_CODEX_DEFAULT_SETTINGS = {
+    "model": "",
+    "sandbox": "workspace-write",
+    "approval": "never",
+    "working_dir": "",
+}
 
 
 def set_soul_refs(core_memory, soul_engine, fact_store):
@@ -64,6 +80,76 @@ def set_soul_refs(core_memory, soul_engine, fact_store):
     _core_memory = core_memory
     _soul_engine = soul_engine
     _fact_store = fact_store
+
+
+async def _load_monitor_json_config(
+    monitor_type: str, defaults: dict
+) -> dict:
+    db = await get_connection()
+    try:
+        cursor = await db.execute(
+            "SELECT config FROM monitor_configs WHERE monitor_type = ?",
+            (monitor_type,),
+        )
+        row = await cursor.fetchone()
+    finally:
+        await db.close()
+
+    if not row or not row[0]:
+        return dict(defaults)
+
+    try:
+        raw = json.loads(row[0])
+        if not isinstance(raw, dict):
+            return dict(defaults)
+    except Exception:
+        return dict(defaults)
+
+    merged = dict(defaults)
+    merged.update(raw)
+    return merged
+
+
+async def _save_monitor_json_config(monitor_type: str, payload: dict) -> None:
+    db = await get_connection()
+    try:
+        await db.execute(
+            "INSERT INTO monitor_configs (monitor_type, enabled, config) VALUES (?, 1, ?) "
+            "ON CONFLICT(monitor_type) DO UPDATE SET config = excluded.config",
+            (monitor_type, json.dumps(payload)),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def _load_claude_settings() -> dict:
+    data = await _load_monitor_json_config("__claude_settings", _CLAUDE_DEFAULT_SETTINGS)
+    tools = data.get("allowed_tools")
+    if not isinstance(tools, list):
+        tools = list(_CLAUDE_DEFAULT_TOOLS)
+    data["allowed_tools"] = [t for t in tools if t in _CLAUDE_DEFAULT_TOOLS]
+    if not data["allowed_tools"]:
+        data["allowed_tools"] = list(_CLAUDE_DEFAULT_TOOLS)
+    data["model"] = str(data.get("model", "") or "")
+    data["system_prompt"] = str(data.get("system_prompt", "") or "")
+    return data
+
+
+async def _load_codex_settings() -> dict:
+    data = await _load_monitor_json_config("__codex_settings", _CODEX_DEFAULT_SETTINGS)
+    sandbox = str(data.get("sandbox", "workspace-write") or "workspace-write")
+    approval = str(data.get("approval", "never") or "never")
+    if sandbox not in ("read-only", "workspace-write", "danger-full-access"):
+        sandbox = "workspace-write"
+    if approval not in ("untrusted", "on-request", "never"):
+        approval = "never"
+    return {
+        "model": str(data.get("model", "") or ""),
+        "sandbox": sandbox,
+        "approval": approval,
+        "working_dir": str(data.get("working_dir", "") or ""),
+    }
 
 
 def _make_auth_dependency(auth_token: str):
@@ -141,6 +227,12 @@ def create_web_app(
     app.state.gamification_engine = gamification_engine
     app.state.last_health_check: dict | None = None
     app.state.claude_bridge: ClaudeBridge | None = None
+    app.state.codex_bridge: CodexBridge | None = None
+    roles_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "orchestrator_roles.yaml")
+    app.state.multi_orchestrator = MultiOrchestrator(
+        router=orchestrator.router,
+        roles_path=roles_path,
+    )
 
     auth_dep = _make_auth_dependency(auth_token)
 
@@ -309,6 +401,62 @@ def create_web_app(
                                     await websocket.send_text(json.dumps(event))
 
                         # ── NEXUS mode (auto/light/heavy) ────────────────
+                        elif mode == "codex":
+                            codex = app.state.codex_bridge
+                            if codex is None:
+                                cds = await _load_codex_settings()
+                                codex = CodexBridge(
+                                    model=cds["model"],
+                                    sandbox=cds["sandbox"],
+                                    approval=cds["approval"],
+                                    working_dir=cds["working_dir"],
+                                )
+                                app.state.codex_bridge = codex
+
+                            async for event in codex.stream_response(content):
+                                etype = event.get("type")
+                                if etype == "chunk":
+                                    data = event.get("data", "")
+                                    full_response_parts.append(data)
+                                    await websocket.send_text(
+                                        json.dumps({"type": "chunk", "data": data})
+                                    )
+                                elif etype == "tool":
+                                    await websocket.send_text(
+                                        json.dumps(
+                                            {
+                                                "type": "tool",
+                                                "name": event.get("name", "codex_event"),
+                                            }
+                                        )
+                                    )
+                                elif etype == "done":
+                                    if sm and session_id:
+                                        full_response = "".join(full_response_parts)
+                                        await sm.add_message(
+                                            session_id, "assistant", full_response
+                                        )
+                                        session_info = await sm.get_session(session_id)
+                                        is_first = (
+                                            session_info
+                                            and session_info["message_count"] <= 2
+                                        )
+                                        if is_first:
+                                            asyncio.ensure_future(
+                                                _generate_session_name(
+                                                    websocket,
+                                                    sm,
+                                                    session_id,
+                                                    content,
+                                                    orchestrator.router,
+                                                )
+                                            )
+                                    event["session_id"] = session_id
+                                    event["working_project"] = None
+                                    await websocket.send_text(json.dumps(event))
+                                elif etype == "error":
+                                    await websocket.send_text(json.dumps(event))
+
                         else:
                             force_light = (
                                 True
@@ -475,6 +623,68 @@ def create_web_app(
 
     # ── REST GET endpoints ────────────────────────────────────────────────────
 
+    @app.websocket("/ws/orchestrator")
+    async def ws_orchestrator(websocket: WebSocket):
+        token = websocket.query_params.get("token", "")
+        if auth_token and token != auth_token:
+            await websocket.close(code=4001)
+            return
+
+        await websocket.accept()
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    msg = json.loads(raw)
+                except json.JSONDecodeError:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "message": "Invalid JSON"})
+                    )
+                    continue
+
+                if msg.get("type") != "run":
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "error",
+                                "message": "Unsupported message type for /ws/orchestrator",
+                            }
+                        )
+                    )
+                    continue
+
+                goal = str(msg.get("goal", "") or "").strip()
+                mode = str(msg.get("mode", "task_chain") or "task_chain").strip()
+                agents = msg.get("agents", [])
+                max_rounds = msg.get("max_rounds", 3)
+                try:
+                    max_rounds = int(max_rounds)
+                except Exception:
+                    max_rounds = 3
+                max_rounds = max(1, min(max_rounds, 10))
+
+                claude_settings = await _load_claude_settings()
+                codex_settings = await _load_codex_settings()
+                cli_settings = {
+                    "claude_model": claude_settings.get("model", ""),
+                    "claude_allowed_tools": claude_settings.get("allowed_tools", []),
+                    "codex_model": codex_settings.get("model", ""),
+                    "codex_sandbox": codex_settings.get("sandbox", "workspace-write"),
+                    "codex_approval": codex_settings.get("approval", "never"),
+                    "codex_working_dir": codex_settings.get("working_dir", ""),
+                }
+
+                async for event in app.state.multi_orchestrator.run_stream(
+                    mode=mode,
+                    goal=goal,
+                    agents=agents if isinstance(agents, list) else [],
+                    max_rounds=max_rounds,
+                    cli_settings=cli_settings,
+                ):
+                    await websocket.send_text(json.dumps(event))
+        except WebSocketDisconnect:
+            pass
+
     # Status/health/models-test routes extracted
     register_status_model_routes(app, auth_dep, _get_scheduler_status)
 
@@ -548,6 +758,103 @@ def create_web_app(
             await bridge.disconnect()
         app.state.claude_bridge = None
         return {"ok": True}
+
+    @app.get("/api/codex/settings")
+    async def get_codex_settings(_=Depends(auth_dep)):
+        data = await _load_codex_settings()
+        bridge = app.state.codex_bridge
+        data["connected"] = bool(bridge and bridge.is_available)
+        return data
+
+    @app.put("/api/codex/settings")
+    async def put_codex_settings(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        current = await _load_codex_settings()
+
+        if "model" in body:
+            current["model"] = str(body["model"] or "")
+        if "sandbox" in body:
+            sandbox = str(body["sandbox"] or "")
+            if sandbox in ("read-only", "workspace-write", "danger-full-access"):
+                current["sandbox"] = sandbox
+        if "approval" in body:
+            approval = str(body["approval"] or "")
+            if approval in ("untrusted", "on-request", "never"):
+                current["approval"] = approval
+        if "working_dir" in body:
+            current["working_dir"] = str(body["working_dir"] or "")
+
+        await _save_monitor_json_config("__codex_settings", current)
+        app.state.codex_bridge = None
+        return {"ok": True, **current}
+
+    @app.post("/api/codex/test")
+    async def test_codex(_=Depends(auth_dep)):
+        cds = await _load_codex_settings()
+        bridge = CodexBridge(
+            model=cds["model"],
+            sandbox=cds["sandbox"],
+            approval=cds["approval"],
+            working_dir=cds["working_dir"],
+        )
+        return await bridge.test_connection()
+
+    @app.post("/api/codex/reconnect")
+    async def reconnect_codex(_=Depends(auth_dep)):
+        app.state.codex_bridge = None
+        return {"ok": True}
+
+    @app.get("/api/orchestrator/roles")
+    async def get_orchestrator_roles(_=Depends(auth_dep)):
+        mo = app.state.multi_orchestrator
+        return {"roles": mo.list_roles()}
+
+    @app.get("/api/orchestrator/templates")
+    async def get_orchestrator_templates(_=Depends(auth_dep)):
+        mo = app.state.multi_orchestrator
+        return {"templates": mo.get_templates()}
+
+    @app.post("/api/orchestrator/run")
+    async def run_orchestrator(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        mode = str(body.get("mode", "task_chain") or "task_chain").strip()
+        goal = str(body.get("goal", "") or "").strip()
+        agents = body.get("agents", [])
+        max_rounds = body.get("max_rounds", 3)
+        try:
+            max_rounds = int(max_rounds)
+        except Exception:
+            max_rounds = 3
+        max_rounds = max(1, min(max_rounds, 10))
+
+        claude_settings = await _load_claude_settings()
+        codex_settings = await _load_codex_settings()
+        cli_settings = {
+            "claude_model": claude_settings.get("model", ""),
+            "claude_allowed_tools": claude_settings.get("allowed_tools", []),
+            "codex_model": codex_settings.get("model", ""),
+            "codex_sandbox": codex_settings.get("sandbox", "workspace-write"),
+            "codex_approval": codex_settings.get("approval", "never"),
+            "codex_working_dir": codex_settings.get("working_dir", ""),
+        }
+
+        steps = []
+        final_event = {}
+        async for event in app.state.multi_orchestrator.run_stream(
+            mode=mode,
+            goal=goal,
+            agents=agents if isinstance(agents, list) else [],
+            max_rounds=max_rounds,
+            cli_settings=cli_settings,
+        ):
+            etype = event.get("type")
+            if etype == "step_done":
+                steps.append(event)
+            elif etype == "run_done":
+                final_event = event
+            elif etype == "error":
+                return {"ok": False, "error": event.get("message", "orchestrator error")}
+        return {"ok": True, "steps": steps, "result": final_event}
 
     # ── Weather widget ────────────────────────────────────────────────────────
     _wttr_cache: dict = {}

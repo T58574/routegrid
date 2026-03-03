@@ -1,0 +1,134 @@
+.orch-page {
+    padding: 0 20px 24px;
+}
+
+.orch-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.orch-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+}
+
+.orch-card-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+}
+
+.orch-row {
+    margin-bottom: 10px;
+}
+
+.orch-label {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 5px;
+}
+
+.orch-goal {
+    min-height: 140px;
+    resize: vertical;
+}
+
+.orch-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.orch-agents {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.orch-agent {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    background: var(--bg-glass);
+    margin-bottom: 10px;
+}
+
+.orch-agent-top {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.orch-agent-name {
+    flex: 1;
+}
+
+.orch-agent-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.orch-system {
+    margin-top: 8px;
+    min-height: 60px;
+}
+
+.orch-log-card {
+    margin-top: 14px;
+}
+
+.orch-log {
+    max-height: 260px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    background: #09121f;
+}
+
+.orch-log pre {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+    font-family: Consolas, monospace;
+    font-size: 0.78rem;
+}
+
+.orch-result {
+    margin-top: 10px;
+}
+
+.orch-result-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 6px;
+}
+
+.orch-result pre {
+    margin: 0;
+    white-space: pre-wrap;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    color: var(--text-primary);
+    font-family: Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+@media (max-width: 960px) {
+    .orch-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .orch-agent-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -91,6 +91,13 @@
     font-weight: 600;
 }
 
+.mode-btn[data-mode="codex"].active {
+    background: linear-gradient(135deg, #3ea6ff, #2d8de0);
+    color: #f5fbff;
+    box-shadow: 0 2px 12px rgba(62, 166, 255, 0.35);
+    font-weight: 600;
+}
+
 /* Connection dot */
 .conn-dot {
     width: 8px;

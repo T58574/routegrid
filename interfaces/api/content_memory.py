@@ -294,9 +294,9 @@ def register_content_memory_routes(app, auth_dep):
     async def post_mode(request: Request, _=Depends(auth_dep)):
         body = await request.json()
         mode = body.get("mode", "auto")
-        if mode not in ("light", "heavy", "auto", "claude"):
+        if mode not in ("light", "heavy", "auto", "claude", "codex"):
             raise HTTPException(
-                status_code=400, detail="mode must be light|heavy|auto|claude"
+                status_code=400, detail="mode must be light|heavy|auto|claude|codex"
             )
         app.state.user_mode = mode
         db = await get_connection()
