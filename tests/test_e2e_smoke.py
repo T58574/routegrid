@@ -25,6 +25,7 @@ if str(PROJECT_ROOT) not in sys.path:
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
+
 async def _create_full_test_db() -> aiosqlite.Connection:
     """Create an in-memory SQLite DB with the FULL NEXUS schema.
 
@@ -428,14 +429,17 @@ async def full_test_db():
 @pytest_asyncio.fixture
 async def db_factory(full_test_db):
     """Async factory that always returns the shared in-memory test DB."""
+
     async def _factory():
         return full_test_db
+
     return _factory
 
 
 # ---------------------------------------------------------------------------
 # Mock provider reusable across tests
 # ---------------------------------------------------------------------------
+
 
 class _MockProvider:
     """Minimal mock LLM provider that returns canned responses."""
@@ -476,8 +480,9 @@ class _MockProvider:
     def has_tpm_budget(self, estimated_tokens: int = 3000) -> bool:
         return True
 
-    def get_model_for_task(self, task_type, light=False, max_tier=3,
-                           required_capabilities=None):
+    def get_model_for_task(
+        self, task_type, light=False, max_tier=3, required_capabilities=None
+    ):
         chains = self.MODEL_CHAINS_LIGHT if light else self.MODEL_CHAINS
         chain = chains.get(task_type, chains.get(TaskType.CHAT, []))
         return chain[0] if chain else ""
@@ -501,11 +506,13 @@ from providers.base import TaskType, CompletionResult  # noqa: E402
 # 1. STARTUP: Core module imports
 # ===================================================================
 
+
 class TestStartupImports:
     """Verify that all core modules can be imported without errors."""
 
     def test_import_config(self):
         from config import settings
+
         assert settings is not None
         assert hasattr(settings, "web_port")
 
@@ -514,6 +521,7 @@ class TestStartupImports:
         from core.context import ConversationContext
         from core.orchestrator import Orchestrator
         from core.soul import SoulEngine
+
         assert ProviderRouter is not None
         assert ConversationContext is not None
         assert Orchestrator is not None
@@ -523,6 +531,7 @@ class TestStartupImports:
         from memory.manager import MemoryManager
         from memory.core_memory import CoreMemoryManager
         from memory.fact_store import FactStore
+
         assert MemoryManager is not None
         assert CoreMemoryManager is not None
         assert FactStore is not None
@@ -530,15 +539,18 @@ class TestStartupImports:
     def test_import_symbiont_modules(self):
         from symbiont.engine import SymbiontEngine
         from symbiont.feeds import ContentFeedManager
+
         assert SymbiontEngine is not None
         assert ContentFeedManager is not None
 
     def test_import_interfaces(self):
         from interfaces.web_server import create_web_app
+
         assert create_web_app is not None
 
     def test_import_tools(self):
         from tools.registry import ToolRegistry
+
         registry = ToolRegistry()
         registry.register_all_tools()
         tools = registry.list_tools()
@@ -546,10 +558,12 @@ class TestStartupImports:
 
     def test_import_gamification(self):
         from gamification.engine import GamificationEngine
+
         assert GamificationEngine is not None
 
     def test_import_providers(self):
         from providers.base import TaskType, CompletionResult
+
         assert TaskType.CHAT is not None
         assert CompletionResult is not None
 
@@ -557,6 +571,7 @@ class TestStartupImports:
 # ===================================================================
 # 2. DATABASE: Init and connection pooling
 # ===================================================================
+
 
 class TestDatabase:
     """Verify DB initialization, schema creation, and connection pooling proxy."""
@@ -570,13 +585,29 @@ class TestDatabase:
         table_names = {row[0] for row in rows}
 
         expected_tables = {
-            "memories", "conversations", "notes", "reminders",
-            "monitor_configs", "monitor_alerts", "feed_configs",
-            "content_items", "mood_log", "sessions", "session_messages",
-            "core_memory", "semantic_facts", "summaries",
-            "token_usage", "relationship_state", "soul_reflections",
-            "app_state", "gam_projects", "gam_profile", "gam_events",
-            "gam_achievements", "timeline",
+            "memories",
+            "conversations",
+            "notes",
+            "reminders",
+            "monitor_configs",
+            "monitor_alerts",
+            "feed_configs",
+            "content_items",
+            "mood_log",
+            "sessions",
+            "session_messages",
+            "core_memory",
+            "semantic_facts",
+            "summaries",
+            "token_usage",
+            "relationship_state",
+            "soul_reflections",
+            "app_state",
+            "gam_projects",
+            "gam_profile",
+            "gam_events",
+            "gam_achievements",
+            "timeline",
         }
         missing = expected_tables - table_names
         assert not missing, f"Missing tables: {missing}"
@@ -601,12 +632,14 @@ class TestDatabase:
 # 3. CORE SUBSYSTEMS: Router, Memory, Soul, Gamification
 # ===================================================================
 
+
 class TestCoreSubsystems:
     """Verify core subsystem initialization without real providers/network."""
 
     def test_router_init_and_register(self):
         """ProviderRouter should initialize and register a mock provider."""
         from core.router import ProviderRouter
+
         router = ProviderRouter()
         provider = _MockProvider("test_prov")
         router.register(provider)
@@ -615,6 +648,7 @@ class TestCoreSubsystems:
     def test_router_select_provider(self):
         """select_provider should return the registered mock provider."""
         from core.router import ProviderRouter
+
         router = ProviderRouter()
         provider = _MockProvider("groq")
         router.register(provider)
@@ -650,6 +684,7 @@ class TestCoreSubsystems:
     async def test_core_memory_init(self, db_factory):
         """CoreMemoryManager should initialize and load from DB."""
         from memory.core_memory import CoreMemoryManager
+
         cm = CoreMemoryManager(db_factory=db_factory)
         await cm.initialize()
         # Should have empty caches for all valid sections
@@ -660,6 +695,7 @@ class TestCoreSubsystems:
     async def test_fact_store_crud(self, db_factory):
         """FactStore should store and retrieve facts from in-memory DB."""
         from memory.fact_store import FactStore
+
         fs = FactStore(db_factory=db_factory)
 
         fact_id = await fs.store_fact("Python", "is", "a programming language")
@@ -672,6 +708,7 @@ class TestCoreSubsystems:
     async def test_soul_engine_init(self, db_factory):
         """SoulEngine should initialize from DB + soul.yaml without crashing."""
         from core.soul import SoulEngine
+
         soul_path = os.path.join(PROJECT_ROOT, "data", "soul.yaml")
         se = SoulEngine(db_factory=db_factory, soul_yaml_path=soul_path)
         await se.initialize()
@@ -684,6 +721,7 @@ class TestCoreSubsystems:
     def test_soul_sentiment_detection(self):
         """SoulEngine.detect_sentiment should detect frustration, celebration, urgency."""
         from core.soul import SoulEngine
+
         se = SoulEngine()
 
         # Frustration
@@ -728,6 +766,7 @@ class TestCoreSubsystems:
 # ===================================================================
 # 4. FEEDS: Content feed registration and mock fetch
 # ===================================================================
+
 
 class TestFeeds:
     """Verify content feed system works with mocked network."""
@@ -781,6 +820,7 @@ class TestFeeds:
         class FakeFeed(ContentFeed):
             name = "fake_feed"
             default_interval = 60
+
             async def fetch(self):
                 return [ContentItem(id="f1", title="Fake", body="body", source="fake")]
 
@@ -797,6 +837,7 @@ class TestFeeds:
 # ===================================================================
 # 5. BRIEFING: Morning briefing generation
 # ===================================================================
+
 
 class TestBriefing:
     """Verify briefing generation doesn't crash with mocked LLM."""
@@ -860,12 +901,15 @@ class TestBriefing:
         empty_router = ProviderRouter()
         bg = BriefingGenerator(empty_router, db_factory)
         result = await bg.generate()
-        assert "smoke" in result.lower() or "напомин" in result.lower() or len(result) > 0
+        assert (
+            "smoke" in result.lower() or "напомин" in result.lower() or len(result) > 0
+        )
 
 
 # ===================================================================
 # 6. MODE SWITCHING: auto / light / heavy / claude
 # ===================================================================
+
 
 class TestModeSwitching:
     """Verify mode switching API correctness (race condition fix)."""
@@ -943,6 +987,7 @@ class TestModeSwitching:
 # ===================================================================
 # 7. WEB ENDPOINTS: FastAPI test client
 # ===================================================================
+
 
 class TestWebEndpoints:
     """Verify key REST API endpoints respond correctly with mocked backends."""
@@ -1034,6 +1079,7 @@ class TestWebEndpoints:
 
         # Gamification
         from gamification.engine import GamificationEngine
+
         gam_engine = GamificationEngine(db_factory)
         # Register project in test DB directly
         db = await db_factory()
@@ -1060,6 +1106,7 @@ class TestWebEndpoints:
     async def client(self, test_app):
         """Create an HTTPX async test client for the FastAPI app."""
         from httpx import AsyncClient, ASGITransport
+
         transport = ASGITransport(app=test_app)
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             yield ac
@@ -1071,7 +1118,7 @@ class TestWebEndpoints:
         assert resp.status_code == 200
         data = resp.json()
         assert "mode" in data
-        assert data["mode"] in ("auto", "light", "heavy", "claude")
+        assert data["mode"] in ("auto", "light", "heavy", "claude", "codex", "cursor")
 
     async def test_post_mode(self, client):
         """POST /api/mode should switch mode and persist it."""
@@ -1195,6 +1242,7 @@ class TestWebEndpoints:
 # 8. INTEGRATION: End-to-end flow simulation
 # ===================================================================
 
+
 class TestE2EIntegration:
     """High-level integration tests combining multiple subsystems."""
 
@@ -1269,13 +1317,16 @@ class TestE2EIntegration:
         class TestFeed(ContentFeed):
             name = "test_feed"
             default_interval = 60
+
             async def fetch(self):
-                return [ContentItem(
-                    id="test_item_1",
-                    title="Test Title",
-                    body="Test body content for smoke test",
-                    source="test_feed",
-                )]
+                return [
+                    ContentItem(
+                        id="test_item_1",
+                        title="Test Title",
+                        body="Test body content for smoke test",
+                        source="test_feed",
+                    )
+                ]
 
         cm = ContentFeedManager(db_factory=db_factory)
         cm.register_feed(TestFeed())

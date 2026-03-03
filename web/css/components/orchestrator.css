@@ -1058,7 +1058,36 @@
     margin-top: 0;
 }
 
-/* ── History Panel ── */
+/* ── Settings Panel ── */
+.orch-settings-panel {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-top: 1px solid rgba(122, 208, 255, 0.12);
+    animation: orchFadeIn 0.2s ease;
+}
+.orch-settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 14px;
+}
+.orch-setting-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--text-secondary, #b0b8c4);
+}
+.orch-setting-row input[type="checkbox"] {
+    accent-color: var(--accent, #7ad0ff);
+}
+.orch-setting-row input[type="number"] {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(122,208,255,0.18);
+    border-radius: 4px;
+    color: inherit;
+    padding: 2px 6px;
+}
+
 .orch-history-panel {
     margin-top: 14px;
     animation: orchFadeIn 0.25s ease;

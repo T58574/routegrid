@@ -28,3 +28,9 @@ FEAT/FIX/REFACTOR записи с файлами и деталями
 
 ### Мета
 - `status.md` — Актуальный снапшот состояния проекта (обновлять!)
+
+## Последние сессии
+- `session-65-jina-reader-tool.md`
+- `session-64-multi-agent-orchestration-overhaul.md`
+- `session-62-orchestrator-telemetry-redesign.md`
+- `session-61-session-achievements-showcase.md`

@@ -28,8 +28,7 @@ class Tool:
         cleaned = {k: v for k, v in schema.items() if k != "default"}
         if "properties" in cleaned:
             cleaned["properties"] = {
-                k: Tool._strip_defaults(v)
-                for k, v in cleaned["properties"].items()
+                k: Tool._strip_defaults(v) for k, v in cleaned["properties"].items()
             }
         return cleaned
 
@@ -46,8 +45,14 @@ class Tool:
 
 # Core tools -- always sent to LLM
 _CORE_TOOLS = {
-    "web_search", "execute_shell", "read_file",
-    "fetch_webpage", "notes", "reminders", "memory",
+    "web_search",
+    "execute_shell",
+    "read_file",
+    "fetch_webpage",
+    "fetch_webpage_jina",
+    "notes",
+    "reminders",
+    "memory",
 }
 
 # Common aliases LLMs may use instead of the canonical tool name
@@ -55,6 +60,8 @@ _TOOL_ALIASES: dict[str, str] = {
     "search": "web_search",
     "google": "web_search",
     "browse": "fetch_webpage",
+    "jina": "fetch_webpage_jina",
+    "jina_reader": "fetch_webpage_jina",
     "shell": "execute_shell",
     "run": "execute_shell",
     "bash": "execute_shell",
@@ -66,17 +73,33 @@ _TOOL_ALIASES: dict[str, str] = {
 _TOOL_GROUPS: dict[str, set[str]] = {
     "info": {"get_weather", "get_exchange_rate", "get_news"},
     "files": {
-        "create_file", "create_folder", "delete_file", "delete_folder",
-        "rename", "copy_file", "list_directory",
+        "create_file",
+        "create_folder",
+        "delete_file",
+        "delete_folder",
+        "rename",
+        "copy_file",
+        "list_directory",
     },
     "windows": {"list_windows"},
     "pc": {
-        "type_text", "press_key", "take_screenshot",
-        "open_url", "get_clipboard", "set_clipboard", "system_command",
+        "type_text",
+        "press_key",
+        "take_screenshot",
+        "open_url",
+        "get_clipboard",
+        "set_clipboard",
+        "system_command",
     },
     "symbiont": {"manage_monitor", "get_my_habits", "set_briefing_preference"},
     "feeds": {"manage_feed", "check_feed_now"},
-    "code": {"edit_file", "list_project", "verify_code", "run_pipeline", "list_pipelines"},
+    "code": {
+        "edit_file",
+        "list_project",
+        "verify_code",
+        "run_pipeline",
+        "list_pipelines",
+    },
     "factory": {"mcp_factory"},
     "ssh": {"ssh_setup"},
 }
@@ -113,7 +136,9 @@ class ToolRegistry:
         self._tools[name] = Tool(name, description, parameters, func)
         logger.debug(f"Registered tool: {name}")
 
-    def register_mcp_group(self, group_name: str, tool_names: list[str], description: str) -> None:
+    def register_mcp_group(
+        self, group_name: str, tool_names: list[str], description: str
+    ) -> None:
         is_new = group_name not in self._mcp_groups
         self._mcp_groups[group_name] = set(tool_names)
         self._mcp_group_descriptions[group_name] = description
@@ -167,25 +192,29 @@ class ToolRegistry:
                 tool = self._tools.get(tn)
                 if tool:
                     tools_detail.append({"name": tn, "description": tool.description})
-            groups.append({
-                "name": group,
-                "description": _GROUP_DESCRIPTIONS.get(group, ""),
-                "enabled": group in self._enabled_groups,
-                "tools": tools_detail,
-            })
+            groups.append(
+                {
+                    "name": group,
+                    "description": _GROUP_DESCRIPTIONS.get(group, ""),
+                    "enabled": group in self._enabled_groups,
+                    "tools": tools_detail,
+                }
+            )
         for group, tool_names in self._mcp_groups.items():
             tools_detail = []
             for tn in sorted(tool_names):
                 tool = self._tools.get(tn)
                 if tool:
                     tools_detail.append({"name": tn, "description": tool.description})
-            groups.append({
-                "name": group,
-                "description": self._mcp_group_descriptions.get(group, ""),
-                "enabled": group in self._enabled_groups,
-                "tools": tools_detail,
-                "is_mcp": True,
-            })
+            groups.append(
+                {
+                    "name": group,
+                    "description": self._mcp_group_descriptions.get(group, ""),
+                    "enabled": group in self._enabled_groups,
+                    "tools": tools_detail,
+                    "is_mcp": True,
+                }
+            )
         return groups
 
     def get_core_tools_info(self) -> list[dict]:
@@ -222,20 +251,44 @@ class ToolRegistry:
     def register_all_tools(self) -> None:
         """Import all tool modules and register their tools."""
         from tools import (
-            pc_control, web_search,
-            file_management, window_management,
-            web_reader, weather, currency, news, shell,
-            notes, reminders, symbiont_tools, feed_tools,
-            factory_tools, ssh_setup, verify, pipeline_tool,
+            pc_control,
+            web_search,
+            file_management,
+            window_management,
+            web_reader,
+            weather,
+            currency,
+            news,
+            shell,
+            notes,
+            reminders,
+            symbiont_tools,
+            feed_tools,
+            factory_tools,
+            ssh_setup,
+            verify,
+            pipeline_tool,
             memory_tools,
         )
 
         modules = [
-            pc_control, web_search,
-            file_management, window_management,
-            web_reader, weather, currency, news, shell,
-            notes, reminders, symbiont_tools, feed_tools,
-            factory_tools, ssh_setup, verify, pipeline_tool,
+            pc_control,
+            web_search,
+            file_management,
+            window_management,
+            web_reader,
+            weather,
+            currency,
+            news,
+            shell,
+            notes,
+            reminders,
+            symbiont_tools,
+            feed_tools,
+            factory_tools,
+            ssh_setup,
+            verify,
+            pipeline_tool,
             memory_tools,
         ]
         for module in modules:

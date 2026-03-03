@@ -65,6 +65,14 @@ class Settings(BaseSettings):
     soul_reflection_time: str = "23:00"
     soul_mood_adaptation: bool = True
 
+    # Auto-decomposition (multi-agent orchestrator)
+    auto_decompose_enabled: bool = True
+    auto_decompose_max_agents: int = 4
+    auto_decompose_simple_threshold: int = 3  # complexity score <= this = single agent
+    auto_decompose_prefer_light_models: bool = True
+    auto_decompose_ask_questions: bool = True
+    auto_decompose_max_rounds: int = 3
+
     # Guardian (protective core)
     guardian_enabled: bool = True
     guardian_auto_push: bool = True
@@ -95,6 +103,7 @@ except Exception as e:
 
 
 # --- Path helpers (single source of truth for all data paths) ---
+
 
 def get_data_dir() -> Path:
     """Return the data directory. Respects NEXUS_DATA_DIR env / setting."""

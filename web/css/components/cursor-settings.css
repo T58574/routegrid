@@ -1,0 +1,43 @@
+/* ── Cursor Settings ────────────────────────────────────────── */
+
+/* Cards container — reuses .claude-card / .claude-card-header / .claude-card-body */
+.cursor-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 0 20px 20px;
+}
+
+.cursor-hint {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+}
+
+.cursor-model-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cursor-model-top {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.cursor-model-top .crud-input {
+    flex: 1;
+}
+
+.cursor-toggle-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.cursor-toggle-row input[type="checkbox"] {
+    margin-top: 3px;
+    accent-color: var(--accent);
+}
+

@@ -9,7 +9,9 @@ class _DummyRouter:
 
 
 def _build_orchestrator() -> MultiOrchestrator:
-    return MultiOrchestrator(router=_DummyRouter(), roles_path="data/orchestrator_roles.yaml")
+    return MultiOrchestrator(
+        router=_DummyRouter(), roles_path="data/orchestrator_roles.yaml"
+    )
 
 
 @pytest.mark.asyncio
@@ -93,8 +95,20 @@ async def test_heavy_smoke_retries_with_default_on_invalid_model(monkeypatch):
 async def test_run_stream_fails_fast_when_heavy_smoke_fails(monkeypatch):
     mo = _build_orchestrator()
     agents = [
-        {"id": "a1", "name": "Dev", "backend": "claude_code_cli", "role": "builder", "model": "sonnet"},
-        {"id": "a2", "name": "QA", "backend": "claude_code_cli", "role": "validator", "model": "sonnet"},
+        {
+            "id": "a1",
+            "name": "Dev",
+            "backend": "claude_code_cli",
+            "role": "builder",
+            "model": "sonnet",
+        },
+        {
+            "id": "a2",
+            "name": "QA",
+            "backend": "claude_code_cli",
+            "role": "validator",
+            "model": "sonnet",
+        },
     ]
 
     async def _fake_exec(agent, prompt, settings, retries=1):
@@ -129,19 +143,30 @@ def test_normalize_agents_uses_backend_timeout_defaults():
             {"id": "p", "name": "P", "backend": "provider_api", "role": "analyst"},
             {"id": "c", "name": "C", "backend": "claude_code_cli", "role": "builder"},
             {"id": "x", "name": "X", "backend": "codex_cli", "role": "builder"},
-            {"id": "e", "name": "E", "backend": "provider_api", "role": "builder", "timeout": 420},
+            {"id": "u", "name": "U", "backend": "cursor_cli", "role": "builder"},
+            {
+                "id": "e",
+                "name": "E",
+                "backend": "provider_api",
+                "role": "builder",
+                "timeout": 420,
+            },
         ]
     )
 
     assert specs[0].timeout == 150
     assert specs[1].timeout == 180
     assert specs[2].timeout == 180
-    assert specs[3].timeout == 300
+    assert specs[3].timeout == 180
+    assert specs[4].timeout == 300
 
 
 def test_classify_chunk_longer_than_limit_as_prompt_overflow():
     mo = _build_orchestrator()
-    assert mo._classify_error_message("Separator is found, but chunk is longer than limit") == "prompt_overflow"
+    assert (
+        mo._classify_error_message("Separator is found, but chunk is longer than limit")
+        == "prompt_overflow"
+    )
 
 
 def test_codex_compaction_inserts_chunk_separators_for_long_single_block():
@@ -190,7 +215,9 @@ async def test_execute_agent_retries_with_prompt_compaction_on_overflow(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_execute_agent_retries_when_prompt_shape_changes_without_shrinking(monkeypatch):
+async def test_execute_agent_retries_when_prompt_shape_changes_without_shrinking(
+    monkeypatch,
+):
     mo = _build_orchestrator()
     agent = AgentSpec(
         id="x1b",
@@ -231,7 +258,9 @@ async def test_execute_agent_retries_when_prompt_shape_changes_without_shrinking
 
 
 @pytest.mark.asyncio
-async def test_execute_agent_uses_codex_emergency_prompt_after_second_overflow(monkeypatch):
+async def test_execute_agent_uses_codex_emergency_prompt_after_second_overflow(
+    monkeypatch,
+):
     mo = _build_orchestrator()
     agent = AgentSpec(
         id="x1c",

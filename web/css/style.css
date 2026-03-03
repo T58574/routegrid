@@ -43,6 +43,7 @@
 @import url('./components/models.css');
 @import url('./components/claude-settings.css');
 @import url('./components/codex-settings.css');
+@import url('./components/cursor-settings.css');
 @import url('./components/orchestrator.css');
 @import url('./components/soul.css');
 @import url('./components/logs.css');

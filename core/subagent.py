@@ -29,7 +29,13 @@ _PERSONAS_FALLBACK: dict[str, dict] = {
             "You CANNOT modify files or run dangerous commands. Only read, search, and analyze.\n"
             "Return findings as structured text."
         ),
-        "tools": {"read_file", "list_project", "web_search", "fetch_webpage", "list_directory"},
+        "tools": {
+            "read_file",
+            "list_project",
+            "web_search",
+            "fetch_webpage",
+            "list_directory",
+        },
     },
     "executor": {
         "prompt": (
@@ -63,6 +69,7 @@ def load_personas(path: str) -> dict[str, dict]:
                 "prompt": cfg.get("prompt", "").strip(),
                 "tools": set(tools) if tools is not None else None,
                 "max_rounds": cfg.get("max_rounds"),
+                "tier": cfg.get("tier", 2),
             }
         if not personas:
             raise ValueError("Empty personas config")
@@ -93,6 +100,7 @@ def _get_workspace_context() -> str:
     """Build workspace context string for sub-agent system prompts."""
     try:
         from tools.file_management import get_workspace
+
         ws = get_workspace()
         if ws:
             return (
@@ -133,8 +141,12 @@ class SubAgent:
         self.timeout = timeout
         self.on_event = on_event
         self.persona = persona if persona in _PERSONAS else "default"
-        self.max_tier = max_tier
-        self.prefer_light = prefer_light
+        # Persona tier constrains model selection: lower tier = stronger model needed.
+        # Use the stricter (lower) of caller's max_tier and persona's tier.
+        # E.g. caller says max_tier=2, persona says tier=1 → use 1 (needs strong model).
+        persona_tier = _PERSONAS[self.persona].get("tier", 2)
+        self.max_tier = min(max_tier, persona_tier) if persona_tier else max_tier
+        self.prefer_light = prefer_light and persona_tier >= 3
         self.task_type = task_type
         # Apply persona-level max_rounds override if caller didn't specify one explicitly
         persona_max_rounds = _PERSONAS[self.persona].get("max_rounds")
@@ -154,7 +166,9 @@ class SubAgent:
     async def execute(self) -> SubAgentResult:
         """Run mini agent loop. Returns SubAgentResult."""
         t0 = time.monotonic()
-        logger.info(f"SubAgent step {self.step_id}: max_tier={self.max_tier}, prefer_light={self.prefer_light}")
+        logger.info(
+            f"SubAgent step {self.step_id}: max_tier={self.max_tier}, prefer_light={self.prefer_light}"
+        )
         self._emit("subagent_start", description=self.description)
 
         persona_cfg = _PERSONAS[self.persona]
@@ -176,7 +190,9 @@ class SubAgent:
                 self._loop(tools_schema), timeout=self.timeout
             )
             result.elapsed_seconds = time.monotonic() - t0
-            self._emit("subagent_complete", status=result.status, output=result.output[:200])
+            self._emit(
+                "subagent_complete", status=result.status, output=result.output[:200]
+            )
             return result
         except asyncio.TimeoutError:
             elapsed = time.monotonic() - t0
@@ -207,8 +223,10 @@ class SubAgent:
         """Inner agent loop with LLM calls gated by semaphore."""
         for round_num in range(self.max_rounds):
             route = self.router.select_provider(
-                self.task_type, prefer_light=self.prefer_light,
-                needs_tools=bool(tools_schema), max_tier=self.max_tier,
+                self.task_type,
+                prefer_light=self.prefer_light,
+                needs_tools=bool(tools_schema),
+                max_tier=self.max_tier,
             )
             if not route:
                 return SubAgentResult(
@@ -234,8 +252,10 @@ class SubAgent:
                 except Exception as e:
                     self.router.report_failure(provider.name)
                     route2 = self.router.select_provider(
-                        self.task_type, prefer_light=self.prefer_light,
-                        needs_tools=bool(tools_schema), max_tier=self.max_tier,
+                        self.task_type,
+                        prefer_light=self.prefer_light,
+                        needs_tools=bool(tools_schema),
+                        max_tier=self.max_tier,
                     )
                     if not route2:
                         return SubAgentResult(
@@ -253,7 +273,9 @@ class SubAgent:
                             model=model2,
                             tools=tools_schema if tools_schema else None,
                         )
-                        self._tokens += completion.input_tokens + completion.output_tokens
+                        self._tokens += (
+                            completion.input_tokens + completion.output_tokens
+                        )
                         self.router.report_success(provider2.name)
                     except Exception as e2:
                         self.router.report_failure(provider2.name)
@@ -276,11 +298,13 @@ class SubAgent:
                     tokens_used=self._tokens,
                 )
 
-            self.messages.append(Message(
-                role="assistant",
-                content=completion.content or "",
-                tool_calls=completion.tool_calls,
-            ))
+            self.messages.append(
+                Message(
+                    role="assistant",
+                    content=completion.content or "",
+                    tool_calls=completion.tool_calls,
+                )
+            )
 
             for tc in completion.tool_calls:
                 func_name = tc["function"]["name"]
@@ -300,32 +324,38 @@ class SubAgent:
                     tool_result = f"Error: tool {func_name} timed out"
                     logger.warning(
                         "SubAgent[step=%s] tool %s timed out after 30s",
-                        self.step_id, func_name,
+                        self.step_id,
+                        func_name,
                     )
                 except Exception as e:
                     tool_result = f"Error: {e}"
                     logger.error(
                         "SubAgent[step=%s] tool %s failed: %s",
-                        self.step_id, func_name, e,
+                        self.step_id,
+                        func_name,
+                        e,
                     )
 
                 result_str = str(tool_result)
                 if result_str.startswith("Error"):
                     logger.warning(
                         "SubAgent[step=%s] tool %s returned error: %s",
-                        self.step_id, func_name, result_str[:200],
+                        self.step_id,
+                        func_name,
+                        result_str[:200],
                     )
                 if len(result_str) > 2000:
                     result_str = result_str[:2000] + "\n... [truncated]"
-                self.messages.append(Message(
-                    role="tool", content=result_str, tool_call_id=tc["id"]
-                ))
+                self.messages.append(
+                    Message(role="tool", content=result_str, tool_call_id=tc["id"])
+                )
 
         return SubAgentResult(
             step_id=self.step_id,
             description=self.description,
             status="max_rounds",
-            output="Max rounds reached. " + (self.messages[-1].content if self.messages else ""),
+            output="Max rounds reached. "
+            + (self.messages[-1].content if self.messages else ""),
             tools_used=self._tools_used,
             tokens_used=self._tokens,
         )
@@ -360,20 +390,22 @@ class SubAgentCoordinator:
                 step_max_tier, step_prefer_light = complexity_to_routing(
                     getattr(step, "complexity", "medium")
                 )
-                agents.append(SubAgent(
-                    step_id=step.id,
-                    description=step.description,
-                    router=self.router,
-                    tool_registry=self.tools,
-                    semaphore=self.semaphore,
-                    max_rounds=self.max_rounds,
-                    timeout=self.timeout,
-                    on_event=self.on_event,
-                    persona=getattr(step, "persona", "default"),
-                    max_tier=step_max_tier,
-                    prefer_light=step_prefer_light,
-                    task_type=TaskType.CHAT,
-                ))
+                agents.append(
+                    SubAgent(
+                        step_id=step.id,
+                        description=step.description,
+                        router=self.router,
+                        tool_registry=self.tools,
+                        semaphore=self.semaphore,
+                        max_rounds=self.max_rounds,
+                        timeout=self.timeout,
+                        on_event=self.on_event,
+                        persona=getattr(step, "persona", "default"),
+                        max_tier=step_max_tier,
+                        prefer_light=step_prefer_light,
+                        task_type=TaskType.CHAT,
+                    )
+                )
 
             results = await asyncio.gather(
                 *(a.execute() for a in agents),
@@ -383,12 +415,14 @@ class SubAgentCoordinator:
             for i, r in enumerate(results):
                 step = group.steps[i]
                 if isinstance(r, Exception):
-                    all_results.append(SubAgentResult(
-                        step_id=step.id,
-                        description=step.description,
-                        status="failed",
-                        error=str(r),
-                    ))
+                    all_results.append(
+                        SubAgentResult(
+                            step_id=step.id,
+                            description=step.description,
+                            status="failed",
+                            error=str(r),
+                        )
+                    )
                 else:
                     step.status = r.status
                     step.result = r.output[:500] if r.output else ""
@@ -421,7 +455,9 @@ class ResultAggregator:
                 parts.append(f"\n[Step {r.step_id}: {r.description}]")
                 parts.append(r.output[:1500])
             elif r.status in ("failed", "timeout"):
-                parts.append(f"\n[Step {r.step_id}: {r.description}] — FAILED: {r.error}")
+                parts.append(
+                    f"\n[Step {r.step_id}: {r.description}] — FAILED: {r.error}"
+                )
 
         parts.append(
             "\nCombine all successful results into one coherent response. "

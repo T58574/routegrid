@@ -41,6 +41,7 @@ WHEN TO FINISH (done: true):
 - User goal is fully accomplished
 - All necessary information gathered
 - Final answer is ready for the user
+- For simple tasks: return done=true after the first successful round
 
 WHEN TO CONTINUE (done: false):
 - Agent answers are incomplete or contradictory
@@ -103,6 +104,7 @@ class AgenticLoop:
         max_concurrent: int = 3,
         timeout: int = 120,
         on_event: Optional[Callable] = None,
+        complexity_score: int = 5,
     ):
         self.router = router
         self.tools = tool_registry
@@ -110,6 +112,7 @@ class AgenticLoop:
         self.semaphore = asyncio.Semaphore(max_concurrent)
         self.timeout = timeout
         self.on_event = on_event
+        self.complexity_score = complexity_score
 
     def _emit(self, event_type: str, **kwargs):
         if self.on_event:
@@ -206,12 +209,15 @@ class AgenticLoop:
         workspace_block = ""
         try:
             from tools.file_management import get_workspace
+
             ws = get_workspace()
             if ws:
                 workspace_block = f"\nACTIVE WORKSPACE: {ws}\nAll file tools resolve relative paths to this directory. Include this context in agent instructions.\n"
         except Exception:
             pass
-        system = _ARCHITECT_SYSTEM.format(agents=agents_list, workspace_block=workspace_block)
+        system = _ARCHITECT_SYSTEM.format(
+            agents=agents_list, workspace_block=workspace_block
+        )
         user_msg = _ARCHITECT_USER.format(
             goal=goal,
             history=self._build_history_text(history),
@@ -252,7 +258,7 @@ class AgenticLoop:
                     content = md.group(1).strip()
 
                 directive = json.loads(content)
-                
+
                 # Validate response type - must be a dict
                 if not isinstance(directive, dict):
                     # Fallback: if response is just a string "done", convert it
@@ -260,14 +266,17 @@ class AgenticLoop:
                         logger.warning(
                             "Architect returned string 'done' instead of JSON object, converting to valid JSON"
                         )
-                        directive = {"done": True, "answer": "Task completed by architect."}
+                        directive = {
+                            "done": True,
+                            "answer": "Task completed by architect.",
+                        }
                     else:
                         raise json.JSONDecodeError(
                             f"Expected JSON object, got {type(directive).__name__}",
                             content,
                             0,
                         )
-                
+
                 # Validate required fields
                 if not isinstance(directive.get("done"), bool):
                     raise json.JSONDecodeError(
@@ -275,8 +284,10 @@ class AgenticLoop:
                         content,
                         0,
                     )
-                
-                logger.debug(f"Architect directive: done={directive.get('done')}, tasks={len(directive.get('tasks', []))}")
+
+                logger.debug(
+                    f"Architect directive: done={directive.get('done')}, tasks={len(directive.get('tasks', []))}"
+                )
                 return directive, total_tokens
 
             except json.JSONDecodeError:
@@ -284,7 +295,9 @@ class AgenticLoop:
                     messages.append(Message(role="assistant", content=last_content))
                     messages.append(Message(role="user", content=_JSON_RETRY_PROMPT))
                     continue
-                logger.warning(f"Architect returned non-JSON after retry: {last_content[:200]}")
+                logger.warning(
+                    f"Architect returned non-JSON after retry: {last_content[:200]}"
+                )
                 return None, total_tokens
 
             except Exception as e:
@@ -304,6 +317,13 @@ class AgenticLoop:
             persona = task.get("persona", "default")
             if persona not in available_personas:
                 persona = "default"
+            # Use lighter model tier for simple tasks
+            if self.complexity_score <= 4:
+                worker_tier = 3
+            elif self.complexity_score <= 6:
+                worker_tier = 2
+            else:
+                worker_tier = 1
             agents.append(
                 SubAgent(
                     step_id=i,
@@ -315,7 +335,7 @@ class AgenticLoop:
                     timeout=self.timeout,
                     on_event=self.on_event,
                     persona=persona,
-                    max_tier=2,
+                    max_tier=worker_tier,
                     prefer_light=False,
                     task_type=TaskType.CHAT,
                 )

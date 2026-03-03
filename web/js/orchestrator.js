@@ -199,6 +199,20 @@ window.NexusOrchestrator = (function() {
                                 '<button id="orch-cancel-btn" class="crud-btn-cancel orch-btn-cancel" title="' + _esc(_L.tips.cancel) + '" style="display:none">' + _L.cancel + '</button>' +
                                 '<button id="orch-clear-btn" class="crud-btn-cancel" title="' + _esc(_L.tips.clear) + '">' + _L.clear + '</button>' +
                                 '<button id="orch-history-btn" class="crud-btn-cancel orch-btn-history" title="' + _esc(_L.tips.history) + '">' + _L.history + '</button>' +
+                                '<button id="orch-settings-btn" class="crud-btn-cancel" title="Настройки автодекомпозиции">⚙</button>' +
+                            '</div>' +
+                            // ── Settings Panel (collapsed) ──
+                            '<div id="orch-settings-panel" class="orch-settings-panel" style="display:none">' +
+                                '<div class="orch-card-subtitle">Настройки автодекомпозиции</div>' +
+                                '<div class="orch-settings-grid">' +
+                                    '<label class="orch-setting-row"><input type="checkbox" id="orch-set-enabled" checked /> Автодекомпозиция</label>' +
+                                    '<label class="orch-setting-row"><input type="checkbox" id="orch-set-questions" checked /> Уточняющие вопросы</label>' +
+                                    '<label class="orch-setting-row"><input type="checkbox" id="orch-set-light" checked /> Предпочитать лёгкие модели</label>' +
+                                    '<div class="orch-setting-row"><span>Макс. агентов</span><input type="number" id="orch-set-max-agents" class="crud-input" min="1" max="8" value="4" style="width:60px" /></div>' +
+                                    '<div class="orch-setting-row"><span>Порог простоты (1-5)</span><input type="number" id="orch-set-threshold" class="crud-input" min="1" max="5" value="3" style="width:60px" /></div>' +
+                                    '<div class="orch-setting-row"><span>Макс. раундов</span><input type="number" id="orch-set-max-rounds" class="crud-input" min="1" max="10" value="3" style="width:60px" /></div>' +
+                                '</div>' +
+                                '<button id="orch-settings-save" class="crud-btn-submit" style="margin-top:8px">Сохранить</button>' +
                             '</div>' +
                         '</div>' +
                         // ── Timeline (in left column) ──
@@ -328,6 +342,9 @@ window.NexusOrchestrator = (function() {
         _on('orch-autofix-btn', 'click', _runAutoFix);
         _on('orch-export-btn', 'click', _exportMarkdown);
         _on('orch-history-btn', 'click', _toggleHistory);
+        _on('orch-settings-btn', 'click', _toggleSettings);
+        _on('orch-settings-save', 'click', _saveSettings);
+        _loadSettings();
         _on('orch-next-actions', 'click', function(e) {
             var btn = e.target && e.target.closest ? e.target.closest('.orch-next-cmd-btn') : null;
             if (!btn) return;
@@ -407,9 +424,19 @@ window.NexusOrchestrator = (function() {
         _decomposing = true;
         var btn = _el('orch-decompose-btn');
         if (btn) { btn.disabled = true; btn.textContent = _L.decomposing; }
-        _hint('AI анализирует цель и подбирает оптимальных агентов...');
+        _hint('Предварительный анализ цели...');
 
         try {
+            // Step 1: Check if clarification is needed
+            var clarify = await NexusAPI.post('/api/orchestrator/clarify', { goal: goal });
+            if (clarify && clarify.needs_clarification && !clarify.proceed && Array.isArray(clarify.questions) && clarify.questions.length) {
+                _timeline({ type: 'info', message: 'Уточняющие вопросы: ' + clarify.questions.join('; ') });
+                _hint('Рекомендуется уточнить цель. Вопросы показаны в таймлайне.');
+                return; // finally block resets _decomposing and btn state
+            }
+
+            // Step 2: Decompose
+            _hint('AI анализирует цель и подбирает оптимальных агентов...');
             var res = await NexusAPI.post('/api/orchestrator/decompose', { goal: goal });
             if (!res || res.error) {
                 _timeline({ type: 'error', message: res ? res.error : 'Не удалось декомпозировать задачу' });
@@ -623,7 +650,7 @@ window.NexusOrchestrator = (function() {
                     '</div>' +
                 '</div>' +
                 '<div class="orch-agent-grid">' +
-                    '<select class="crud-input" data-k="backend" title="' + _esc(_L.tips.agentBackend) + '">' + _opt('provider_api', 'Provider API', a.backend) + _opt('claude_code_cli', 'Claude CLI', a.backend) + _opt('codex_cli', 'Codex CLI', a.backend) + '</select>' +
+                    '<select class="crud-input" data-k="backend" title="' + _esc(_L.tips.agentBackend) + '">' + _opt('provider_api', 'Provider API', a.backend) + _opt('claude_code_cli', 'Claude CLI', a.backend) + _opt('codex_cli', 'Codex CLI', a.backend) + _opt('cursor_cli', 'Cursor CLI', a.backend) + '</select>' +
                     '<select class="crud-input" data-k="role" title="' + _esc(_L.tips.agentRole) + '">' + _roleOpts(a.role) + '</select>' +
                     '<input class="crud-input" data-k="provider" placeholder="' + _esc(_L.providerOpt) + '" value="' + _esc(a.provider || '') + '" />' +
                     '<input class="crud-input" data-k="model" placeholder="' + _esc(_L.modelOpt) + '" value="' + _esc(a.model || '') + '" />' +
@@ -782,7 +809,7 @@ window.NexusOrchestrator = (function() {
         node.setAttribute('data-agent-idx', String(i));
 
         var statusIcon = st === 'done' ? '✅' : (st === 'active' ? '⚡' : '⏳');
-        var backendIcon = a.backend === 'claude_code_cli' ? '🤖' : a.backend === 'codex_cli' ? '💻' : '⚡';
+        var backendIcon = a.backend === 'claude_code_cli' ? '🤖' : a.backend === 'codex_cli' ? '💻' : a.backend === 'cursor_cli' ? '🧭' : '⚡';
 
         var modelLine = '';
         if (meta.provider || meta.model) {
@@ -1025,6 +1052,44 @@ window.NexusOrchestrator = (function() {
         if (panel) panel.style.display = _historyVisible ? 'block' : 'none';
         if (btn) btn.textContent = _historyVisible ? _L.hideHistory : _L.history;
         if (_historyVisible) _loadHistory();
+    }
+
+    // ── Settings panel ──
+    function _toggleSettings() {
+        var panel = _el('orch-settings-panel');
+        if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function _loadSettings() {
+        try {
+            var res = await NexusAPI.get('/api/orchestrator/settings');
+            var s = (res && res.settings) || {};
+            var el;
+            el = _el('orch-set-enabled');     if (el) el.checked = s.enabled !== false;
+            el = _el('orch-set-questions');   if (el) el.checked = s.ask_questions !== false;
+            el = _el('orch-set-light');       if (el) el.checked = s.prefer_light_models !== false;
+            el = _el('orch-set-max-agents');  if (el) el.value = s.max_agents || 4;
+            el = _el('orch-set-threshold');   if (el) el.value = s.simple_threshold || 3;
+            el = _el('orch-set-max-rounds');  if (el) el.value = s.max_rounds || 3;
+        } catch (e) { /* ignore */ }
+    }
+
+    async function _saveSettings() {
+        var body = {
+            enabled: (_el('orch-set-enabled') || {}).checked !== false,
+            ask_questions: (_el('orch-set-questions') || {}).checked !== false,
+            prefer_light_models: (_el('orch-set-light') || {}).checked !== false,
+            max_agents: parseInt((_el('orch-set-max-agents') || {}).value) || 4,
+            simple_threshold: parseInt((_el('orch-set-threshold') || {}).value) || 3,
+            max_rounds: parseInt((_el('orch-set-max-rounds') || {}).value) || 3,
+        };
+        try {
+            await NexusAPI.put('/api/orchestrator/settings', body);
+            _hint('Настройки сохранены');
+            _toggleSettings();
+        } catch (e) {
+            _timeline({ type: 'error', message: 'Ошибка сохранения настроек: ' + (e.message || e) });
+        }
     }
 
     async function _loadHistory() {
@@ -1474,6 +1539,7 @@ window.NexusOrchestrator = (function() {
         if (backend === 'provider_api') return 'API';
         if (backend === 'claude_code_cli') return 'Claude CLI';
         if (backend === 'codex_cli') return 'Codex CLI';
+        if (backend === 'cursor_cli') return 'Cursor CLI';
         return backend || '?';
     }
 
@@ -1902,7 +1968,7 @@ window.NexusOrchestrator = (function() {
         return String(n);
     }
     function _isCliBackend(backend) {
-        return backend === 'codex_cli' || backend === 'claude_code_cli';
+        return backend === 'codex_cli' || backend === 'claude_code_cli' || backend === 'cursor_cli';
     }
     function _toolLabel(raw, backend) {
         var name = String(raw || '').trim();

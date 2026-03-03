@@ -1,6 +1,6 @@
 window.NexusApp = (function() {
     let currentSection = 'home';
-    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress', 'hooks', 'pipelines', 'claude-settings', 'codex-settings', 'orchestrator', 'soul', 'logs'];
+    const sections = ['home', 'chat', 'sessions', 'graph', 'status', 'notes', 'reminders', 'feeds', 'symbiont', 'memory', 'apps', 'tools', 'macros', 'marketplace', 'models', 'prompts', 'architecture', 'mood', 'habit-rules', 'progress', 'hooks', 'pipelines', 'claude-settings', 'codex-settings', 'cursor-settings', 'orchestrator', 'soul', 'logs'];
     function init() {
         // Footer nav tabs
         document.querySelectorAll('.footer-tab').forEach(function(tab) {
@@ -158,6 +158,7 @@ window.NexusApp = (function() {
             case 'pipelines':    NexusDashboard.renderPipelines(content); break;
             case 'claude-settings': NexusClaudeSettings.render(content); break;
             case 'codex-settings': NexusCodexSettings.render(content); break;
+            case 'cursor-settings': NexusCursorSettings.render(content); break;
             case 'orchestrator':
                 NexusChat.render(content);
                 setTimeout(function() {

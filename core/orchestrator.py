@@ -90,6 +90,7 @@ def _estimate_tokens(messages_str_len: int, tools_schema_count: int) -> int:
 @dataclass
 class _LoopContext:
     """Holds prepared state that flows between pipeline stages of the agent loop."""
+
     content: "str | list"
     query: str
     user_text: str
@@ -422,6 +423,7 @@ class Orchestrator:
             "execute_shell",
             "read_file",
             "fetch_webpage",
+            "fetch_webpage_jina",
             "notes",
             "reminders",
         }
@@ -578,8 +580,14 @@ class Orchestrator:
     ):
         """Delegate to CompletionEngine."""
         return await self._engine.get_completion(
-            provider, model, messages, tools_schema, task_type,
-            prefer_light=prefer_light, max_tier=max_tier, cancel_check=cancel_check,
+            provider,
+            model,
+            messages,
+            tools_schema,
+            task_type,
+            prefer_light=prefer_light,
+            max_tier=max_tier,
+            cancel_check=cancel_check,
         )
 
     def _build_task_brief(
@@ -671,7 +679,9 @@ class Orchestrator:
             await self.hooks.fire(
                 HookEvent.SESSION_START,
                 {
-                    "user_message": content if isinstance(content, str) else "multimodal",
+                    "user_message": content
+                    if isinstance(content, str)
+                    else "multimodal",
                     "session_id": self._session_id,
                 },
             )
@@ -685,18 +695,26 @@ class Orchestrator:
             return
 
         # 2. Prepare context: task detection, tool selection, provider routing
-        ctx_or_error = await self._prepare_loop_context(content, force_light, cancel_check, streaming)
+        ctx_or_error = await self._prepare_loop_context(
+            content, force_light, cancel_check, streaming
+        )
         if isinstance(ctx_or_error, tuple):
             yield ctx_or_error
             return
         ctx: _LoopContext = ctx_or_error
 
-        yield ("activity_log", json.dumps({
-            "event": "provider_select", "provider": ctx.provider.name,
-            "model": ctx.model,
-            "task": ctx.task_type.value if ctx.task_type else "chat",
-            "ts": datetime.now().isoformat(),
-        }))
+        yield (
+            "activity_log",
+            json.dumps(
+                {
+                    "event": "provider_select",
+                    "provider": ctx.provider.name,
+                    "model": ctx.model,
+                    "task": ctx.task_type.value if ctx.task_type else "chat",
+                    "ts": datetime.now().isoformat(),
+                }
+            ),
+        )
 
         # 3. Try planning / parallel / agentic paths (may handle request entirely)
         async for event in self._try_plan_and_execute(ctx):
@@ -721,7 +739,8 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     async def _handle_skill_and_macro(
-        self, content: str | list,
+        self,
+        content: str | list,
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Try skill shortcut and macro trigger. Yields at most one event."""
         context_content = content
@@ -765,10 +784,13 @@ class Orchestrator:
         # Refresh soul context with sentiment detection (zero LLM cost)
         if self.soul_engine:
             from config import settings as _cfg
+
             user_text_for_sentiment = ""
             if _cfg.soul_mood_adaptation and isinstance(content, str):
                 user_text_for_sentiment = content
-            await self.context.refresh_soul_context(self.soul_engine, user_text_for_sentiment)
+            await self.context.refresh_soul_context(
+                self.soul_engine, user_text_for_sentiment
+            )
 
         query = content if isinstance(content, str) else "multimodal message"
         memory_context = await self.memory.get_relevant_context(query)
@@ -785,28 +807,47 @@ class Orchestrator:
             tools_schema = []
 
         # Provider selection
-        estimated = _estimate_tokens(len(str(context_content)), len(tools_schema)) + 1500
+        estimated = (
+            _estimate_tokens(len(str(context_content)), len(tools_schema)) + 1500
+        )
         route = self.router.select_provider(
-            task_type, prefer_light=prefer_light, estimated_tokens=estimated,
+            task_type,
+            prefer_light=prefer_light,
+            estimated_tokens=estimated,
             needs_tools=bool(tools_schema),
         )
         if not route:
-            route = self.router.select_provider(task_type, prefer_light=True, estimated_tokens=estimated)
+            route = self.router.select_provider(
+                task_type, prefer_light=True, estimated_tokens=estimated
+            )
             if not route:
-                return ("error", "All AI providers are currently unavailable. Please try again later.")
+                return (
+                    "error",
+                    "All AI providers are currently unavailable. Please try again later.",
+                )
             tools_schema = []
-            logger.warning("No tool-capable provider available, falling back to no-tools mode")
+            logger.warning(
+                "No tool-capable provider available, falling back to no-tools mode"
+            )
 
         provider, model = route
         model_tiers = getattr(provider, "model_tiers", {})
         original_tier = model_tiers.get(model, 2)
 
         return _LoopContext(
-            content=content, query=query, user_text=user_text,
-            context_content=context_content, memory_context=memory_context,
-            task_type=task_type, prefer_light=prefer_light, tools_schema=tools_schema,
-            provider=provider, model=model, cancel_check=cancel_check,
-            streaming=streaming, original_tier=original_tier,
+            content=content,
+            query=query,
+            user_text=user_text,
+            context_content=context_content,
+            memory_context=memory_context,
+            task_type=task_type,
+            prefer_light=prefer_light,
+            tools_schema=tools_schema,
+            provider=provider,
+            model=model,
+            cancel_check=cancel_check,
+            streaming=streaming,
+            original_tier=original_tier,
         )
 
     # ------------------------------------------------------------------
@@ -814,7 +855,8 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     async def _try_plan_and_execute(
-        self, ctx: "_LoopContext",
+        self,
+        ctx: "_LoopContext",
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Generate plan, attempt parallel or agentic execution.
 
@@ -824,18 +866,29 @@ class Orchestrator:
         if self._planner.should_plan(ctx.user_text, ctx.task_type) and ctx.tools_schema:
             tools_names = [t["function"]["name"] for t in ctx.tools_schema]
             try:
-                plan_route = self.router.select_provider(TaskType.REASONING, prefer_light=False, max_tier=1)
+                plan_route = self.router.select_provider(
+                    TaskType.REASONING, prefer_light=False, max_tier=1
+                )
                 plan_provider = plan_route[0] if plan_route else ctx.provider
                 plan_model = plan_route[1] if plan_route else ctx.model
-                ctx.plan = await self._planner.create_plan(ctx.user_text, plan_provider, plan_model, tools_names)
+                ctx.plan = await self._planner.create_plan(
+                    ctx.user_text, plan_provider, plan_model, tools_names
+                )
             except Exception as e:
                 logger.warning(f"Plan generation failed: {e}")
             if ctx.plan:
                 yield ("plan", json.dumps(ctx.plan.to_dict()))
                 self.context.plan_context = ctx.plan.get_context_string()
-                yield ("activity_log", json.dumps({
-                    "event": "plan", "steps": len(ctx.plan.steps), "ts": datetime.now().isoformat(),
-                }))
+                yield (
+                    "activity_log",
+                    json.dumps(
+                        {
+                            "event": "plan",
+                            "steps": len(ctx.plan.steps),
+                            "ts": datetime.now().isoformat(),
+                        }
+                    ),
+                )
 
         # Parallel execution: detect and run independent sub-tasks
         if (
@@ -845,48 +898,77 @@ class Orchestrator:
         ):
             try:
                 from config import settings
+
                 if settings.subagent_enabled:
-                    plan_route = self.router.select_provider(TaskType.REASONING, prefer_light=False, max_tier=1)
+                    plan_route = self.router.select_provider(
+                        TaskType.REASONING, prefer_light=False, max_tier=1
+                    )
                     pp_provider = plan_route[0] if plan_route else ctx.provider
                     pp_model = plan_route[1] if plan_route else ctx.model
                     parallel_plan = await self._planner.create_parallel_plan(
-                        ctx.user_text, pp_provider, pp_model,
+                        ctx.user_text,
+                        pp_provider,
+                        pp_model,
                         [t["function"]["name"] for t in ctx.tools_schema],
                     )
                     if parallel_plan and parallel_plan.has_parallelism:
                         all_steps = [s for g in parallel_plan.groups for s in g.steps]
-                        yield ("activity_log", json.dumps({
-                            "event": "delegation",
-                            "steps": [
-                                {"id": s.id, "complexity": s.complexity, "description": s.description[:80]}
-                                for s in all_steps
-                            ],
-                            "ts": datetime.now().isoformat(),
-                        }))
+                        yield (
+                            "activity_log",
+                            json.dumps(
+                                {
+                                    "event": "delegation",
+                                    "steps": [
+                                        {
+                                            "id": s.id,
+                                            "complexity": s.complexity,
+                                            "description": s.description[:80],
+                                        }
+                                        for s in all_steps
+                                    ],
+                                    "ts": datetime.now().isoformat(),
+                                }
+                            ),
+                        )
                         async for event_type, data in self._run_parallel(
-                            ctx.content, parallel_plan, ctx.provider, ctx.model,
-                            ctx.memory_context, ctx.cancel_check, ctx.streaming,
+                            ctx.content,
+                            parallel_plan,
+                            ctx.provider,
+                            ctx.model,
+                            ctx.memory_context,
+                            ctx.cancel_check,
+                            ctx.streaming,
                         ):
                             yield (event_type, data)
                         ctx._early_return = True
                         return
             except Exception as e:
-                logger.warning(f"Parallel execution setup failed, falling back to sequential: {e}")
+                logger.warning(
+                    f"Parallel execution setup failed, falling back to sequential: {e}"
+                )
 
         # Agentic Loop: iterative architect-worker
         if not ctx.plan and self._planner.should_use_loop(ctx.user_text, ctx.task_type):
             try:
                 from config import settings
+
                 if settings.subagent_enabled:
                     async for event_type, data in self._run_agentic_loop(
-                        ctx.user_text, ctx.provider, ctx.model,
-                        ctx.memory_context, ctx.cancel_check, ctx.streaming,
+                        ctx.user_text,
+                        ctx.provider,
+                        ctx.model,
+                        ctx.memory_context,
+                        ctx.cancel_check,
+                        ctx.streaming,
                     ):
                         yield (event_type, data)
                     ctx._early_return = True
                     return
             except Exception as e:
-                logger.warning(f"Agentic loop failed, falling back to sequential: {e}", exc_info=True)
+                logger.warning(
+                    f"Agentic loop failed, falling back to sequential: {e}",
+                    exc_info=True,
+                )
 
     # ------------------------------------------------------------------
     # Pipeline stage: budget enforcement
@@ -896,17 +978,28 @@ class Orchestrator:
         """Check provider budget limits. Returns error tuple or None."""
         try:
             from memory.budget import is_over_budget
+
             if await is_over_budget(ctx.provider.name):
-                logger.warning(f"Provider {ctx.provider.name} over budget, attempting re-route")
+                logger.warning(
+                    f"Provider {ctx.provider.name} over budget, attempting re-route"
+                )
                 route = self.router.select_provider(
-                    ctx.task_type, prefer_light=True, needs_tools=bool(ctx.tools_schema),
+                    ctx.task_type,
+                    prefer_light=True,
+                    needs_tools=bool(ctx.tools_schema),
                 )
                 if route:
                     ctx.provider, ctx.model = route
                     if await is_over_budget(ctx.provider.name):
-                        return ("error", "All providers have exceeded their budget limits. Please adjust limits or try later.")
+                        return (
+                            "error",
+                            "All providers have exceeded their budget limits. Please adjust limits or try later.",
+                        )
                 else:
-                    return ("error", "All providers have exceeded their budget limits. Please adjust limits or try later.")
+                    return (
+                        "error",
+                        "All providers have exceeded their budget limits. Please adjust limits or try later.",
+                    )
         except ImportError:
             pass
         return None
@@ -916,7 +1009,8 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     async def _run_serial_loop(
-        self, ctx: "_LoopContext",
+        self,
+        ctx: "_LoopContext",
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Run the main serial agent loop: LLM completions + tool call rounds."""
         plan_extra = len(ctx.plan.steps) * 3 if ctx.plan else 0
@@ -932,22 +1026,34 @@ class Orchestrator:
 
             if round_num > 0:
                 new_route = self._maybe_reroute(
-                    ctx.provider, ctx.task_type, ctx.prefer_light,
-                    ctx.tools_schema, max_tier=ctx.original_tier,
+                    ctx.provider,
+                    ctx.task_type,
+                    ctx.prefer_light,
+                    ctx.tools_schema,
+                    max_tier=ctx.original_tier,
                 )
                 if new_route:
                     ctx.provider, ctx.model = new_route
                     self.context.task_brief = self._build_task_brief(
-                        ctx.content, ctx.task_type, ctx.tool_calls_log,
+                        ctx.content,
+                        ctx.task_type,
+                        ctx.tool_calls_log,
                     )
-                    logger.info(f"Re-routed to {ctx.provider.name}/{ctx.model} mid-loop (round {round_num}), task_brief set")
+                    logger.info(
+                        f"Re-routed to {ctx.provider.name}/{ctx.model} mid-loop (round {round_num}), task_brief set"
+                    )
 
             messages = self.context.get_messages(ctx.memory_context)
 
             try:
                 result, ctx.provider, ctx.model = await self._get_completion(
-                    ctx.provider, ctx.model, messages, ctx.tools_schema,
-                    ctx.task_type, ctx.prefer_light, max_tier=ctx.original_tier,
+                    ctx.provider,
+                    ctx.model,
+                    messages,
+                    ctx.tools_schema,
+                    ctx.task_type,
+                    ctx.prefer_light,
+                    max_tier=ctx.original_tier,
                     cancel_check=ctx.cancel_check,
                 )
             except asyncio.CancelledError:
@@ -956,14 +1062,27 @@ class Orchestrator:
                 return
             except Exception as e:
                 if self.hooks:
-                    await self.hooks.fire(HookEvent.ON_ERROR, {"error": str(e), "stage": "llm_completion"})
-                yield ("activity_log", json.dumps({
-                    "event": "error",
-                    "provider": ctx.provider.name if ctx.provider else "unknown",
-                    "error": str(e)[:200], "ts": datetime.now().isoformat(),
-                }))
+                    await self.hooks.fire(
+                        HookEvent.ON_ERROR, {"error": str(e), "stage": "llm_completion"}
+                    )
+                yield (
+                    "activity_log",
+                    json.dumps(
+                        {
+                            "event": "error",
+                            "provider": ctx.provider.name
+                            if ctx.provider
+                            else "unknown",
+                            "error": str(e)[:200],
+                            "ts": datetime.now().isoformat(),
+                        }
+                    ),
+                )
                 logger.error(f"LLM completion error: {e}")
-                yield ("error", "All AI providers temporarily unavailable. Try again in a minute.")
+                yield (
+                    "error",
+                    "All AI providers temporarily unavailable. Try again in a minute.",
+                )
                 return
 
             if result is None:
@@ -971,15 +1090,24 @@ class Orchestrator:
                 if tool_msgs:
                     partial = "Providers temporarily unavailable. Partial results:\n"
                     for m in tool_msgs:
-                        content_str = m.content if isinstance(m.content, str) else str(m.content)
+                        content_str = (
+                            m.content if isinstance(m.content, str) else str(m.content)
+                        )
                         partial += f"- {content_str[:200]}\n"
                     yield ("error", partial)
                 else:
-                    yield ("error", "All AI providers temporarily unavailable. Try again in a minute.")
+                    yield (
+                        "error",
+                        "All AI providers temporarily unavailable. Try again in a minute.",
+                    )
                 return
 
-            logger.info(f"LLM response: {result.provider}/{result.model}, content={len(result.content)}ch, tools={len(result.tool_calls)}")
-            logger.debug(f"stop_reason={'tool_calls' if result.tool_calls else 'end_turn'}, pending_tools={len(result.tool_calls)}")
+            logger.info(
+                f"LLM response: {result.provider}/{result.model}, content={len(result.content)}ch, tools={len(result.tool_calls)}"
+            )
+            logger.debug(
+                f"stop_reason={'tool_calls' if result.tool_calls else 'end_turn'}, pending_tools={len(result.tool_calls)}"
+            )
 
             # Coerce JSON text tool calls from broken providers
             result = self._coerce_json_tool_calls(result)
@@ -995,7 +1123,9 @@ class Orchestrator:
                     and ctx.plan.current_step
                     and ctx.plan.current_step.status == "in_progress"
                 ):
-                    ctx.plan.mark_current_complete(result.content[:200] if result.content else "")
+                    ctx.plan.mark_current_complete(
+                        result.content[:200] if result.content else ""
+                    )
                     next_step = ctx.plan.advance()
                     if next_step:
                         yield ("plan_step", json.dumps(ctx.plan.to_dict()))
@@ -1003,19 +1133,25 @@ class Orchestrator:
                         self.context.add_message("assistant", result.content or "Done.")
                         step_msg = f"Step done. Now execute step {next_step.id}: {next_step.description}"
                         if next_step.tools_hint:
-                            step_msg += f"\nUse tools: {', '.join(next_step.tools_hint)}"
+                            step_msg += (
+                                f"\nUse tools: {', '.join(next_step.tools_hint)}"
+                            )
                         self.context.add_message("user", step_msg)
                         ctx.auto_continues = 0
                         ctx.had_tool_calls = False
                         step_complexity = getattr(next_step, "complexity", "medium")
                         step_tier, step_light = complexity_to_routing(step_complexity)
                         step_route = self.router.select_provider(
-                            ctx.task_type, prefer_light=step_light,
-                            max_tier=step_tier, needs_tools=bool(ctx.tools_schema),
+                            ctx.task_type,
+                            prefer_light=step_light,
+                            max_tier=step_tier,
+                            needs_tools=bool(ctx.tools_schema),
                         )
                         if step_route:
                             ctx.provider, ctx.model = step_route
-                            logger.info(f"Switched to {ctx.provider.name}/{ctx.model} for step {next_step.id} (complexity={step_complexity})")
+                            logger.info(
+                                f"Switched to {ctx.provider.name}/{ctx.model} for step {next_step.id} (complexity={step_complexity})"
+                            )
                         if ctx.streaming:
                             yield ("chunk", result.content or "")
                         advance_continue = True
@@ -1030,14 +1166,22 @@ class Orchestrator:
                 if (
                     not ctx.had_tool_calls
                     and ctx.auto_continues < MAX_AUTO_CONTINUES
-                    and self._is_intermediate_response(result.content, ctx.task_type, bool(ctx.tools_schema))
+                    and self._is_intermediate_response(
+                        result.content, ctx.task_type, bool(ctx.tools_schema)
+                    )
                 ):
-                    first_tool = ctx.tools_schema[0]["function"]["name"] if ctx.tools_schema else "available tools"
+                    first_tool = (
+                        ctx.tools_schema[0]["function"]["name"]
+                        if ctx.tools_schema
+                        else "available tools"
+                    )
                     inject_msg = (
                         f"You acknowledged the task but didn't act. "
                         f"Use {first_tool} now. Don't explain what you'll do — just do it."
                     )
-                    logger.info(f"Auto-continuing (round {round_num}): {result.content[:80]!r}")
+                    logger.info(
+                        f"Auto-continuing (round {round_num}): {result.content[:80]!r}"
+                    )
                     self.context.add_message("assistant", result.content)
                     self.context.add_message("user", inject_msg)
                     ctx.auto_continues += 1
@@ -1047,9 +1191,13 @@ class Orchestrator:
 
                 # Tool forcing: model had tools but didn't use them
                 if round_num == 1 and ctx.tools_schema:
-                    force_prompt = self._should_force_tool_use(ctx.content, result.content, True)
+                    force_prompt = self._should_force_tool_use(
+                        ctx.content, result.content, True
+                    )
                     if force_prompt:
-                        logger.warning(f"Tool forcing (round {round_num}): model didn't use tools, injecting: {force_prompt[:80]}")
+                        logger.warning(
+                            f"Tool forcing (round {round_num}): model didn't use tools, injecting: {force_prompt[:80]}"
+                        )
                         self.context.add_message("assistant", result.content)
                         self.context.add_message("user", force_prompt)
                         if ctx.streaming:
@@ -1073,34 +1221,58 @@ class Orchestrator:
                         first_val = next(iter(args.values()), "") if args else ""
                         args_summary = (
                             f"{next(iter(args.keys()), '')}: {str(first_val)[:80]}"
-                            if args else ""
+                            if args
+                            else ""
                         )
                     except Exception:
                         args_summary = ""
-                    yield ("activity_log", json.dumps({
-                        "event": "tool_start", "tool": tc["function"]["name"],
-                        "args_summary": args_summary, "ts": datetime.now().isoformat(),
-                    }))
+                    yield (
+                        "activity_log",
+                        json.dumps(
+                            {
+                                "event": "tool_start",
+                                "tool": tc["function"]["name"],
+                                "args_summary": args_summary,
+                                "ts": datetime.now().isoformat(),
+                            }
+                        ),
+                    )
 
             _tool_start_time = time.monotonic()
             tool_results = await self._execute_tool_calls(
-                result.tool_calls, ctx.tool_calls_log, ctx._tool_call_cache,
+                result.tool_calls,
+                ctx.tool_calls_log,
+                ctx._tool_call_cache,
             )
             _tool_duration_ms = round((time.monotonic() - _tool_start_time) * 1000)
             if ctx.streaming and tool_results:
                 for _tid, _fname, _tres in tool_results:
                     summary = _tres[:500] if len(_tres) > 500 else _tres
-                    yield ("tool_result", json.dumps({
-                        "name": _fname, "result": summary,
-                        "is_error": _tres.startswith("Error"),
-                        "is_dangerous": "DANGEROUS COMMAND DETECTED" in _tres,
-                        "full_length": len(_tres),
-                    }))
-                    yield ("activity_log", json.dumps({
-                        "event": "tool_end", "tool": _fname,
-                        "duration_ms": _tool_duration_ms, "result_len": len(_tres),
-                        "success": not _tres.startswith("Error"), "ts": datetime.now().isoformat(),
-                    }))
+                    yield (
+                        "tool_result",
+                        json.dumps(
+                            {
+                                "name": _fname,
+                                "result": summary,
+                                "is_error": _tres.startswith("Error"),
+                                "is_dangerous": "DANGEROUS COMMAND DETECTED" in _tres,
+                                "full_length": len(_tres),
+                            }
+                        ),
+                    )
+                    yield (
+                        "activity_log",
+                        json.dumps(
+                            {
+                                "event": "tool_end",
+                                "tool": _fname,
+                                "duration_ms": _tool_duration_ms,
+                                "result_len": len(_tres),
+                                "success": not _tres.startswith("Error"),
+                                "ts": datetime.now().isoformat(),
+                            }
+                        ),
+                    )
             if ctx.streaming:
                 yield ("tool_done", "")
 
@@ -1113,14 +1285,18 @@ class Orchestrator:
                     "findings. Synthesize everything you read into a clear, complete answer."
                 )
                 self.context.add_message("user", synthesis_msg)
-                logger.warning(f"Synthesis forcing after {consecutive_tool_rounds} consecutive tool rounds")
+                logger.warning(
+                    f"Synthesis forcing after {consecutive_tool_rounds} consecutive tool rounds"
+                )
                 consecutive_tool_rounds = 0
 
             # Self-correction
             correction_hint = self._check_tool_errors(ctx.tool_calls_log)
             if correction_hint:
                 self.context.add_message("user", correction_hint)
-                logger.info(f"Self-correction #{self._engine._correction_count}: injected reflection hint")
+                logger.info(
+                    f"Self-correction #{self._engine._correction_count}: injected reflection hint"
+                )
 
         # Max rounds reached
         async for event in self._finalize_max_rounds(ctx):
@@ -1140,7 +1316,8 @@ class Orchestrator:
         try:
             parsed = json.loads(stripped)
             if (
-                isinstance(parsed, list) and parsed
+                isinstance(parsed, list)
+                and parsed
                 and isinstance(parsed[0], dict)
                 and "name" in parsed[0]
                 and "type" not in parsed[0]
@@ -1152,19 +1329,28 @@ class Orchestrator:
                 converted = []
                 for i, item in enumerate(parsed):
                     if "name" in item:
-                        raw_args = item.get("arguments", item.get("input", item.get("parameters", {})))
-                        converted.append({
-                            "id": f"call_{item['name']}_{i}",
-                            "type": "function",
-                            "function": {
-                                "name": item["name"],
-                                "arguments": json.dumps(raw_args) if isinstance(raw_args, dict) else (raw_args or "{}"),
-                            },
-                        })
+                        raw_args = item.get(
+                            "arguments", item.get("input", item.get("parameters", {}))
+                        )
+                        converted.append(
+                            {
+                                "id": f"call_{item['name']}_{i}",
+                                "type": "function",
+                                "function": {
+                                    "name": item["name"],
+                                    "arguments": json.dumps(raw_args)
+                                    if isinstance(raw_args, dict)
+                                    else (raw_args or "{}"),
+                                },
+                            }
+                        )
                 if converted:
                     return CompletionResult(
-                        content="", tool_calls=converted, provider=result.provider,
-                        model=result.model, input_tokens=result.input_tokens,
+                        content="",
+                        tool_calls=converted,
+                        provider=result.provider,
+                        model=result.model,
+                        input_tokens=result.input_tokens,
                         output_tokens=result.output_tokens,
                     )
         except (json.JSONDecodeError, KeyError, TypeError):
@@ -1176,14 +1362,24 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     async def _finalize_response(
-        self, ctx: "_LoopContext", result: CompletionResult,
+        self,
+        ctx: "_LoopContext",
+        result: CompletionResult,
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Yield final response and run post-response housekeeping."""
-        yield ("activity_log", json.dumps({
-            "event": "tokens", "input": result.input_tokens, "output": result.output_tokens,
-            "provider": result.provider or ctx.provider.name,
-            "model": result.model or ctx.model, "ts": datetime.now().isoformat(),
-        }))
+        yield (
+            "activity_log",
+            json.dumps(
+                {
+                    "event": "tokens",
+                    "input": result.input_tokens,
+                    "output": result.output_tokens,
+                    "provider": result.provider or ctx.provider.name,
+                    "model": result.model or ctx.model,
+                    "ts": datetime.now().isoformat(),
+                }
+            ),
+        )
         if ctx.streaming:
             yield ("chunk", result.content)
         else:
@@ -1201,39 +1397,61 @@ class Orchestrator:
             asyncio.ensure_future(self.soul_engine.update_relationship("message", {}))
         if self.session_manager:
             msg_count = self.session_manager.increment_messages()
-            asyncio.ensure_future(self.session_manager.save_state({
-                "tools_used": list(self.session_manager.state.get("tools_used", [])),
-                "message_count": msg_count,
-                "plan_state": self.context.plan_context,
-            }))
+            asyncio.ensure_future(
+                self.session_manager.save_state(
+                    {
+                        "tools_used": list(
+                            self.session_manager.state.get("tools_used", [])
+                        ),
+                        "message_count": msg_count,
+                        "plan_state": self.context.plan_context,
+                    }
+                )
+            )
         if self.habit_tracker and ctx.tool_calls_log:
             tool_names = [t.split("(")[0] for t in ctx.tool_calls_log]
             asyncio.ensure_future(self.habit_tracker.track_tool_chain(tool_names))
-            asyncio.ensure_future(self.habit_tracker.track_task_outcome(
-                task_type=str(ctx.task_type.value) if ctx.task_type else "chat",
-                tools_used=tool_names,
-                success=not full_response.startswith("Error"),
-            ))
+            asyncio.ensure_future(
+                self.habit_tracker.track_task_outcome(
+                    task_type=str(ctx.task_type.value) if ctx.task_type else "chat",
+                    tools_used=tool_names,
+                    success=not full_response.startswith("Error"),
+                )
+            )
         stats = self.get_session_stats()
-        asyncio.ensure_future(log_activity(
-            "session_end", "Chat session ended",
-            {"provider": self._tokens.last_provider, "model": self._tokens.last_model},
-            tokens_used=stats.get("total_tokens", 0),
-        ))
-        logger.info(f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests")
+        asyncio.ensure_future(
+            log_activity(
+                "session_end",
+                "Chat session ended",
+                {
+                    "provider": self._tokens.last_provider,
+                    "model": self._tokens.last_model,
+                },
+                tokens_used=stats.get("total_tokens", 0),
+            )
+        )
+        logger.info(
+            f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests"
+        )
         if self.hooks:
             stats["elapsed"] = time.monotonic() - self._session_start_time
-            await self.hooks.fire(HookEvent.SESSION_END, {
-                "user_message": ctx.query, "response": full_response,
-                "session_id": self._session_id, "stats": stats,
-            })
+            await self.hooks.fire(
+                HookEvent.SESSION_END,
+                {
+                    "user_message": ctx.query,
+                    "response": full_response,
+                    "session_id": self._session_id,
+                    "stats": stats,
+                },
+            )
 
     # ------------------------------------------------------------------
     # Pipeline stage: max-rounds fallback
     # ------------------------------------------------------------------
 
     async def _finalize_max_rounds(
-        self, ctx: "_LoopContext",
+        self,
+        ctx: "_LoopContext",
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Handle max-rounds-reached fallback."""
         fallback_msg = "Reached maximum tool call rounds. Here's what I found so far."
@@ -1243,13 +1461,20 @@ class Orchestrator:
         await self.context.maybe_summarize()
         await self.memory.auto_save(ctx.query, fallback_msg)
         stats = self.get_session_stats()
-        logger.info(f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests")
+        logger.info(
+            f"Session: {stats['total_tokens']} tokens across {stats['requests']} requests"
+        )
         if self.hooks:
             stats["elapsed"] = time.monotonic() - self._session_start_time
-            await self.hooks.fire(HookEvent.SESSION_END, {
-                "user_message": ctx.query, "response": fallback_msg,
-                "session_id": self._session_id, "stats": stats,
-            })
+            await self.hooks.fire(
+                HookEvent.SESSION_END,
+                {
+                    "user_message": ctx.query,
+                    "response": fallback_msg,
+                    "session_id": self._session_id,
+                    "stats": stats,
+                },
+            )
         yield ("text", fallback_msg)
 
     # --- Parallel execution ---

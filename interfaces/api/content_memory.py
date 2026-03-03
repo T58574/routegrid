@@ -256,7 +256,9 @@ def register_content_memory_routes(app, auth_dep):
     async def get_sessions_achievements_summary(_=Depends(auth_dep)):
         service = getattr(app.state, "session_achievements", None)
         if not service:
-            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+            raise HTTPException(
+                status_code=503, detail="Session achievements unavailable"
+            )
         return await service.get_summary()
 
     @app.get("/api/sessions/achievements/history")
@@ -267,7 +269,9 @@ def register_content_memory_routes(app, auth_dep):
     ):
         service = getattr(app.state, "session_achievements", None)
         if not service:
-            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+            raise HTTPException(
+                status_code=503, detail="Session achievements unavailable"
+            )
         try:
             return await service.get_history(limit=limit, session_id=session_id)
         except ValueError as exc:
@@ -277,7 +281,9 @@ def register_content_memory_routes(app, auth_dep):
     async def get_session_achievements(session_id: str, _=Depends(auth_dep)):
         service = getattr(app.state, "session_achievements", None)
         if not service:
-            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+            raise HTTPException(
+                status_code=503, detail="Session achievements unavailable"
+            )
         try:
             return await service.recalculate_session(session_id)
         except ValueError as exc:
@@ -295,7 +301,9 @@ def register_content_memory_routes(app, auth_dep):
     ):
         service = getattr(app.state, "session_achievements", None)
         if not service:
-            raise HTTPException(status_code=503, detail="Session achievements unavailable")
+            raise HTTPException(
+                status_code=503, detail="Session achievements unavailable"
+            )
 
         if session_id:
             try:
@@ -356,9 +364,10 @@ def register_content_memory_routes(app, auth_dep):
     async def post_mode(request: Request, _=Depends(auth_dep)):
         body = await request.json()
         mode = body.get("mode", "auto")
-        if mode not in ("light", "heavy", "auto", "claude", "codex"):
+        if mode not in ("light", "heavy", "auto", "claude", "codex", "cursor"):
             raise HTTPException(
-                status_code=400, detail="mode must be light|heavy|auto|claude|codex"
+                status_code=400,
+                detail="mode must be light|heavy|auto|claude|codex|cursor",
             )
         app.state.user_mode = mode
         db = await get_connection()

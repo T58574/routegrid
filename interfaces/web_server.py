@@ -38,6 +38,7 @@ from interfaces.api.graph import register_graph_routes
 from interfaces.api.system import register_system_routes
 from core.claude_bridge import ClaudeBridge
 from core.codex_bridge import CodexBridge
+from core.cursor_bridge import CursorBridge
 from core.multi_orchestrator import MultiOrchestrator
 from audio.sounds import play_sound
 from tools.notes import create_note, toggle_note, update_note, archive_note, delete_note
@@ -76,6 +77,13 @@ _CODEX_DEFAULT_SETTINGS = {
     "working_dir": "",
 }
 
+_CURSOR_DEFAULT_SETTINGS = {
+    "model": "",
+    "cmd": "agent",
+    "print_mode": True,
+    "working_dir": "",
+}
+
 
 def set_soul_refs(core_memory, soul_engine, fact_store):
     global _core_memory, _soul_engine, _fact_store
@@ -84,9 +92,7 @@ def set_soul_refs(core_memory, soul_engine, fact_store):
     _fact_store = fact_store
 
 
-async def _load_monitor_json_config(
-    monitor_type: str, defaults: dict
-) -> dict:
+async def _load_monitor_json_config(monitor_type: str, defaults: dict) -> dict:
     db = await get_connection()
     try:
         cursor = await db.execute(
@@ -126,7 +132,9 @@ async def _save_monitor_json_config(monitor_type: str, payload: dict) -> None:
 
 
 async def _load_claude_settings() -> dict:
-    data = await _load_monitor_json_config("__claude_settings", _CLAUDE_DEFAULT_SETTINGS)
+    data = await _load_monitor_json_config(
+        "__claude_settings", _CLAUDE_DEFAULT_SETTINGS
+    )
     tools = data.get("allowed_tools")
     if not isinstance(tools, list):
         tools = list(_CLAUDE_DEFAULT_TOOLS)
@@ -150,6 +158,24 @@ async def _load_codex_settings() -> dict:
         "model": str(data.get("model", "") or ""),
         "sandbox": sandbox,
         "approval": approval,
+        "working_dir": str(data.get("working_dir", "") or ""),
+    }
+
+
+async def _load_cursor_settings() -> dict:
+    data = await _load_monitor_json_config(
+        "__cursor_settings", _CURSOR_DEFAULT_SETTINGS
+    )
+    cmd = str(data.get("cmd", "") or "agent").strip() or "agent"
+    print_mode_raw = data.get("print_mode", True)
+    if isinstance(print_mode_raw, bool):
+        print_mode = print_mode_raw
+    else:
+        print_mode = str(print_mode_raw).strip().lower() in {"1", "true", "yes", "on"}
+    return {
+        "model": str(data.get("model", "") or ""),
+        "cmd": cmd,
+        "print_mode": bool(print_mode),
         "working_dir": str(data.get("working_dir", "") or ""),
     }
 
@@ -234,7 +260,10 @@ def create_web_app(
     app.state.last_health_check: dict | None = None
     app.state.claude_bridge: ClaudeBridge | None = None
     app.state.codex_bridge: CodexBridge | None = None
-    roles_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "orchestrator_roles.yaml")
+    app.state.cursor_bridge: CursorBridge | None = None
+    roles_path = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)), "data", "orchestrator_roles.yaml"
+    )
     app.state.multi_orchestrator = MultiOrchestrator(
         router=orchestrator.router,
         roles_path=roles_path,
@@ -434,7 +463,68 @@ def create_web_app(
                                         json.dumps(
                                             {
                                                 "type": "tool",
-                                                "name": event.get("name", "codex_event"),
+                                                "name": event.get(
+                                                    "name", "codex_event"
+                                                ),
+                                            }
+                                        )
+                                    )
+                                elif etype == "done":
+                                    if sm and session_id:
+                                        full_response = "".join(full_response_parts)
+                                        await sm.add_message(
+                                            session_id, "assistant", full_response
+                                        )
+                                        session_info = await sm.get_session(session_id)
+                                        is_first = (
+                                            session_info
+                                            and session_info["message_count"] <= 2
+                                        )
+                                        if is_first:
+                                            asyncio.ensure_future(
+                                                _generate_session_name(
+                                                    websocket,
+                                                    sm,
+                                                    session_id,
+                                                    content,
+                                                    orchestrator.router,
+                                                )
+                                            )
+                                    event["session_id"] = session_id
+                                    event["working_project"] = None
+                                    asyncio.ensure_future(play_sound("task_complete"))
+                                    await websocket.send_text(json.dumps(event))
+                                elif etype == "error":
+                                    await websocket.send_text(json.dumps(event))
+
+                        elif mode == "cursor":
+                            cursor_cli = app.state.cursor_bridge
+                            if cursor_cli is None:
+                                cs = await _load_cursor_settings()
+                                cursor_cli = CursorBridge(
+                                    model=cs["model"],
+                                    cmd=cs["cmd"],
+                                    print_mode=cs["print_mode"],
+                                    working_dir=cs["working_dir"],
+                                )
+                                app.state.cursor_bridge = cursor_cli
+
+                            async for event in cursor_cli.stream_response(content):
+                                etype = event.get("type")
+                                if etype == "chunk":
+                                    data = event.get("data", "")
+                                    full_response_parts.append(data)
+                                    await websocket.send_text(
+                                        json.dumps({"type": "chunk", "data": data})
+                                    )
+                                elif etype == "tool":
+                                    await websocket.send_text(
+                                        json.dumps(
+                                            {
+                                                "type": "tool",
+                                                "name": event.get(
+                                                    "name", "cursor_event"
+                                                ),
                                             }
                                         )
                                     )
@@ -660,11 +750,15 @@ def create_web_app(
                     if cancel_run_id:
                         mo = app.state.multi_orchestrator
                         cancelled = mo.cancel_run(cancel_run_id)
-                        await websocket.send_text(json.dumps({
-                            "type": "cancel_ack",
-                            "run_id": cancel_run_id,
-                            "ok": cancelled,
-                        }))
+                        await websocket.send_text(
+                            json.dumps(
+                                {
+                                    "type": "cancel_ack",
+                                    "run_id": cancel_run_id,
+                                    "ok": cancelled,
+                                }
+                            )
+                        )
                     continue
 
                 if msg_type != "run":
@@ -735,6 +829,7 @@ def create_web_app(
 
                 claude_settings = await _load_claude_settings()
                 codex_settings = await _load_codex_settings()
+                cursor_settings = await _load_cursor_settings()
                 cli_settings = {
                     "claude_model": claude_settings.get("model", ""),
                     "claude_allowed_tools": claude_settings.get("allowed_tools", []),
@@ -742,6 +837,10 @@ def create_web_app(
                     "codex_sandbox": codex_settings.get("sandbox", "workspace-write"),
                     "codex_approval": codex_settings.get("approval", "never"),
                     "codex_working_dir": codex_settings.get("working_dir", ""),
+                    "cursor_model": cursor_settings.get("model", ""),
+                    "cursor_cmd": cursor_settings.get("cmd", "agent"),
+                    "cursor_print_mode": cursor_settings.get("print_mode", True),
+                    "cursor_working_dir": cursor_settings.get("working_dir", ""),
                 }
 
                 observed_steps = 0
@@ -777,7 +876,10 @@ def create_web_app(
                             run_id,
                             status="cancelled",
                             final_output=cancel_message,
-                            steps_count=int(event.get("steps_count", observed_steps) or observed_steps),
+                            steps_count=int(
+                                event.get("steps_count", observed_steps)
+                                or observed_steps
+                            ),
                             error_message=cancel_message,
                         )
                     elif etype == "error":
@@ -790,7 +892,10 @@ def create_web_app(
                             run_id,
                             status="failed",
                             final_output=error_text,
-                            steps_count=int(event.get("steps_count", observed_steps) or observed_steps),
+                            steps_count=int(
+                                event.get("steps_count", observed_steps)
+                                or observed_steps
+                            ),
                             error_message=error_text,
                         )
                     await websocket.send_text(json.dumps(event))
@@ -925,6 +1030,65 @@ def create_web_app(
         app.state.codex_bridge = None
         return {"ok": True}
 
+    @app.get("/api/cursor/settings")
+    async def get_cursor_settings(_=Depends(auth_dep)):
+        data = await _load_cursor_settings()
+        bridge = CursorBridge(
+            model=data["model"],
+            cmd=data["cmd"],
+            print_mode=data["print_mode"],
+            working_dir=data["working_dir"],
+        )
+        data["connected"] = bridge.is_available
+        models_result = await bridge.list_models()
+        data["available_models"] = models_result.get("models", [])
+        if not models_result.get("ok"):
+            data["models_error"] = str(models_result.get("error", "unknown error"))
+        return data
+
+    @app.put("/api/cursor/settings")
+    async def put_cursor_settings(request: Request, _=Depends(auth_dep)):
+        body = await request.json()
+        current = await _load_cursor_settings()
+
+        if "model" in body:
+            current["model"] = str(body["model"] or "")
+        if "cmd" in body:
+            current["cmd"] = str(body["cmd"] or "agent").strip() or "agent"
+        if "print_mode" in body:
+            raw = body.get("print_mode")
+            if isinstance(raw, bool):
+                current["print_mode"] = raw
+            else:
+                current["print_mode"] = str(raw).strip().lower() in {
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                }
+        if "working_dir" in body:
+            current["working_dir"] = str(body["working_dir"] or "")
+
+        await _save_monitor_json_config("__cursor_settings", current)
+        app.state.cursor_bridge = None
+        return {"ok": True, **current}
+
+    @app.post("/api/cursor/test")
+    async def test_cursor(_=Depends(auth_dep)):
+        cs = await _load_cursor_settings()
+        bridge = CursorBridge(
+            model=cs["model"],
+            cmd=cs["cmd"],
+            print_mode=cs["print_mode"],
+            working_dir=cs["working_dir"],
+        )
+        return await bridge.test_connection()
+
+    @app.post("/api/cursor/reconnect")
+    async def reconnect_cursor(_=Depends(auth_dep)):
+        app.state.cursor_bridge = None
+        return {"ok": True}
+
     @app.get("/api/orchestrator/roles")
     async def get_orchestrator_roles(_=Depends(auth_dep)):
         mo = app.state.multi_orchestrator
@@ -941,6 +1105,16 @@ def create_web_app(
         goal = str(body.get("goal", "")).strip()
         mo = app.state.multi_orchestrator
         return mo.recommend_mode(goal)
+
+    @app.post("/api/orchestrator/clarify")
+    async def check_orchestrator_clarification(request: Request, _=Depends(auth_dep)):
+        """Lightweight preflight check: returns needs_clarification, questions, proceed."""
+        body = await request.json()
+        goal = str(body.get("goal", "")).strip()
+        if not goal:
+            return {"needs_clarification": False, "questions": [], "proceed": True}
+        mo = app.state.multi_orchestrator
+        return await mo.check_clarification(goal)
 
     @app.post("/api/orchestrator/decompose")
     async def decompose_orchestrator_goal(request: Request, _=Depends(auth_dep)):
@@ -990,6 +1164,29 @@ def create_web_app(
         mo = app.state.multi_orchestrator
         return {"runs": mo.get_active_runs()}
 
+    @app.get("/api/orchestrator/settings")
+    async def get_orchestrator_settings(_=Depends(auth_dep)):
+        """Return current auto-decomposition settings."""
+        mo = getattr(app.state, "multi_orchestrator", None)
+        if mo is None:
+            raise HTTPException(status_code=503, detail="Orchestrator not initialized")
+        return {"settings": mo.get_decompose_settings()}
+
+    @app.put("/api/orchestrator/settings")
+    async def update_orchestrator_settings(request: Request, _=Depends(auth_dep)):
+        """Update auto-decomposition settings at runtime."""
+        mo = getattr(app.state, "multi_orchestrator", None)
+        if mo is None:
+            raise HTTPException(status_code=503, detail="Orchestrator not initialized")
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Expected JSON object")
+        updated = mo.update_decompose_settings(body)
+        return {"settings": updated}
+
     @app.get("/api/orchestrator/runs")
     async def get_orchestrator_runs(
         session_id: str = "",
@@ -1023,6 +1220,54 @@ def create_web_app(
             raise HTTPException(status_code=404, detail="Run not found")
         events = await store.get_events(run_id, limit=limit)
         return {"run": run, "events": events}
+
+    _ORCH_ERROR_KEYS = (
+        "id",
+        "run_id",
+        "agent_name",
+        "backend",
+        "model",
+        "error_kind",
+        "error_message",
+        "llm_analysis",
+        "created_at",
+    )
+
+    @app.get("/api/orchestrator/errors")
+    async def get_orchestrator_errors(_=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT id, run_id, agent_name, backend, model, error_kind, "
+                "error_message, llm_analysis, created_at "
+                "FROM orchestrator_errors ORDER BY id DESC LIMIT 50"
+            )
+            rows = await cursor.fetchall()
+            return {"errors": [dict(zip(_ORCH_ERROR_KEYS, row)) for row in rows]}
+        except Exception:
+            return {"errors": []}
+        finally:
+            await db.close()
+
+    @app.get("/api/orchestrator/errors/{run_id}")
+    async def get_orchestrator_errors_by_run(run_id: str, _=Depends(auth_dep)):
+        db = await get_connection()
+        try:
+            cursor = await db.execute(
+                "SELECT id, run_id, agent_name, backend, model, error_kind, "
+                "error_message, llm_analysis, created_at "
+                "FROM orchestrator_errors WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            )
+            rows = await cursor.fetchall()
+            return {
+                "run_id": run_id,
+                "errors": [dict(zip(_ORCH_ERROR_KEYS, row)) for row in rows],
+            }
+        except Exception:
+            return {"run_id": run_id, "errors": []}
+        finally:
+            await db.close()
 
     @app.get("/api/orchestrator/latest")
     async def get_orchestrator_latest(session_id: str, _=Depends(auth_dep)):
@@ -1062,6 +1307,7 @@ def create_web_app(
 
         claude_settings = await _load_claude_settings()
         codex_settings = await _load_codex_settings()
+        cursor_settings = await _load_cursor_settings()
         cli_settings = {
             "claude_model": claude_settings.get("model", ""),
             "claude_allowed_tools": claude_settings.get("allowed_tools", []),
@@ -1069,6 +1315,10 @@ def create_web_app(
             "codex_sandbox": codex_settings.get("sandbox", "workspace-write"),
             "codex_approval": codex_settings.get("approval", "never"),
             "codex_working_dir": codex_settings.get("working_dir", ""),
+            "cursor_model": cursor_settings.get("model", ""),
+            "cursor_cmd": cursor_settings.get("cmd", "agent"),
+            "cursor_print_mode": cursor_settings.get("print_mode", True),
+            "cursor_working_dir": cursor_settings.get("working_dir", ""),
         }
 
         sm = app.state.session_manager
@@ -1130,7 +1380,12 @@ def create_web_app(
                     steps_count=int(event.get("steps_count", len(steps)) or len(steps)),
                     error_message=cancel_message,
                 )
-                return {"ok": False, "cancelled": True, "error": cancel_message, "run_id": run_id}
+                return {
+                    "ok": False,
+                    "cancelled": True,
+                    "error": cancel_message,
+                    "run_id": run_id,
+                }
             elif etype == "error":
                 error_text = str(
                     event.get("final_output")
@@ -1159,10 +1414,26 @@ def create_web_app(
         """Convert wind direction degrees to compass abbreviation."""
         if deg is None:
             return "?"
-        dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+        dirs = [
+            "N",
+            "NNE",
+            "NE",
+            "ENE",
+            "E",
+            "ESE",
+            "SE",
+            "SSE",
+            "S",
+            "SSW",
+            "SW",
+            "WSW",
+            "W",
+            "WNW",
+            "NW",
+            "NNW",
+        ]
         return dirs[round(deg / 22.5) % 16]
-    
+
     _wttr_cache: dict = {}
 
     @app.get("/api/weather")
@@ -1183,18 +1454,23 @@ def create_web_app(
                 # Geocode city name to coordinates
                 geo_resp = await hc.get(
                     "https://geocoding-api.open-meteo.com/v1/search",
-                    params={"name": target_city, "count": 1, "language": "en", "format": "json"}
+                    params={
+                        "name": target_city,
+                        "count": 1,
+                        "language": "en",
+                        "format": "json",
+                    },
                 )
                 geo_resp.raise_for_status()
                 geo_data = geo_resp.json()
-                
+
                 if not geo_data.get("results"):
                     raise ValueError(f"City '{target_city}' not found")
-                
+
                 location = geo_data["results"][0]
                 lat, lon = location["latitude"], location["longitude"]
                 display_name = f"{location.get('name', target_city)}, {location.get('country', '')}"
-                
+
                 # Get weather data from Open-Meteo
                 weather_resp = await hc.get(
                     "https://api.open-meteo.com/v1/forecast",
@@ -1203,25 +1479,39 @@ def create_web_app(
                         "longitude": lon,
                         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m",
                         "timezone": "auto",
-                    }
+                    },
                 )
                 weather_resp.raise_for_status()
                 weather_data = weather_resp.json()
-            
+
             cur = weather_data["current"]
-            
+
             # WMO weather code descriptions
             wmo_descriptions = {
-                0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
-                45: "Foggy", 48: "Rime fog", 51: "Light drizzle", 53: "Drizzle",
-                55: "Dense drizzle", 61: "Slight rain", 63: "Moderate rain", 65: "Heavy rain",
-                71: "Slight snow", 73: "Moderate snow", 75: "Heavy snow", 80: "Rain showers",
-                81: "Moderate showers", 82: "Heavy showers", 95: "Thunderstorm",
+                0: "Clear sky",
+                1: "Mainly clear",
+                2: "Partly cloudy",
+                3: "Overcast",
+                45: "Foggy",
+                48: "Rime fog",
+                51: "Light drizzle",
+                53: "Drizzle",
+                55: "Dense drizzle",
+                61: "Slight rain",
+                63: "Moderate rain",
+                65: "Heavy rain",
+                71: "Slight snow",
+                73: "Moderate snow",
+                75: "Heavy snow",
+                80: "Rain showers",
+                81: "Moderate showers",
+                82: "Heavy showers",
+                95: "Thunderstorm",
             }
-            
+
             weather_code = int(cur.get("weather_code", 0))
             description = wmo_descriptions.get(weather_code, f"Code {weather_code}")
-            
+
             result = {
                 "city": display_name,
                 "temp_c": round(cur["temperature_2m"]),
@@ -1237,7 +1527,9 @@ def create_web_app(
             return result
         except Exception as e:
             logger.warning(f"Weather widget fetch failed: {e}")
-            raise HTTPException(status_code=503, detail=f"Weather service unavailable: {e}")
+            raise HTTPException(
+                status_code=503, detail=f"Weather service unavailable: {e}"
+            )
 
     # ── Daily briefing ───────────────────────────────────────────────────────
 

@@ -22,7 +22,7 @@ import aiosqlite
 logger = logging.getLogger(__name__)
 
 # Current schema version — bump when adding migrations
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 # Type alias for migration functions
 MigrationFunc = Callable[[aiosqlite.Connection], Awaitable[None]]
@@ -60,6 +60,7 @@ async def _set_version(db: aiosqlite.Connection, version: int) -> None:
 # --- Migration functions ---
 # Each takes an aiosqlite.Connection and performs DDL/DML changes.
 # Migrations are applied IN ORDER and only if version < migration version.
+
 
 async def migrate_1_add_schema_version(db: aiosqlite.Connection) -> None:
     """V1: Baseline — mark existing DB as version 1.
@@ -185,7 +186,9 @@ async def migrate_4_session_achievement_showcase(db: aiosqlite.Connection) -> No
     logger.info("Migration v4: Added session achievement events and showcase tables")
 
 
-async def migrate_5_session_achievement_indexes_compat(db: aiosqlite.Connection) -> None:
+async def migrate_5_session_achievement_indexes_compat(
+    db: aiosqlite.Connection,
+) -> None:
     """V5: Ensure unlock/summary indexes and backfill from legacy events table."""
     await db.executescript("""
         CREATE INDEX IF NOT EXISTS idx_sau_achievement
@@ -221,14 +224,43 @@ async def migrate_5_session_achievement_indexes_compat(db: aiosqlite.Connection)
     logger.info("Migration v5: Ensured session achievement indexes and legacy backfill")
 
 
+async def migrate_6_orchestrator_errors(db: aiosqlite.Connection) -> None:
+    """V6: Add orchestrator_errors table for per-run failure tracking with LLM analysis."""
+    await db.executescript("""
+        CREATE TABLE IF NOT EXISTS orchestrator_errors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            agent_name TEXT NOT NULL,
+            backend TEXT NOT NULL,
+            model TEXT DEFAULT '',
+            error_kind TEXT NOT NULL,
+            error_message TEXT NOT NULL,
+            llm_analysis TEXT DEFAULT NULL,
+            created_at TEXT DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_orch_errors_run ON orchestrator_errors(run_id);
+    """)
+    await db.commit()
+    logger.info("Migration v6: Added orchestrator_errors table")
+
+
 # Registry of all migrations, ordered by version number.
 # Format: (version, description, function)
 MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
     (1, "Establish schema versioning baseline", migrate_1_add_schema_version),
     (2, "Add TTL, access tracking, pinning to memories", migrate_2_memory_ttl_eviction),
     (3, "Add session achievements tables", migrate_3_session_achievements_tables),
-    (4, "Add session achievement events + showcase tables", migrate_4_session_achievement_showcase),
-    (5, "Ensure session achievement indexes + legacy backfill", migrate_5_session_achievement_indexes_compat),
+    (
+        4,
+        "Add session achievement events + showcase tables",
+        migrate_4_session_achievement_showcase,
+    ),
+    (
+        5,
+        "Ensure session achievement indexes + legacy backfill",
+        migrate_5_session_achievement_indexes_compat,
+    ),
+    (6, "Add orchestrator_errors table", migrate_6_orchestrator_errors),
 ]
 
 
@@ -256,13 +288,17 @@ async def run_migrations(db: aiosqlite.Connection) -> int:
             applied += 1
             logger.info(f"Migration v{version} applied successfully")
         except Exception as e:
-            logger.error(f"Migration v{version} FAILED: {e}. Database may be in inconsistent state.")
+            logger.error(
+                f"Migration v{version} FAILED: {e}. Database may be in inconsistent state."
+            )
             raise RuntimeError(f"Migration v{version} failed: {e}") from e
 
     if applied == 0:
         logger.debug(f"Database schema is up to date (v{current})")
     else:
-        logger.info(f"Applied {applied} migration(s), schema now at v{current + applied}")
+        logger.info(
+            f"Applied {applied} migration(s), schema now at v{current + applied}"
+        )
 
     return applied
 

@@ -37,7 +37,7 @@
 
 ### Tools
 - Async, return `str` (English). Schemas must NOT contain `"default"` (breaks Groq/Gemini)
-- 6 core always: web_search, execute_shell, read_file, fetch_webpage, notes, reminders
+- Core always: web_search, execute_shell, read_file, fetch_webpage, fetch_webpage_jina, notes, reminders
 - 6 optional groups (Web UI toggle): info, files, windows, pc, symbiont, feeds
 - MCP: `data/mcp_servers.yaml`, each = group `mcp_{name}`, results prefixed `[MCP:source]`
 - Dangerous actions: confirm=true, UI renders buttons. Never ask in text.
@@ -52,10 +52,10 @@
 - Sub-agent: own messages, shared router+tools, Semaphore(3), max 5 rounds, 120s timeout
 - Self-correction: 3/session, 2 retries/tool. Context: summarize >30 msgs or >12K tokens.
 - Multi-Orchestrator preflight sanitizes agent model/provider overrides before run and emits warnings.
-- Model ID checks now cover `provider_api`, `codex_cli`, and `claude_code_cli` (format + availability where possible).
-- For large graphs (`>1` agent), heavy backends (`claude_code_cli`/`codex_cli`) run a 1-agent smoke check per backend/model pair before full execution.
+- Model ID checks now cover `provider_api`, `claude_code_cli`, `codex_cli`, and `cursor_cli` (format + availability where possible).
+- For large graphs (`>1` agent), heavy backends (`claude_code_cli`/`codex_cli`/`cursor_cli`) run a 1-agent smoke check per backend/model pair before full execution.
 - Heavy-agent smoke failures now fail fast with deterministic diagnostics instead of waiting for full-graph timeouts.
-- Backend-aware default timeouts: `provider_api=150s`, `claude_code_cli=180s`, `codex_cli=180s` (unless agent timeout explicitly set).
+- Backend-aware default timeouts: `provider_api=150s`, `claude_code_cli=180s`, `codex_cli=180s`, `cursor_cli=180s` (unless agent timeout explicitly set).
 - Heavy backend prompts are compacted/staged when context becomes too large (reduces chunk/separator overflow failures).
 - `codex_cli` compacts the **full** payload (`system_prompt + task prompt`) before CLI call using stricter backend-specific limits.
 - Heavy-backend compaction also normalizes separators (wraps oversized single lines), and `codex_cli` injects explicit chunk boundaries to avoid `separator/chunk longer than limit` failures even below max chars.

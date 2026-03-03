@@ -1,8 +1,27 @@
 import asyncio
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Callable, Optional
+
+# ---------------------------------------------------------------------------
+# Windows ProactorEventLoop fix: suppress "Event loop is closed" RuntimeError
+# that fires when GC collects subprocess transports after the loop has closed.
+# This is a well-known CPython bug on Windows (affects Python 3.8-3.12+).
+# ---------------------------------------------------------------------------
+if sys.platform == "win32":
+    from asyncio.proactor_events import _ProactorBasePipeTransport  # type: ignore[attr-defined]
+
+    _original_del = _ProactorBasePipeTransport.__del__
+
+    def _silenced_transport_del(self, _warn=None):  # noqa: ANN001
+        try:
+            _original_del(self, _warn)
+        except RuntimeError:
+            pass
+
+    _ProactorBasePipeTransport.__del__ = _silenced_transport_del
 
 from config import settings
 from cli import print_banner, setup_logging, StartupDisplay

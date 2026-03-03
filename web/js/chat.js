@@ -1,6 +1,7 @@
 window.NexusChat = (function() {
     var TOOL_ICONS = {
         "web_search": "search", "fetch_webpage": "globe", "execute_python": "code",
+        "fetch_webpage_jina": "globe",
         "execute_shell": "terminal", "take_screenshot": "camera", "get_weather": "cloud-sun",
         "get_exchange_rate": "currency", "get_news": "newspaper", "open_application": "rocket",
         "close_application": "x-circle", "get_system_info": "cpu", "list_running_apps": "list",
@@ -18,6 +19,7 @@ window.NexusChat = (function() {
 
     var TOOL_LABELS = {
         "web_search": "Поиск в интернете", "fetch_webpage": "Чтение страницы",
+        "fetch_webpage_jina": "Чтение страницы (Jina)",
         "execute_python": "Выполнение кода", "execute_shell": "Выполнение команды",
         "take_screenshot": "Скриншот", "get_weather": "Погода",
         "get_exchange_rate": "Курс валют", "get_news": "Новости",
