@@ -5,11 +5,41 @@ Uses the shared connection pool from memory.db — no separate DB path or lock.
 
 import json
 import logging
+import time
+from functools import wraps
+from typing import Callable, Any
 
 from memory.db import get_connection
 from memory.storage.base import StorageBackend
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("memory.db")
+
+
+def log_db_operation(func: Callable) -> Callable:
+    """Decorator to log database operations with timing and error handling."""
+    @wraps(func)
+    async def wrapper(*args, **kwargs) -> Any:
+        start_time = time.perf_counter()
+        operation_name = func.__name__
+        
+        try:
+            result = await func(*args, **kwargs)
+            elapsed = time.perf_counter() - start_time
+            
+            if elapsed > 0.1:  # 100ms threshold for warning
+                logger.warning(
+                    f"Slow query ({elapsed:.3f}s): {operation_name}"
+                )
+            
+            return result
+        except Exception as e:
+            logger.error(
+                f"Failed to execute {operation_name}: {str(e)}",
+                exc_info=True
+            )
+            raise
+    
+    return wrapper
 
 # Default TTL for memories (days). 0 = no expiry.
 DEFAULT_TTL_DAYS = 0
