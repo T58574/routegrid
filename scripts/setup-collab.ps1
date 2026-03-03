@@ -1,5 +1,6 @@
 param(
-    [string]$Owner = "0xT58574",
+    [Alias("Owner")]
+    [string]$Reviewer = "",
     [string]$DefaultBranch = "main"
 )
 
@@ -22,9 +23,21 @@ if (-not (Test-Path ".githooks/pre-push")) {
 }
 
 Invoke-Git -GitArgs @("config", "--local", "core.hooksPath", ".githooks")
-Invoke-Git -GitArgs @("config", "--local", "nexus.owner", $Owner)
 Invoke-Git -GitArgs @("config", "--local", "nexus.defaultBranch", $DefaultBranch)
 Invoke-Git -GitArgs @("config", "--local", "alias.submit", "!powershell -ExecutionPolicy Bypass -File scripts/submit-pr.ps1")
+
+if ([string]::IsNullOrWhiteSpace($Reviewer)) {
+    if (Test-Path ".github/CODEOWNERS") {
+        $firstOwner = Select-String -Path ".github/CODEOWNERS" -Pattern "@([A-Za-z0-9-]+)" -AllMatches | Select-Object -First 1
+        if ($firstOwner -and $firstOwner.Matches.Count -gt 0) {
+            $Reviewer = $firstOwner.Matches[0].Groups[1].Value
+        }
+    }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($Reviewer)) {
+    Invoke-Git -GitArgs @("config", "--local", "nexus.reviewer", $Reviewer)
+}
 
 $gh = Get-Command gh -ErrorAction SilentlyContinue
 if ($gh) {
@@ -46,4 +59,8 @@ Write-Host "This will:"
 Write-Host "  1) Commit your changes (if needed)"
 Write-Host "  2) Push your current branch"
 Write-Host "  3) Create/update Pull Request to $DefaultBranch"
-Write-Host "  4) Request review from @$Owner"
+if (-not [string]::IsNullOrWhiteSpace($Reviewer)) {
+    Write-Host "  4) Request review from @$Reviewer"
+} else {
+    Write-Host "  4) Create PR without explicit reviewer request"
+}
