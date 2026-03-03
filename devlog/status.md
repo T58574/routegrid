@@ -1,6 +1,6 @@
 # NEXUS — Текущий статус
 
-**Обновлено:** 2026-03-03 (14:20)
+**Обновлено:** 2026-03-03 (16:25)
 
 ## Состояние
 Все основные компоненты работают. ReAct оркестратор с multi-step planning + parallel sub-agents (4 персоны), 9 LLM провайдеров (~43 модели), 37+ тулов, Web UI (10+ разделов), симбионт (3 монитора + habits + briefing), 9 контент-фидов, TTS (edge-tts + ElevenLabs), STT (Groq Whisper). Telegram — alert-only. NEXUS знает свой код и может его редактировать (edit_file + list_project + NEXUS.md injection). MCP Factory: создание кастомных MCP серверов через Web UI визард + hot-deploy + AI code generation + validation pipeline. Claude Code ecosystem: 5 hooks (syntax, ruff, Telegram, branch guard, destructive cmd gate), 3 агента (reviewer/explorer/debugger), /verify skill, 5 MCP серверов. Gamification: RPG-стиль прогресс трекинг с XP, уровнями, достижениями, стриками. Models Config UI: полноценное управление models.yaml через Web UI (4 таба: overview с health dashboard + test кнопки, providers, routing, YAML editor). Provider failover: 3-уровневая классификация ошибок (daily exhaustion / too large / temporary rate limit), auto-disable провайдера на 1h при daily limit, same-provider fallback guard. Soul Engine: personality/sentiment/relationship tracking + nightly self-reflection. Memory System: 3-layer (core memory + semantic facts + episodic) с LLM extraction + maintenance decay.
@@ -50,7 +50,60 @@
 - [ ] LLM-powered content ranking по привычкам
 - [ ] Smart delivery timing по паттернам активности
 
-## Latest Update (Session 53, 2026-03-03)
+## Latest Update (Session 56, 2026-03-03)
+- Fixed repeated heavy-backend failures in Multi-Orchestrator for `codex_cli`/`claude_code_cli`:
+  - backend-specific prompt limits now apply (`codex_cli` stricter than Claude).
+  - codex execution now compacts full payload (`system_prompt + task prompt`) before CLI call.
+  - overflow-classified failures (`separator/chunk/context`) now trigger one aggressive compaction retry.
+- Added timeout safety caps during agent normalization:
+  - `provider_api<=300s`, `claude_code_cli<=240s`, `codex_cli<=180s`.
+- Extended tests in `tests/test_multi_orchestrator_preflight.py`:
+  - prompt-overflow retry path
+  - codex full-prompt compaction path
+  - updated timeout-cap assertion
+- Validation passed:
+  - `python -c "import main"`
+  - `python -m ruff check core/multi_orchestrator.py tests/test_multi_orchestrator_preflight.py`
+  - `python -m py_compile core/multi_orchestrator.py tests/test_multi_orchestrator_preflight.py`
+  - `python -m pytest -q tests/test_multi_orchestrator_preflight.py`
+
+## Previous Update (Session 55, 2026-03-03)
+- Multi-Orchestrator preflight hardened for model IDs across active backends:
+  - `claude_code_cli`: invalid model-id format is stripped before run (fallback to CLI default).
+  - `codex_cli`: unavailable model overrides are stripped via Codex model-list validation.
+  - `provider_api`: existing provider/model chain validation preserved.
+- Added heavy-agent smoke gate before large graphs (`>1` agent):
+  - one tiny smoke call per unique heavy backend/model pair (`claude_code_cli`, `codex_cli`)
+  - one fallback retry with backend default model on `invalid_model`
+  - fail-fast deterministic error report if smoke still fails.
+- Timeout strategy improved:
+  - default agent timeout is now backend-aware when timeout is not explicitly set (`provider_api=150s`, `claude_code_cli=180s`, `codex_cli=180s`)
+  - heavy orchestration prompts now use planning-first stage wording + prompt compaction guard for oversized context.
+- Added regression tests: `tests/test_multi_orchestrator_preflight.py` (4 tests) for preflight/smoke/timeout behavior.
+- Validation passed:
+  - `python -c "import main"`
+  - `python -m ruff check core/multi_orchestrator.py tests/test_multi_orchestrator_preflight.py`
+  - `python -m py_compile core/multi_orchestrator.py tests/test_multi_orchestrator_preflight.py`
+  - `python -m pytest -q tests/test_multi_orchestrator_preflight.py`
+
+## Previous Update (Session 54, 2026-03-03)
+- Added one-click chat action `Проверить и запушить` (chat header button) for verified check/commit/push flow.
+- Added new script `scripts/check-and-push.ps1`:
+  - runs `python -c "import main"` + `ruff` on changed Python files
+  - commits local changes when present
+  - pushes current branch with controlled `--no-verify`
+  - emits structured JSON summary for UI
+- Added backend endpoint `POST /api/git/check-and-push` (`interfaces/api/system.py`):
+  - async execution, lock against parallel runs, structured error/report handling
+- Improved frontend HTTP error handling (`web/js/api.js`) to surface backend `detail/error/message`.
+- Updated collaboration setup and docs:
+  - `scripts/setup-collab.ps1` now adds `git ship`
+  - `README.md`, `docs/github-collaboration.md`, `NEXUS.md`
+- Validation:
+  - Passed: `python -c "import main"`, `python -m py_compile interfaces/api/system.py`, `python -m ruff check interfaces/api/system.py`, `node --check web/js/api.js`, `node --check web/js/chat.js`, PowerShell parse checks
+  - Known pre-existing failure: global `python -m ruff check .` fails in unrelated file `core/soul.py` (unused import)
+
+## Previous Update (Session 53, 2026-03-03)
 - Completed real e2e smoke test of collaboration flow with live PR creation (`PR #1`).
 - Fixed script reliability issues:
   - `scripts/setup-collab.ps1`: corrected git helper argument passing; reviewer auto-detection from `.github/CODEOWNERS`
@@ -115,4 +168,5 @@
 - Multi-Orchestrator now runs a preflight sanitization step for agent model/provider settings before execution.
 - Added invalid-model auto-fallback: agent retries once with backend default model when model ID is stale/invalid.
 - Added deterministic failure guardrails: if all agents fail, synthesis is skipped and a grounded incident report is returned.
+
 

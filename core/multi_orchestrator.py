@@ -66,7 +66,7 @@ class AgentSpec:
     system_prompt: str = ""
     depends_on: list[int] = field(default_factory=list)
     priority: int = 3
-    timeout: int = 300  # seconds, 0 = no timeout
+    timeout: int = 180  # seconds, 0 = no timeout
 
 
 class MultiOrchestrator:
@@ -81,6 +81,31 @@ class MultiOrchestrator:
     - Retry on failure (configurable retries per agent)
     """
 
+    _HEAVY_BACKENDS = {"claude_code_cli", "codex_cli"}
+    _DEFAULT_TIMEOUTS = {
+        "provider_api": 150,
+        "claude_code_cli": 180,
+        "codex_cli": 180,
+    }
+    _SMOKE_TIMEOUTS = {
+        "claude_code_cli": 45,
+        "codex_cli": 35,
+    }
+    _MAX_TIMEOUTS = {
+        "provider_api": 300,
+        "claude_code_cli": 240,
+        "codex_cli": 180,
+    }
+    _CLAUDE_MODEL_ALIASES = {"sonnet", "opus", "haiku"}
+    _HEAVY_PROMPT_LIMITS = {
+        "claude_code_cli": (8000, 5600, 1800),
+        "codex_cli": (5200, 3400, 1200),
+    }
+    _HEAVY_PROMPT_LIMITS_AGGRESSIVE = {
+        "claude_code_cli": (5200, 3200, 1200),
+        "codex_cli": (3200, 1900, 700),
+    }
+
     def __init__(self, router: ProviderRouter, roles_path: str):
         self.router = router
         self.roles_path = roles_path
@@ -89,6 +114,73 @@ class MultiOrchestrator:
         self._cancel_events: dict[str, asyncio.Event] = {}
         # Track active runs for cancel/status
         self._active_runs: dict[str, dict[str, Any]] = {}
+
+    @classmethod
+    def _default_timeout_for_backend(cls, backend: str) -> int:
+        return int(cls._DEFAULT_TIMEOUTS.get(str(backend or "").strip(), 180))
+
+    @classmethod
+    def _smoke_timeout_for_backend(cls, backend: str) -> int:
+        return int(cls._SMOKE_TIMEOUTS.get(str(backend or "").strip(), 30))
+
+    @classmethod
+    def _max_timeout_for_backend(cls, backend: str) -> int:
+        return int(cls._MAX_TIMEOUTS.get(str(backend or "").strip(), 300))
+
+    @classmethod
+    def _is_valid_claude_model_id(cls, model_id: str) -> bool:
+        mid = str(model_id or "").strip()
+        if not mid:
+            return True
+        if mid in cls._CLAUDE_MODEL_ALIASES:
+            return True
+        return bool(re.match(r"^claude-[a-z0-9]+(?:-[a-z0-9]+)*$", mid))
+
+    @classmethod
+    def _should_run_heavy_smoke(cls, mode: str, agents: list[AgentSpec]) -> bool:
+        if len(agents) <= 1:
+            return False
+        return any(a.backend in cls._HEAVY_BACKENDS for a in agents)
+
+    @staticmethod
+    def _build_smoke_prompt(backend: str, model: str) -> str:
+        selected_model = model or "default"
+        return (
+            "Preflight smoke test before a multi-agent orchestration run.\n"
+            f"Backend: {backend}\n"
+            f"Model: {selected_model}\n\n"
+            "Reply in one short line that starts with `SMOKE_OK`."
+        )
+
+    @classmethod
+    def _compact_prompt_for_heavy_backend(
+        cls,
+        backend: str,
+        prompt: str,
+        *,
+        aggressive: bool = False,
+    ) -> str:
+        if backend not in cls._HEAVY_BACKENDS:
+            return prompt
+        limits = cls._HEAVY_PROMPT_LIMITS_AGGRESSIVE if aggressive else cls._HEAVY_PROMPT_LIMITS
+        max_chars, head_chars, tail_chars = limits.get(backend, (8000, 5600, 1800))
+        if len(prompt) <= max_chars:
+            return prompt
+        head = prompt[:head_chars].rstrip()
+        tail = prompt[-tail_chars:].lstrip()
+        removed = len(prompt) - len(head) - len(tail)
+        preface = (
+            "Prompt was aggressively compacted after backend overflow.\n"
+            if aggressive else
+            "Prompt was compacted to avoid CLI chunk overflow.\n"
+        )
+        return (
+            preface +
+            "Keep the goal and dependencies consistent with the provided context.\n\n"
+            f"{head}\n\n"
+            f"[... {max(removed, 0)} chars omitted by orchestrator ...]\n\n"
+            f"{tail}"
+        )
 
     def _load_roles(self) -> dict[str, str]:
         try:
@@ -209,6 +301,14 @@ class MultiOrchestrator:
             "unsupported model",
         )):
             return "invalid_model"
+        if any(token in text for token in (
+            "separator is not found",
+            "chunk exceed",
+            "context length",
+            "prompt is too long",
+            "too large",
+        )):
+            return "prompt_overflow"
         if "timed out" in text or "timeout" in text:
             return "timeout"
         if any(token in text for token in (
@@ -323,6 +423,24 @@ class MultiOrchestrator:
                     )
                     sanitized[idx] = replace(agent, model="")
 
+        claude_agent_indices = [i for i, a in enumerate(sanitized) if a.backend == "claude_code_cli"]
+        if claude_agent_indices:
+            default_claude_model = str(cli_settings.get("claude_model", "") or "").strip()
+            if default_claude_model and not self._is_valid_claude_model_id(default_claude_model):
+                cli_settings["claude_model"] = ""
+                warnings.append(
+                    f"Preflight: default Claude model '{default_claude_model}' has invalid format; "
+                    "falling back to Claude CLI default model."
+                )
+            for idx in claude_agent_indices:
+                requested = str(sanitized[idx].model or "").strip()
+                if requested and not self._is_valid_claude_model_id(requested):
+                    warnings.append(
+                        f"Preflight: agent '{sanitized[idx].name}' requested invalid Claude model id "
+                        f"'{requested}'; model override removed."
+                    )
+                    sanitized[idx] = replace(sanitized[idx], model="")
+
         codex_agent_indices = [i for i, a in enumerate(sanitized) if a.backend == "codex_cli"]
         if codex_agent_indices:
             requested_codex_models = {
@@ -374,6 +492,104 @@ class MultiOrchestrator:
                         )
 
         return sanitized, warnings
+
+    async def _preflight_smoke_heavy_agents(
+        self,
+        mode: str,
+        agents: list[AgentSpec],
+        cli_settings: dict[str, Any],
+    ) -> tuple[list[AgentSpec], list[str], list[dict[str, str]]]:
+        """Run a tiny backend/model smoke-check for heavy CLI agents before large runs."""
+        if not self._should_run_heavy_smoke(mode, agents):
+            return agents, [], []
+
+        sanitized = list(agents)
+        warnings: list[str] = []
+        failures: list[dict[str, str]] = []
+        seen_targets: set[tuple[str, str]] = set()
+
+        for agent in sanitized:
+            backend = str(agent.backend or "").strip()
+            if backend not in self._HEAVY_BACKENDS:
+                continue
+            resolved_model = str(agent.model or "").strip()
+            if not resolved_model:
+                cfg_key = "claude_model" if backend == "claude_code_cli" else "codex_model"
+                resolved_model = str(cli_settings.get(cfg_key, "") or "").strip()
+            key = (backend, resolved_model)
+            if key in seen_targets:
+                continue
+            seen_targets.add(key)
+
+            smoke_agent = AgentSpec(
+                id=f"smoke-{backend}",
+                name=f"Smoke {backend}",
+                backend=backend,
+                role="validator",
+                model=resolved_model,
+                timeout=self._smoke_timeout_for_backend(backend),
+            )
+            smoke_prompt = self._build_smoke_prompt(backend, resolved_model)
+            output, meta = await self._execute_agent_with_timeout(
+                smoke_agent, smoke_prompt, cli_settings, retries=1
+            )
+
+            if not self._is_error_meta(meta):
+                if meta.get("used_fallback_model") and resolved_model:
+                    warnings.append(
+                        f"Preflight smoke: backend '{backend}' rejected model '{resolved_model}'; "
+                        "run will use backend default model."
+                    )
+                    cfg_key = "claude_model" if backend == "claude_code_cli" else "codex_model"
+                    if str(cli_settings.get(cfg_key, "") or "").strip() == resolved_model:
+                        cli_settings[cfg_key] = ""
+                    sanitized = [
+                        replace(a, model="")
+                        if a.backend == backend and str(a.model or "").strip() == resolved_model
+                        else a
+                        for a in sanitized
+                    ]
+                continue
+
+            failure_kind = str(meta.get("error_kind", "runtime") or "runtime")
+            failure_message = str(meta.get("error_message", "") or "").strip() or str(output or "").strip()
+            if failure_kind == "invalid_model" and resolved_model:
+                cfg_key = "claude_model" if backend == "claude_code_cli" else "codex_model"
+                if str(cli_settings.get(cfg_key, "") or "").strip() == resolved_model:
+                    cli_settings[cfg_key] = ""
+                sanitized = [
+                    replace(a, model="")
+                    if a.backend == backend and str(a.model or "").strip() == resolved_model
+                    else a
+                    for a in sanitized
+                ]
+                warnings.append(
+                    f"Preflight smoke: backend '{backend}' reported invalid model '{resolved_model}'; "
+                    "retrying with backend default model."
+                )
+                retry_agent = replace(smoke_agent, model="")
+                retry_output, retry_meta = await self._execute_agent_with_timeout(
+                    retry_agent, smoke_prompt, cli_settings, retries=1
+                )
+                if not self._is_error_meta(retry_meta):
+                    continue
+                failure_kind = str(retry_meta.get("error_kind", "runtime") or "runtime")
+                failure_message = (
+                    str(retry_meta.get("error_message", "") or "").strip()
+                    or str(retry_output or "").strip()
+                    or failure_message
+                )
+
+            failures.append(
+                {
+                    "agent": f"Preflight smoke ({backend})",
+                    "backend": backend,
+                    "kind": failure_kind,
+                    "message": failure_message or "smoke check failed",
+                }
+            )
+
+        return sanitized, warnings, failures
 
     def recommend_mode(self, goal: str) -> dict[str, str]:
         """Recommend the best orchestration mode for a given goal.
@@ -918,10 +1134,25 @@ class MultiOrchestrator:
             except (ValueError, TypeError):
                 priority = 3
             # Parse timeout
+            timeout_raw = raw.get("timeout")
             try:
-                timeout = max(0, int(raw.get("timeout", 300)))
+                if timeout_raw is None or (isinstance(timeout_raw, str) and not timeout_raw.strip()):
+                    timeout = self._default_timeout_for_backend(backend)
+                else:
+                    timeout = max(0, int(timeout_raw))
             except (ValueError, TypeError):
-                timeout = 300
+                timeout = self._default_timeout_for_backend(backend)
+            if timeout > 0:
+                timeout_cap = self._max_timeout_for_backend(backend)
+                if timeout > timeout_cap:
+                    logger.warning(
+                        "Agent '%s' timeout %ss exceeds safe limit for %s; capping to %ss.",
+                        name,
+                        timeout,
+                        backend,
+                        timeout_cap,
+                    )
+                    timeout = timeout_cap
             normalized.append(
                 AgentSpec(
                     id=str(raw.get("id") or f"agent-{idx + 1}"),
@@ -966,6 +1197,16 @@ class MultiOrchestrator:
             return
 
         agent_specs, preflight_warnings = await self._preflight_sanitize_agents(agent_specs, cli_cfg)
+        agent_specs, smoke_warnings, smoke_failures = await self._preflight_smoke_heavy_agents(
+            mode, agent_specs, cli_cfg
+        )
+        preflight_warnings.extend(smoke_warnings)
+        if smoke_failures:
+            summary = self._build_failure_report(goal, smoke_failures)
+            for warning in preflight_warnings:
+                yield {"type": "info", "run_id": run_id, "message": warning}
+            yield {"type": "error", "run_id": run_id, "message": summary}
+            return
 
         # Setup cancel event
         cancel_event = asyncio.Event()
@@ -1174,6 +1415,42 @@ class MultiOrchestrator:
             final = outputs.get(last_idx, goal)
         yield {"type": "mode_done", "final_output": final, "steps_count": steps_count}
 
+    def _build_orchestration_prompt(
+        self,
+        *,
+        goal: str,
+        agent: AgentSpec,
+        dependency_context: str,
+        apply_changes: bool,
+    ) -> str:
+        if agent.backend in self._HEAVY_BACKENDS:
+            stage_hint = (
+                "Stage 1/2 (planning only). Focus on decomposition and verification strategy. "
+                "Do not run long commands, do not edit files, and keep output concise."
+            )
+            if apply_changes:
+                stage_hint = (
+                    "Stage 1/2 (analysis before dedicated execution stage). "
+                    "Return only actionable plan items: files, commands, and test checklist."
+                )
+            return (
+                f"Goal:\n{goal}\n\n"
+                f"{dependency_context}"
+                f"{stage_hint}\n\n"
+                "Return:\n"
+                "1) top-priority actions\n"
+                "2) likely files/areas\n"
+                "3) verification commands\n"
+                "4) key risks."
+            )
+
+        return (
+            f"Goal:\n{goal}\n\n"
+            f"{dependency_context}"
+            "Analyze this goal from your role perspective and return an execution-ready contribution: "
+            "concrete fixes, exact files, commands, and verification steps."
+        )
+
     async def _run_orchestration_stream(
         self,
         goal: str,
@@ -1236,11 +1513,11 @@ class MultiOrchestrator:
                     if dep_parts:
                         dep_context = "\n\nContext from dependent agents:\n" + "\n\n".join(dep_parts) + "\n\n"
 
-                prompt = (
-                    f"Goal:\n{goal}\n\n"
-                    f"{dep_context}"
-                    "Analyze this goal from your role perspective and return an execution-ready contribution: "
-                    "concrete fixes, exact files, commands, and verification steps."
+                prompt = self._build_orchestration_prompt(
+                    goal=goal,
+                    agent=agent,
+                    dependency_context=dep_context,
+                    apply_changes=bool(executor),
                 )
                 yield self._make_step_started(idx, total, agent)
                 task = asyncio.create_task(self._execute_agent_with_timeout(agent, prompt, cli_settings))
@@ -1716,9 +1993,12 @@ class MultiOrchestrator:
         attempt = 0
         fallback_retry_pending = bool(agent.model)
         active_agent = agent
+        active_prompt = prompt
         last_error_message = ""
         last_error_kind = "runtime"
         used_model_fallback = False
+        used_prompt_compaction_fallback = False
+        prompt_compaction_retry_pending = agent.backend in self._HEAVY_BACKENDS
 
         while True:
             attempt += 1
@@ -1726,15 +2006,17 @@ class MultiOrchestrator:
                 t0 = time.monotonic()
                 if timeout:
                     output, meta = await asyncio.wait_for(
-                        self._execute_agent(active_agent, prompt, cli_settings),
+                        self._execute_agent(active_agent, active_prompt, cli_settings),
                         timeout=timeout,
                     )
                 else:
-                    output, meta = await self._execute_agent(active_agent, prompt, cli_settings)
+                    output, meta = await self._execute_agent(active_agent, active_prompt, cli_settings)
                 meta["elapsed_s"] = round(time.monotonic() - t0, 2)
                 meta["attempt"] = attempt
                 if used_model_fallback:
                     meta["used_fallback_model"] = True
+                if used_prompt_compaction_fallback:
+                    meta["used_prompt_compaction_fallback"] = True
                 return output, meta
             except asyncio.TimeoutError:
                 last_error_message = f"Agent '{active_agent.name}' timed out after {timeout}s"
@@ -1761,6 +2043,28 @@ class MultiOrchestrator:
                     used_model_fallback = True
                     continue
 
+                if (
+                    last_error_kind == "prompt_overflow"
+                    and prompt_compaction_retry_pending
+                    and active_agent.backend in self._HEAVY_BACKENDS
+                ):
+                    compacted_prompt = self._compact_prompt_for_heavy_backend(
+                        active_agent.backend,
+                        active_prompt,
+                        aggressive=True,
+                    )
+                    prompt_compaction_retry_pending = False
+                    if len(compacted_prompt) < len(active_prompt):
+                        logger.warning(
+                            "Agent '%s' hit prompt overflow; retrying with aggressive prompt compaction (%d -> %d chars).",
+                            active_agent.name,
+                            len(active_prompt),
+                            len(compacted_prompt),
+                        )
+                        active_prompt = compacted_prompt
+                        used_prompt_compaction_fallback = True
+                        continue
+
             if attempt >= max_attempts:
                 break
 
@@ -1776,6 +2080,7 @@ class MultiOrchestrator:
             "error_message": last_error_message or "unknown failure",
             "attempt": attempt,
             "used_fallback_model": used_model_fallback,
+            "used_prompt_compaction_fallback": used_prompt_compaction_fallback,
         }
 
     @staticmethod
@@ -1853,6 +2158,15 @@ class MultiOrchestrator:
         cli_settings: dict[str, Any],
     ) -> tuple[str, dict[str, Any]]:
         backend = agent.backend
+        original_prompt = prompt
+        prompt = self._compact_prompt_for_heavy_backend(backend, prompt)
+        if len(prompt) < len(original_prompt):
+            logger.info(
+                "Compacted prompt for backend '%s' from %d to %d chars",
+                backend,
+                len(original_prompt),
+                len(prompt),
+            )
         role_prompt = self._roles.get(agent.role, "")
         if agent.system_prompt:
             system_prompt = f"{role_prompt}\n\n{agent.system_prompt}".strip()
@@ -1976,6 +2290,14 @@ class MultiOrchestrator:
                 working_dir = ""
 
         full_prompt = prompt if not system_prompt else f"{system_prompt}\n\n{prompt}"
+        original_full_prompt = full_prompt
+        full_prompt = self._compact_prompt_for_heavy_backend("codex_cli", full_prompt)
+        if len(full_prompt) < len(original_full_prompt):
+            logger.info(
+                "Compacted Codex full prompt from %d to %d chars",
+                len(original_full_prompt),
+                len(full_prompt),
+            )
         bridge = CodexBridge(
             model=model,
             sandbox=sandbox,

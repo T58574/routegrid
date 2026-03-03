@@ -38,6 +38,25 @@ window.NexusAPI = (function() {
         return h;
     }
 
+    async function _httpError(resp) {
+        var fallback = 'HTTP ' + resp.status;
+        var detail = fallback;
+        try {
+            var data = await resp.json();
+            if (data && typeof data.detail === 'string' && data.detail.trim()) detail = data.detail.trim();
+            else if (data && typeof data.error === 'string' && data.error.trim()) detail = data.error.trim();
+            else if (data && typeof data.message === 'string' && data.message.trim()) detail = data.message.trim();
+        } catch(_) {
+            try {
+                var text = await resp.text();
+                if (text && text.trim()) detail = text.trim();
+            } catch(_) {}
+        }
+        var err = new Error(detail || fallback);
+        err.status = resp.status;
+        return err;
+    }
+
     function connectChat(opts) {
         _onChunk = opts.onChunk || null;
         _onTool = opts.onTool || null;
@@ -131,13 +150,13 @@ window.NexusAPI = (function() {
         const headers = {};
         if (_token) headers['Authorization'] = 'Bearer ' + _token;
         const resp = await fetch(endpoint, { method: 'POST', headers: headers, body: formData });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 
     async function get(endpoint) {
         const resp = await fetch(endpoint, { headers: _authHeaders() });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 
@@ -147,7 +166,7 @@ window.NexusAPI = (function() {
             headers: _authHeaders(),
             body: body ? JSON.stringify(body) : undefined,
         });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 
@@ -156,7 +175,7 @@ window.NexusAPI = (function() {
             method: 'DELETE',
             headers: _authHeaders(),
         });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 
@@ -166,7 +185,7 @@ window.NexusAPI = (function() {
             headers: _authHeaders(),
             body: body ? JSON.stringify(body) : undefined,
         });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 
@@ -176,7 +195,7 @@ window.NexusAPI = (function() {
             headers: _authHeaders(),
             body: body ? JSON.stringify(body) : undefined,
         });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        if (!resp.ok) throw await _httpError(resp);
         return resp.json();
     }
 

@@ -25,6 +25,7 @@ if (-not (Test-Path ".githooks/pre-push")) {
 Invoke-Git -GitArgs @("config", "--local", "core.hooksPath", ".githooks")
 Invoke-Git -GitArgs @("config", "--local", "nexus.defaultBranch", $DefaultBranch)
 Invoke-Git -GitArgs @("config", "--local", "alias.submit", "!powershell -ExecutionPolicy Bypass -File scripts/submit-pr.ps1")
+Invoke-Git -GitArgs @("config", "--local", "alias.ship", "!powershell -ExecutionPolicy Bypass -File scripts/check-and-push.ps1")
 
 if ([string]::IsNullOrWhiteSpace($Reviewer)) {
     if (Test-Path ".github/CODEOWNERS") {
@@ -52,10 +53,11 @@ if ($gh) {
 
 Write-Host ""
 Write-Host "Collaboration setup completed."
-Write-Host "Use this command after making changes:"
+Write-Host "Use these commands after making changes:"
 Write-Host "  git submit"
+Write-Host "  git ship"
 Write-Host ""
-Write-Host "This will:"
+Write-Host "git submit will:"
 Write-Host "  1) Commit your changes (if needed)"
 Write-Host "  2) Push your current branch"
 Write-Host "  3) Create/update Pull Request to $DefaultBranch"
@@ -64,3 +66,8 @@ if (-not [string]::IsNullOrWhiteSpace($Reviewer)) {
 } else {
     Write-Host "  4) Create PR without explicit reviewer request"
 }
+Write-Host ""
+Write-Host "git ship will:"
+Write-Host "  1) Run quick checks (import + ruff)"
+Write-Host "  2) Commit local changes (if needed)"
+Write-Host "  3) Push current branch directly (with controlled pre-push bypass)"

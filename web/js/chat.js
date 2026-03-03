@@ -158,6 +158,8 @@ window.NexusChat = (function() {
     var _orchestratorViewEl = null;
     var _orchestratorBtn = null;
     var _orchMounted = false;
+    var _checkPushBtn = null;
+    var _checkPushBusy = false;
 
     function render(container) {
         var chatPage = document.createElement('div');
@@ -259,6 +261,13 @@ window.NexusChat = (function() {
         });
         chatContainerHeader.appendChild(_orchestratorBtn);
 
+        _checkPushBtn = document.createElement('button');
+        _checkPushBtn.className = 'chat-logs-toggle-btn chat-check-push-btn';
+        _checkPushBtn.title = 'Запустить проверки, commit и push';
+        _checkPushBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l5 5L20 7"/></svg> <span class="chat-check-push-label">Проверить и запушить</span>';
+        _checkPushBtn.addEventListener('click', _runCheckAndPush);
+        chatContainerHeader.appendChild(_checkPushBtn);
+
         var debugBtn = document.createElement('button');
         debugBtn.className = 'chat-logs-toggle-btn chat-debug-btn';
         debugBtn.title = 'Open diagnostics page';
@@ -327,6 +336,7 @@ window.NexusChat = (function() {
         if (window.NexusOrchestrator && typeof NexusOrchestrator.setSessionContext === 'function') {
             NexusOrchestrator.setSessionContext(_currentSessionId || '');
         }
+        _setCheckPushButtonState();
         _inputEl.focus();
     }
 
@@ -481,6 +491,39 @@ window.NexusChat = (function() {
         NexusAPI.sendMessage(text, _currentSessionId);
     }
 
+    async function _runCheckAndPush() {
+        if (_checkPushBusy) return;
+        if (_isStreaming) {
+            if (window.NexusApp && typeof NexusApp.showToast === 'function') {
+                NexusApp.showToast('Дождитесь завершения текущего ответа');
+            }
+            return;
+        }
+        if (!window.confirm('Запустить проверку, commit и push текущей ветки?')) return;
+
+        _checkPushBusy = true;
+        _setCheckPushButtonState();
+        _addSystemReport('Запускаю проверку ядра безопасности, commit и push...');
+
+        try {
+            var result = await NexusAPI.post('/api/git/check-and-push', {});
+            var reportText = (result && result.report) ? result.report : 'OK: check and push completed';
+            _addSystemReport(reportText);
+            if (window.NexusApp && typeof NexusApp.showToast === 'function') {
+                NexusApp.showToast('Проверка и push выполнены');
+            }
+        } catch (err) {
+            var message = (err && err.message) ? err.message : 'Не удалось выполнить check/push';
+            _addSystemReport('Ошибка: ' + message, true);
+            if (window.NexusApp && typeof NexusApp.showToast === 'function') {
+                NexusApp.showToast('Проверка/push завершились с ошибкой');
+            }
+        } finally {
+            _checkPushBusy = false;
+            _setCheckPushButtonState();
+        }
+    }
+
     function _sendImageMessage(caption) {
         var file = _pendingImage;
         var displayCaption = caption || 'зображение';
@@ -561,6 +604,25 @@ window.NexusChat = (function() {
         _messagesEl.appendChild(msg);
         _scrollToBottom();
         return msg;
+    }
+
+    function _addSystemReport(text, isError) {
+        var msg = _addBotBubble();
+        msg.classList.add('chat-system-report');
+        if (isError) msg.classList.add('chat-system-report-error');
+        msg.textContent = text;
+        _scrollToBottom();
+    }
+
+    function _setCheckPushButtonState() {
+        if (!_checkPushBtn) return;
+        var disabled = _checkPushBusy || _isStreaming;
+        _checkPushBtn.disabled = disabled;
+        _checkPushBtn.classList.toggle('busy', _checkPushBusy);
+        var label = _checkPushBtn.querySelector('.chat-check-push-label');
+        if (label) {
+            label.textContent = _checkPushBusy ? 'Проверка...' : 'Проверить и запушить';
+        }
     }
 
     function _getOrCreateAgentResponse() {
@@ -1273,6 +1335,7 @@ window.NexusChat = (function() {
         } else {
             _sendBtn.disabled = false;
         }
+        _setCheckPushButtonState();
     }
 
     function _scrollToBottom() {

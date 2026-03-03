@@ -1,8 +1,10 @@
 import json
 import logging
 import math
+import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import yaml
 
@@ -16,12 +18,64 @@ _FRUSTRATION_EN = ["broken", "wtf", "damn", "not working", "failed again", "why 
 _CELEBRATION = ["получилось", "работает!", "круто", "отлично", "nice", "perfect", "awesome", "наконец"]
 _URGENCY = ["срочно", "быстро", "asap", "urgent", "скорее"]
 
+# Required top-level sections for SOUL v2 validation
+_REQUIRED_SECTIONS_V2 = [
+    "mission", "identity", "core_principles", "communication",
+    "boundaries", "self_evolution",
+]
+
+
+class SoulValidationError(Exception):
+    """Raised when SOUL.yaml fails structural validation."""
+
 
 @dataclass
 class SentimentResult:
     valence: float = 0.0   # -1 to +1
     arousal: float = 0.0   # 0 to 1
     signals: list[str] = field(default_factory=list)
+
+
+def validate_soul_config(config: dict) -> None:
+    """Validate SOUL.yaml v2 structure. Raises SoulValidationError on problems."""
+    if not isinstance(config, dict):
+        raise SoulValidationError("SOUL config must be a YAML mapping")
+
+    version = config.get("version")
+    if version is None:
+        raise SoulValidationError("Missing 'version' field")
+
+    if version >= 2:
+        for section in _REQUIRED_SECTIONS_V2:
+            if section not in config:
+                raise SoulValidationError(f"Missing required section: '{section}'")
+
+        # Validate identity structure
+        identity = config.get("identity", {})
+        if not isinstance(identity, dict):
+            raise SoulValidationError("'identity' must be a mapping")
+        for key in ("name", "role", "core_trait"):
+            if key not in identity:
+                raise SoulValidationError(f"'identity' missing required key: '{key}'")
+
+        # Validate core_principles is a list with priority ordering
+        principles = config.get("core_principles", [])
+        if not isinstance(principles, list) or len(principles) == 0:
+            raise SoulValidationError("'core_principles' must be a non-empty list")
+
+        # Validate communication params are floats in [0, 1]
+        comm = config.get("communication", {})
+        for param in ("formality", "verbosity", "humor", "empathy", "directness"):
+            val = comm.get(param)
+            if val is not None and not (0.0 <= float(val) <= 1.0):
+                raise SoulValidationError(f"communication.{param} must be in [0.0, 1.0], got {val}")
+
+        # Validate self_evolution has reflection_schedule
+        evolution = config.get("self_evolution", {})
+        if isinstance(evolution, dict) and "reflection_schedule" not in evolution:
+            raise SoulValidationError("'self_evolution' missing 'reflection_schedule'")
+
+    logger.info("SOUL v%s validation passed", version)
 
 
 class SoulEngine:
@@ -31,15 +85,27 @@ class SoulEngine:
         self._soul_config: dict = {}
         self._relationship: dict = {}
         self._mood_trend: float = 3.0
+        self._version: int = 1
 
     async def initialize(self):
         import asyncio
 
-        def _read_yaml():
+        def _read_and_validate():
             with open(self._soul_yaml_path, "r", encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
+                config = yaml.safe_load(f) or {}
+            validate_soul_config(config)
+            return config
 
-        self._soul_config = await asyncio.to_thread(_read_yaml)
+        try:
+            self._soul_config = await asyncio.to_thread(_read_and_validate)
+        except SoulValidationError as e:
+            logger.error("Invalid SOUL.yaml: %s", e)
+            raise
+        except Exception as e:
+            logger.error("Failed to load SOUL.yaml: %s", e)
+            raise
+
+        self._version = self._soul_config.get("version", 1)
 
         db = await self._db_factory()
         try:
@@ -54,8 +120,16 @@ class SoulEngine:
             await db.close()
 
         self._mood_trend = await self.get_mood_trend(days=3)
-        logger.info("SoulEngine initialized, mood_trend=%.2f, familiarity=%.3f",
-                    self._mood_trend, self._relationship.get("familiarity", 0.0))
+        logger.info("SoulEngine initialized (v%d), mood_trend=%.2f, familiarity=%.3f",
+                    self._version, self._mood_trend, self._relationship.get("familiarity", 0.0))
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    @property
+    def config(self) -> dict:
+        return self._soul_config
 
     def detect_sentiment(self, message: str, recent_msgs: list = None) -> SentimentResult:
         text = message.lower()
@@ -97,39 +171,91 @@ class SoulEngine:
         return SentimentResult(valence=valence, arousal=arousal, signals=signals)
 
     def render_soul_block(self, sentiment: SentimentResult | None = None) -> str:
+        """Render soul context block for system prompt injection. Supports v1 and v2."""
         identity = self._soul_config.get("identity", {})
-        values = self._soul_config.get("values", [])
         comm = self._soul_config.get("communication", {})
         self_notes = self._soul_config.get("self_notes", [])
         familiarity = self._relationship.get("familiarity", 0.0)
 
         lines = ["<soul>"]
-        lines.append(f"Identity: {identity.get('name', 'NEXUS')} — {identity.get('core_trait', '')}")
 
-        if values:
-            val_parts = []
-            for v in values[:3]:
-                if isinstance(v, dict):
-                    val_parts.append(list(v.keys())[0])
-            if val_parts:
-                lines.append(f"Values: {', '.join(val_parts)}")
+        # Identity line — v2 includes archetype
+        archetype = identity.get("archetype", "")
+        core_trait = identity.get("core_trait", "")
+        name = identity.get("name", "NEXUS")
+        lines.append(f"Identity: {name} — {core_trait}")
+        if archetype and self._version >= 2:
+            lines.append(f"Archetype: {archetype}")
 
+        # Core principles (v2) or values (v1)
+        if self._version >= 2:
+            principles = self._soul_config.get("core_principles", [])
+            if principles:
+                principle_parts = []
+                for p in sorted(principles, key=lambda x: x.get("priority", 99))[:4]:
+                    principle_parts.append(p.get("name", ""))
+                lines.append(f"Principles: {', '.join(principle_parts)}")
+        else:
+            values = self._soul_config.get("values", [])
+            if values:
+                val_parts = []
+                for v in values[:3]:
+                    if isinstance(v, dict):
+                        val_parts.append(list(v.keys())[0])
+                if val_parts:
+                    lines.append(f"Values: {', '.join(val_parts)}")
+
+        # Communication style — rendered from v2 numeric params
         style_parts = []
         if comm.get("directness", 0) > 0.7:
             style_parts.append("direct")
-        if comm.get("verbosity", 1) < 0.5:
+        if comm.get("verbosity", 1) < 0.3:
+            style_parts.append("ultra-concise")
+        elif comm.get("verbosity", 1) < 0.5:
             style_parts.append("concise")
         if comm.get("humor", 0) > 0.3:
             style_parts.append("dry wit")
+        elif comm.get("humor", 0) > 0.1:
+            style_parts.append("subtle humor")
+        if comm.get("formality", 0) > 0.7:
+            style_parts.append("formal")
+        if comm.get("empathy", 0) > 0.4:
+            style_parts.append("empathetic")
         if style_parts:
             lines.append(f"Style: {', '.join(style_parts)}")
 
+        # Working philosophy (v2) — ReAct loop rule
+        if self._version >= 2:
+            philosophy = self._soul_config.get("working_philosophy", {})
+            rule = philosophy.get("rule", "")
+            if rule:
+                lines.append(f"Rule: {rule}")
+
+        # Language directive
+        lang = comm.get("language", "")
+        if lang:
+            lines.append(f"Language: {lang}")
+
+        # Boundaries (v2)
+        if self._version >= 2:
+            boundaries = self._soul_config.get("boundaries", [])
+            if boundaries:
+                boundary_str = "; ".join(b[:80] for b in boundaries[:4] if isinstance(b, str))
+                lines.append(f"Boundaries: {boundary_str}")
+
+        # Safety confirmation protocol (v2)
+        if self._version >= 2:
+            safety = self._soul_config.get("safety_confirmation_protocol", [])
+            if safety:
+                lines.append(f"<safety>{safety[0]}</safety>")
+
+        # Self notes
         if self_notes:
-            # Sanitize notes to prevent prompt injection via reflection output
             safe_notes = [n.replace("<", "").replace(">", "")[:200] for n in self_notes[-3:] if isinstance(n, str)]
             if safe_notes:
                 lines.append(f"Notes: {'; '.join(safe_notes)}")
 
+        # Tone adaptation from sentiment
         if sentiment is not None:
             tone_hint = ""
             if sentiment.valence < -0.3:
@@ -144,6 +270,7 @@ class SoulEngine:
             if tone_hint:
                 lines.append(f"<tone>{tone_hint}</tone>")
 
+        # Relationship context
         if familiarity > 0.3:
             trust = self._relationship.get("trust_level", 0.5)
             msgs = self._relationship.get("total_messages", 0)
@@ -220,10 +347,35 @@ class SoulEngine:
         finally:
             await db.close()
 
+    def should_reflect(self, interval_days: int = 7) -> bool:
+        """Check if enough time has passed since last reflection (v2: 7 days)."""
+        last = self._soul_config.get("last_reflection")
+        if not last:
+            return True
+        try:
+            last_dt = datetime.fromisoformat(last)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            return datetime.now(timezone.utc) - last_dt > timedelta(days=interval_days)
+        except (ValueError, TypeError):
+            return True
+
     async def reflect(self, router, day_summary: dict) -> list[str]:
+        # v2: Include working philosophy and boundaries in reflection prompt
+        extra_context = ""
+        if self._version >= 2:
+            boundaries = self._soul_config.get("boundaries", [])
+            philosophy = self._soul_config.get("working_philosophy", {})
+            extra_context = (
+                f"\nSOUL boundaries: {'; '.join(boundaries[:4])}\n"
+                f"Working rule: {philosophy.get('rule', '')}\n"
+                "Check if actual behavior aligns with these constraints. "
+                "Flag any mismatches.\n"
+            )
+
         prompt = (
-            "You are NEXUS performing nightly self-reflection. "
-            "Review the day's stats and generate 1-3 concise observations about patterns, "
+            "You are NEXUS performing self-reflection. "
+            "Review the stats and generate 1-3 concise observations about patterns, "
             "improvements, or user needs. Be specific, not generic. "
             "Format: one observation per line, no bullet points.\n\n"
             f"Day stats:\n"
@@ -232,6 +384,7 @@ class SoulEngine:
             f"- Tools used: {', '.join(day_summary.get('tool_usage', []))}\n"
             f"- Mood trend: {day_summary.get('mood_trend', 3.0):.1f}/5\n"
             f"- Errors: {day_summary.get('errors', 0)}\n"
+            f"{extra_context}"
         )
 
         if not router:
@@ -282,6 +435,43 @@ class SoulEngine:
 
         import asyncio
         self._soul_config = await asyncio.to_thread(_write_yaml)
+
+    def backup_soul(self) -> str:
+        """Create a timestamped backup of the current soul.yaml. Returns backup path."""
+        src = Path(self._soul_yaml_path)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_path = src.parent / f"soul_backup_{ts}.yaml"
+        shutil.copy2(src, backup_path)
+        logger.info("Soul backup created: %s", backup_path)
+        return str(backup_path)
+
+    def rollback_soul(self, backup_path: str) -> None:
+        """Restore soul.yaml from a backup file."""
+        shutil.copy2(backup_path, self._soul_yaml_path)
+        with open(self._soul_yaml_path, "r", encoding="utf-8") as f:
+            self._soul_config = yaml.safe_load(f) or {}
+        self._version = self._soul_config.get("version", 1)
+        logger.info("Soul rolled back from: %s", backup_path)
+
+    def get_communication_params(self) -> dict:
+        """Return current communication parameters for prompt template injection."""
+        comm = self._soul_config.get("communication", {})
+        return {
+            "formality": comm.get("formality", 0.6),
+            "verbosity": comm.get("verbosity", 0.3),
+            "humor": comm.get("humor", 0.4),
+            "empathy": comm.get("empathy", 0.5),
+            "directness": comm.get("directness", 0.9),
+            "language": comm.get("language", "Russian for user-facing, English for internal"),
+        }
+
+    def get_safety_protocol(self) -> list[str]:
+        """Return safety confirmation protocol rules (v2)."""
+        return self._soul_config.get("safety_confirmation_protocol", [])
+
+    def get_proactive_config(self) -> dict:
+        """Return proactive symbiont configuration (v2)."""
+        return self._soul_config.get("proactive_symbiont", {})
 
     def get_briefing_mood_hint(self) -> str:
         if self._mood_trend < 2.5:

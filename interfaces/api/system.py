@@ -1,9 +1,36 @@
+import asyncio
+import json
 import os
+import subprocess
 
 from fastapi import Depends, HTTPException, Query
 
 
+_JSON_START_MARKER = "__NEXUS_JSON_START__"
+_JSON_END_MARKER = "__NEXUS_JSON_END__"
+
+
+def _extract_json_payload(stdout_text: str) -> dict | None:
+    start_idx = stdout_text.find(_JSON_START_MARKER)
+    if start_idx < 0:
+        return None
+    start_idx += len(_JSON_START_MARKER)
+    end_idx = stdout_text.find(_JSON_END_MARKER, start_idx)
+    if end_idx < 0:
+        return None
+    raw_payload = stdout_text[start_idx:end_idx].strip()
+    if not raw_payload:
+        return None
+    try:
+        payload = json.loads(raw_payload)
+        return payload if isinstance(payload, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
 def register_system_routes(app, auth_dep):
+    git_push_lock = asyncio.Lock()
+
     @app.post("/api/nexus-md/refresh", dependencies=[Depends(auth_dep)])
     async def refresh_nexus_md():
         ctx = app.state.orchestrator.context
@@ -57,8 +84,6 @@ def register_system_routes(app, auth_dep):
 
     @app.post("/api/workspace/browse", dependencies=[Depends(auth_dep)])
     async def browse_workspace():
-        import asyncio
-
         def _pick_folder() -> str:
             import tkinter as tk
             from tkinter import filedialog
@@ -74,6 +99,57 @@ def register_system_routes(app, auth_dep):
         if not path:
             return {"path": ""}
         return {"path": os.path.normpath(path)}
+
+    @app.post("/api/git/check-and-push", dependencies=[Depends(auth_dep)])
+    async def git_check_and_push(body: dict | None = None):
+        message = str((body or {}).get("message", "")).strip()
+        if len(message) > 200:
+            raise HTTPException(status_code=400, detail="Commit message is too long")
+
+        if git_push_lock.locked():
+            raise HTTPException(
+                status_code=409,
+                detail="Git check/push is already running. Wait for it to finish.",
+            )
+
+        project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        script_path = os.path.join(project_root, "scripts", "check-and-push.ps1")
+        if not os.path.isfile(script_path):
+            raise HTTPException(status_code=500, detail="check-and-push script not found")
+
+        cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File", script_path, "-Json"]
+        if message:
+            cmd.extend(["-Message", message])
+
+        async with git_push_lock:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=project_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            stdout_raw, stderr_raw = await proc.communicate()
+
+        stdout_text = (stdout_raw or b"").decode("utf-8", errors="replace")
+        stderr_text = (stderr_raw or b"").decode("utf-8", errors="replace")
+        payload = _extract_json_payload(stdout_text)
+
+        if proc.returncode != 0:
+            detail = ""
+            if payload and isinstance(payload.get("report"), str):
+                detail = payload["report"]
+            if not detail and stderr_text.strip():
+                detail = stderr_text.strip().splitlines()[-1]
+            if not detail and stdout_text.strip():
+                detail = stdout_text.strip().splitlines()[-1]
+            if not detail:
+                detail = "Security check / commit / push failed"
+            raise HTTPException(status_code=500, detail=detail)
+
+        if not payload:
+            raise HTTPException(status_code=500, detail="Failed to parse script report")
+
+        return payload
 
     @app.get("/api/hooks", dependencies=[Depends(auth_dep)])
     async def get_hooks():

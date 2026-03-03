@@ -46,9 +46,14 @@ Then use:
 ```bash
 git checkout -b feat/some-change
 git submit
+# or direct verified push of current branch
+git ship
 ```
 
-This creates/updates a Pull Request and requests owner review automatically.
+`git submit` creates/updates a Pull Request and requests owner review automatically.
+`git ship` runs quick checks, commits local changes (if needed), and pushes current branch directly.
+
+In Web UI chat there is also a button `Проверить и запушить` that runs the same verified check/commit/push flow and returns a short report.
 
 ## Requirements
 

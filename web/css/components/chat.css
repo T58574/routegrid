@@ -56,10 +56,33 @@
     background: var(--bg-hover, rgba(255,255,255,0.06));
     border-color: var(--border, rgba(255,255,255,0.06));
 }
+.chat-logs-toggle-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
 .chat-logs-toggle-btn.active {
     color: var(--accent-primary, #61afef);
     background: rgba(97,175,239,0.1);
     border-color: rgba(97,175,239,0.3);
+}
+
+.chat-check-push-btn {
+    margin-left: 6px;
+    color: var(--accent, #00e5c8);
+    border-color: rgba(0, 229, 200, 0.25);
+    background: rgba(0, 229, 200, 0.08);
+}
+
+.chat-check-push-btn:hover {
+    color: var(--accent, #00e5c8);
+    border-color: rgba(0, 229, 200, 0.45);
+    background: rgba(0, 229, 200, 0.12);
+}
+
+.chat-check-push-btn.busy {
+    border-color: rgba(240, 160, 48, 0.45);
+    color: var(--yellow);
+    background: rgba(240, 160, 48, 0.12);
 }
 
 .chat-debug-btn {
@@ -113,6 +136,20 @@
     border-bottom-left-radius: var(--radius-xs);
     backdrop-filter: blur(12px);
     box-shadow: var(--shadow-card);
+}
+
+.chat-system-report {
+    max-width: 88%;
+    white-space: pre-wrap;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    border-left: 3px solid rgba(0, 229, 200, 0.35);
+}
+
+.chat-system-report-error {
+    border-left-color: rgba(255, 68, 102, 0.5);
+    color: #ff8097;
 }
 
 .message.bot p,

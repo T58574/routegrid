@@ -22,7 +22,7 @@
 - `cli/` — Rich CLI, startup display, setup commands
 - `scheduler/` — APScheduler jobs
 - `.github/` — PR checks CI, CODEOWNERS, PR template, auto-merge workflow
-- `scripts/` — collaboration helpers (`setup-collab.ps1`, `submit-pr.ps1`)
+- `scripts/` — collaboration helpers (`setup-collab.ps1`, `submit-pr.ps1`, `check-and-push.ps1`)
 - `.githooks/` — local git safety hooks (blocks direct push to main/master)
 
 ## Rules
@@ -52,7 +52,14 @@
 - Sub-agent: own messages, shared router+tools, Semaphore(3), max 5 rounds, 120s timeout
 - Self-correction: 3/session, 2 retries/tool. Context: summarize >30 msgs or >12K tokens.
 - Multi-Orchestrator preflight sanitizes agent model/provider overrides before run and emits warnings.
-- Invalid model IDs auto-fallback once to backend default model (Codex/provider_api paths).
+- Model ID checks now cover `provider_api`, `codex_cli`, and `claude_code_cli` (format + availability where possible).
+- For large graphs (`>1` agent), heavy backends (`claude_code_cli`/`codex_cli`) run a 1-agent smoke check per backend/model pair before full execution.
+- Heavy-agent smoke failures now fail fast with deterministic diagnostics instead of waiting for full-graph timeouts.
+- Backend-aware default timeouts: `provider_api=150s`, `claude_code_cli=180s`, `codex_cli=180s` (unless agent timeout explicitly set).
+- Heavy backend prompts are compacted/staged when context becomes too large (reduces chunk/separator overflow failures).
+- `codex_cli` compacts the **full** payload (`system_prompt + task prompt`) before CLI call using stricter backend-specific limits.
+- On heavy-backend `prompt_overflow` errors, orchestrator retries once with aggressive prompt compaction before failing the agent.
+- Per-agent timeout safety cap now applies during normalization: `provider_api<=300s`, `claude_code_cli<=240s`, `codex_cli<=180s`.
 - If all agents fail, synthesis is skipped and a deterministic failure report is returned (no fabricated plan).
 - Web Orchestrator UI shows 3 interactive "next-step commands" generated from final report text (failure/partial/success aware).
 - Web Orchestrator history includes status filters (`all/completed/failed/cancelled/running`) for fast diagnostics lookup.
@@ -143,6 +150,7 @@
 - CODEOWNERS at `.github/CODEOWNERS` for owner-gated approvals.
 - Owner alert workflow in `.github/workflows/pr-owner-alert.yml`.
 - One-time collaborator setup: `powershell -ExecutionPolicy Bypass -File scripts/setup-collab.ps1`.
+- Direct verified push shortcut: `git ship` (`scripts/check-and-push.ps1`) or chat button `Проверить и запушить`.
 
 ### Database (SQLite — data/nexus.db)
 - Core: messages, notes, reminders, sessions, users

@@ -27,6 +27,8 @@
     .chat-wrapper { border-radius: var(--radius-sm); }
     .sessions-panel { display: none; }
     .chat-container { border-radius: var(--radius-sm); }
+    .chat-check-push-btn .chat-check-push-label { display: none; }
+    .chat-check-push-btn { padding: 4px 8px; }
 
     /* Activity log — hidden on mobile */
     .activity-log-panel { display: none !important; }
