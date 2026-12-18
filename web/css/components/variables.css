@@ -1,0 +1,102 @@
+/** @file variables.css | Design tokens: colors, spacing, fonts, z-index, transitions
+ *  @screen all
+ *  @selectors :root
+ */
+
+/* ── CSS Variables — Dark Monochrome ──────────────────────────── */
+:root {
+    --bg-primary: #040405;
+    --bg-secondary: #08080c;
+    --bg-card: rgba(14, 14, 18, 0.72);
+    --bg-card-hover: rgba(20, 20, 26, 0.85);
+    --bg-card-solid: #0c0c11;
+
+    /* glass стал чище и “дороже” */
+    --bg-glass: rgba(255, 255, 255, 0.025);
+    --bg-glass-hover: rgba(255, 255, 255, 0.065);
+
+    /* границы стали мягче */
+    --border: rgba(255, 255, 255, 0.055);
+    --border-hover: rgba(255, 255, 255, 0.14);
+
+    /* ВАЖНО: теперь это можно использовать под градиент */
+    --border-accent: rgba(180, 200, 255, 0.18);
+
+    /* ── ACCENT ───────────────────── */
+
+    /* базовый остаётся белым */
+    --accent: #ffffff;
+
+    /* glow стал “AI”, а не серым */
+    --accent-glow: rgba(120, 180, 255, 0.18);
+
+    /* dim теперь холодный */
+    --accent-dim: rgba(180, 190, 255, 0.5);
+
+    /* ── STATUS ───────────────────── */
+
+    --red: #ff4d6d;
+    --red-glow: rgba(255, 77, 109, 0.18);
+
+    /* ключевой момент: green → не зелёный, а cyber */
+    --green: #7df0ff;
+
+    --yellow: #ffc857;
+    --accent-warm: #ffc857;
+
+    /* deprecated оставляем */
+    --purple: var(--accent);
+    --purple-glow: rgba(120, 180, 255, 0.2);
+
+    /* текст стал чище */
+    --text-primary: #f2f2f2;
+    --text-secondary: #9a9aa0;
+    --text-muted: #5c5c62;
+
+    --radius-xs: 4px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-pill: 20px;
+
+    /* глубже тени */
+    --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.6);
+
+    /* glow теперь реально виден */
+    --shadow-glow-accent: 
+        0 0 20px rgba(255, 255, 255, 0.06),
+        0 0 40px rgba(120, 180, 255, 0.08);
+
+    --shadow-glow-purple: none;
+
+    /* spacing / fonts без изменений */
+
+    --space-xs: 4px;
+    --space-sm: 8px;
+    --space-md: 16px;
+    --space-lg: 24px;
+    --space-xl: 32px;
+    --space-2xl: 48px;
+
+    --font-xxs: 0.6rem;
+    --font-xs: 0.65rem;
+    --font-sm: 0.78rem;
+    --font-base: 0.875rem;
+    --font-lg: 1rem;
+    --font-xl: 1.2rem;
+    --font-2xl: 1.5rem;
+
+    --transition-fast: 0.15s ease;
+    --transition-base: 0.2s ease;
+    --transition-slow: 0.3s ease;
+
+    --z-header: 100;
+    --z-footer: 110;
+    --z-modal: 150;
+    --z-toast: 200;
+
+    /* shell стал чуть прозрачнее → глубина */
+    --bg-header: rgba(10, 10, 14, 0.82);
+    --bg-footer: rgba(10, 10, 14, 0.9);
+    --bg-overlay: rgba(0, 0, 0, 0.72);
+}

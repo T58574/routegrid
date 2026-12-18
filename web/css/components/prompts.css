@@ -1,0 +1,158 @@
+/** @file prompts.css | Prompt CRUD cards, inline editor
+ *  @screen hub
+ *  @module NexusPrompts | prompts.js
+ *  @selectors .prompts-*, .prompt-*, .btn-add-prompt, .new-prompt-*
+ */
+
+/* ── Prompts ──────────────────────────────────────────────────── */
+.prompts-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0 20px 12px;
+}
+
+.btn-add-prompt {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--accent);
+    border-radius: 6px;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-family: inherit;
+    transition: background var(--transition-base), box-shadow var(--transition-base);
+}
+
+.btn-add-prompt:hover {
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* ── Grid ─────────────────────────────────────────────────────── */
+.prompts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    padding: 0 20px;
+}
+
+/* ── Card ─────────────────────────────────────────────────────── */
+.prompt-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    cursor: pointer;
+    transition: border-color var(--transition-base), box-shadow var(--transition-base);
+    backdrop-filter: blur(var(--blur));
+}
+
+.prompt-card:hover {
+    border-color: var(--border-hover);
+    box-shadow: var(--shadow-card);
+}
+
+.prompt-card.prompt-inactive { opacity: 0.5; }
+
+.prompt-card.new-prompt-card {
+    border-color: var(--border-accent);
+    box-shadow: 0 0 12px var(--accent-glow);
+    cursor: default;
+}
+
+/* ── Card header ──────────────────────────────────────────────── */
+.prompt-card-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.prompt-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    flex: 1;
+    color: var(--text-primary);
+}
+
+.prompt-role-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    flex-shrink: 0;
+}
+
+.prompt-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.prompt-improve-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 1rem;
+    opacity: 0.6;
+    padding: 2px;
+    line-height: 1;
+    transition: opacity var(--transition-base);
+}
+
+.prompt-improve-btn:hover { opacity: 1; }
+
+.prompt-delete-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 1.1rem;
+    padding: 0 2px;
+    line-height: 1;
+    transition: color var(--transition-base);
+}
+
+.prompt-delete-btn:hover { color: var(--red); }
+
+/* ── Preview ──────────────────────────────────────────────────── */
+.prompt-preview {
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ── Inline editor ────────────────────────────────────────────── */
+.prompt-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.prompt-editor.hidden { display: none; }
+
+/* Base input styles inherited from crud.css — overrides only */
+.prompt-edit-name { font-weight: 500; }
+.prompt-edit-role { width: auto; max-width: 140px; }
+.prompt-edit-textarea { min-height: 120px; resize: vertical; }
+
+/* Button styles inherited from crud.css (.btn-save-prompt, .btn-cancel-prompt) */
+.new-prompt-btns {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+}

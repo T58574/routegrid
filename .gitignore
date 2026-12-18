@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Environment
+.env
+venv/
+.venv/
+
+# Database
+data/nexus.db
+data/nexus.db-wal
+data/nexus.db-shm
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Claude Code
+.claude/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+nul
+
+# Logs
+logs/
+
+# Caches
+.pytest_cache/
+.ruff_cache/
+
+# Misc artifacts
+=*
+
+data/mcp_servers.yaml
+_test_hex.txt
+.gitignore

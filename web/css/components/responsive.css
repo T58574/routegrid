@@ -1,0 +1,74 @@
+﻿/** @file responsive.css | Mobile breakpoints, responsive overrides
+ *  @screen all
+ *  @module (global)
+ *  @selectors @media
+ */
+/* в”Ђв”Ђ Responsive в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ */
+@media (max-width: 768px) {
+    .menu-btn { display: flex !important; }
+
+    .message { max-width: 90%; }
+
+    .cards-grid { grid-template-columns: 1fr; }
+
+    .mode-selector { gap: 1px; }
+
+    .mode-btn {
+        padding: 5px 10px;
+        font-size: 0.72rem;
+    }
+
+    .chat-mode-row {
+        padding: 4px 8px;
+    }
+
+    .chat-model-picker {
+        width: 100%;
+        max-width: none;
+        padding: 4px 8px;
+        gap: 6px;
+    }
+
+    .chat-model-label {
+        font-size: 11px;
+    }
+
+    .chat-model-select {
+        min-width: 0;
+        width: 100%;
+        max-width: none;
+        font-size: 11px;
+    }
+
+    .chat-model-indicator {
+        display: none;
+    }
+
+    .header-bar {
+        padding: 0 12px;
+        height: 42px;
+    }
+
+    .logo {
+        font-size: 0.95rem;
+        letter-spacing: 4px;
+    }
+
+    .section-title { font-size: 1.1rem; }
+
+    .tool-chip span { display: none; }
+    .tool-chip { padding: 6px 8px; }
+    .volume-slider { width: 50px; }
+    .media-controls { gap: 2px; padding: 2px 4px; }
+
+    .header-toolbar { padding: 4px 12px 8px; }
+
+    /* Chat glassmorphism layout вЂ” mobile */
+    .chat-page { padding: 8px; }
+    .chat-wrapper { border-radius: var(--radius-sm); }
+    .sessions-panel { display: none; }
+    .chat-container { border-radius: var(--radius-sm); }
+    .chat-check-push-btn .chat-check-push-label { display: none; }
+    .chat-check-push-btn { padding: 4px 8px; }
+
+}

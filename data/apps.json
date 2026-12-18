@@ -1,0 +1,2296 @@
+[
+  {
+    "name": "Notepad",
+    "id": "notepad",
+    "aliases": [
+      "notepad",
+      "блокнот",
+      "нотпад",
+      "текстовый редактор"
+    ],
+    "category": "system",
+    "executable": "notepad.exe",
+    "launch_cmd": "start notepad",
+    "process_name": "notepad.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\notepad.exe",
+      "C:\\Windows\\notepad.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Calculator",
+    "id": "calculator",
+    "aliases": [
+      "calculator",
+      "calc",
+      "калькулятор",
+      "калк"
+    ],
+    "category": "system",
+    "executable": "calc.exe",
+    "launch_cmd": "start calc",
+    "process_name": "CalculatorApp.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\calc.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "File Explorer",
+    "id": "explorer",
+    "aliases": [
+      "explorer",
+      "file explorer",
+      "проводник",
+      "мой компьютер",
+      "эксплорер"
+    ],
+    "category": "system",
+    "executable": "explorer.exe",
+    "launch_cmd": "start explorer",
+    "process_name": "explorer.exe",
+    "default_paths": [
+      "C:\\Windows\\explorer.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "open_folder": "{folderpath}",
+      "select_file": "/select,{filepath}"
+    }
+  },
+  {
+    "name": "Task Manager",
+    "id": "taskmgr",
+    "aliases": [
+      "task manager",
+      "taskmgr",
+      "диспетчер задач",
+      "таск менеджер",
+      "диспетчер"
+    ],
+    "category": "system",
+    "executable": "Taskmgr.exe",
+    "launch_cmd": "start Taskmgr",
+    "process_name": "Taskmgr.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\Taskmgr.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Settings",
+    "id": "settings",
+    "aliases": [
+      "settings",
+      "настройки",
+      "параметры",
+      "параметры windows"
+    ],
+    "category": "system",
+    "executable": "SystemSettings.exe",
+    "launch_cmd": "start ms-settings:",
+    "process_name": "SystemSettings.exe",
+    "default_paths": [
+      "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "display": "ms-settings:display",
+      "sound": "ms-settings:sound",
+      "network": "ms-settings:network",
+      "apps": "ms-settings:appsfeatures",
+      "bluetooth": "ms-settings:bluetooth",
+      "windowsupdate": "ms-settings:windowsupdate"
+    }
+  },
+  {
+    "name": "Control Panel",
+    "id": "control_panel",
+    "aliases": [
+      "control panel",
+      "панель управления",
+      "контрол панел"
+    ],
+    "category": "system",
+    "executable": "control.exe",
+    "launch_cmd": "start control",
+    "process_name": "control.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\control.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "programs": "appwiz.cpl",
+      "network": "ncpa.cpl",
+      "firewall": "firewall.cpl"
+    }
+  },
+  {
+    "name": "Command Prompt",
+    "id": "cmd",
+    "aliases": [
+      "cmd",
+      "command prompt",
+      "командная строка",
+      "консоль",
+      "cmd.exe",
+      "комстрока"
+    ],
+    "category": "system",
+    "executable": "cmd.exe",
+    "launch_cmd": "start cmd",
+    "process_name": "cmd.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\cmd.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "run_command": "/c {command}",
+      "keep_open": "/k {command}"
+    }
+  },
+  {
+    "name": "PowerShell",
+    "id": "powershell",
+    "aliases": [
+      "powershell",
+      "пауэршелл",
+      "повершелл",
+      "ps",
+      "pwsh"
+    ],
+    "category": "system",
+    "executable": "powershell.exe",
+    "launch_cmd": "start powershell",
+    "process_name": "powershell.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "run_command": "-Command {command}",
+      "run_file": "-File {filepath}",
+      "no_profile": "-NoProfile"
+    }
+  },
+  {
+    "name": "Windows Terminal",
+    "id": "windows_terminal",
+    "aliases": [
+      "windows terminal",
+      "terminal",
+      "терминал",
+      "wt",
+      "виндовс терминал"
+    ],
+    "category": "system",
+    "executable": "wt.exe",
+    "launch_cmd": "start wt",
+    "process_name": "WindowsTerminal.exe",
+    "default_paths": [
+      "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_*\\wt.exe"
+    ],
+    "registry_key": "Microsoft.WindowsTerminal",
+    "supports_args": true,
+    "common_args": {
+      "new_tab": "-w 0 nt",
+      "profile": "-p {profile_name}",
+      "split_pane": "sp"
+    }
+  },
+  {
+    "name": "Registry Editor",
+    "id": "regedit",
+    "aliases": [
+      "regedit",
+      "registry editor",
+      "реестр",
+      "редактор реестра",
+      "регедит"
+    ],
+    "category": "system",
+    "executable": "regedit.exe",
+    "launch_cmd": "start regedit",
+    "process_name": "regedit.exe",
+    "default_paths": [
+      "C:\\Windows\\regedit.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Device Manager",
+    "id": "device_manager",
+    "aliases": [
+      "device manager",
+      "devmgmt",
+      "диспетчер устройств",
+      "девайс менеджер"
+    ],
+    "category": "system",
+    "executable": "devmgmt.msc",
+    "launch_cmd": "start devmgmt.msc",
+    "process_name": "mmc.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\devmgmt.msc"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Snipping Tool",
+    "id": "snipping_tool",
+    "aliases": [
+      "snipping tool",
+      "ножницы",
+      "скриншот",
+      "снипинг тул",
+      "снип"
+    ],
+    "category": "system",
+    "executable": "SnippingTool.exe",
+    "launch_cmd": "start SnippingTool",
+    "process_name": "SnippingTool.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\SnippingTool.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Paint",
+    "id": "paint",
+    "aliases": [
+      "paint",
+      "mspaint",
+      "пейнт",
+      "рисование"
+    ],
+    "category": "system",
+    "executable": "mspaint.exe",
+    "launch_cmd": "start mspaint",
+    "process_name": "mspaint.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\mspaint.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "WordPad",
+    "id": "wordpad",
+    "aliases": [
+      "wordpad",
+      "вордпад"
+    ],
+    "category": "system",
+    "executable": "wordpad.exe",
+    "launch_cmd": "start wordpad",
+    "process_name": "wordpad.exe",
+    "default_paths": [
+      "C:\\Program Files\\Windows NT\\Accessories\\wordpad.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Resource Monitor",
+    "id": "resource_monitor",
+    "aliases": [
+      "resource monitor",
+      "resmon",
+      "монитор ресурсов",
+      "ресурс монитор"
+    ],
+    "category": "system",
+    "executable": "resmon.exe",
+    "launch_cmd": "start resmon",
+    "process_name": "resmon.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\resmon.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Disk Management",
+    "id": "disk_management",
+    "aliases": [
+      "disk management",
+      "diskmgmt",
+      "управление дисками",
+      "диск менеджмент"
+    ],
+    "category": "system",
+    "executable": "diskmgmt.msc",
+    "launch_cmd": "start diskmgmt.msc",
+    "process_name": "mmc.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\diskmgmt.msc"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Event Viewer",
+    "id": "event_viewer",
+    "aliases": [
+      "event viewer",
+      "eventvwr",
+      "просмотр событий",
+      "журнал событий"
+    ],
+    "category": "system",
+    "executable": "eventvwr.msc",
+    "launch_cmd": "start eventvwr.msc",
+    "process_name": "mmc.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\eventvwr.msc"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Services",
+    "id": "services",
+    "aliases": [
+      "services",
+      "services.msc",
+      "службы",
+      "сервисы"
+    ],
+    "category": "system",
+    "executable": "services.msc",
+    "launch_cmd": "start services.msc",
+    "process_name": "mmc.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\services.msc"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "System Information",
+    "id": "system_info",
+    "aliases": [
+      "system information",
+      "msinfo32",
+      "сведения о системе",
+      "системная информация",
+      "инфо о системе"
+    ],
+    "category": "system",
+    "executable": "msinfo32.exe",
+    "launch_cmd": "start msinfo32",
+    "process_name": "msinfo32.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\msinfo32.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Google Chrome",
+    "id": "chrome",
+    "aliases": [
+      "chrome",
+      "хром",
+      "гугл",
+      "google chrome",
+      "браузер",
+      "гугл хром"
+    ],
+    "category": "browser",
+    "executable": "chrome.exe",
+    "launch_cmd": "start chrome",
+    "process_name": "chrome.exe",
+    "default_paths": [
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+    ],
+    "registry_key": "Google Chrome",
+    "supports_args": true,
+    "common_args": {
+      "incognito": "--incognito",
+      "new_window": "--new-window",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Mozilla Firefox",
+    "id": "firefox",
+    "aliases": [
+      "firefox",
+      "фаерфокс",
+      "файрфокс",
+      "лиса",
+      "мозилла",
+      "mozilla firefox"
+    ],
+    "category": "browser",
+    "executable": "firefox.exe",
+    "launch_cmd": "start firefox",
+    "process_name": "firefox.exe",
+    "default_paths": [
+      "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+      "C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe"
+    ],
+    "registry_key": "Mozilla Firefox",
+    "supports_args": true,
+    "common_args": {
+      "private": "-private-window",
+      "new_window": "-new-window",
+      "open_url": "-url {url}"
+    }
+  },
+  {
+    "name": "Microsoft Edge",
+    "id": "edge",
+    "aliases": [
+      "edge",
+      "эдж",
+      "microsoft edge",
+      "msedge",
+      "майкрософт эдж"
+    ],
+    "category": "browser",
+    "executable": "msedge.exe",
+    "launch_cmd": "start msedge",
+    "process_name": "msedge.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+    ],
+    "registry_key": "Microsoft Edge",
+    "supports_args": true,
+    "common_args": {
+      "inprivate": "--inprivate",
+      "new_window": "--new-window",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Opera",
+    "id": "opera",
+    "aliases": [
+      "opera",
+      "опера"
+    ],
+    "category": "browser",
+    "executable": "opera.exe",
+    "launch_cmd": "start opera",
+    "process_name": "opera.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Programs\\Opera\\opera.exe",
+      "C:\\Program Files\\Opera\\opera.exe"
+    ],
+    "registry_key": "Opera",
+    "supports_args": true,
+    "common_args": {
+      "private": "--private",
+      "new_window": "--new-window",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Brave",
+    "id": "brave",
+    "aliases": [
+      "brave",
+      "брейв",
+      "brave browser"
+    ],
+    "category": "browser",
+    "executable": "brave.exe",
+    "launch_cmd": "start brave",
+    "process_name": "brave.exe",
+    "default_paths": [
+      "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+      "C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"
+    ],
+    "registry_key": "Brave",
+    "supports_args": true,
+    "common_args": {
+      "incognito": "--incognito",
+      "new_window": "--new-window",
+      "tor": "--tor",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Vivaldi",
+    "id": "vivaldi",
+    "aliases": [
+      "vivaldi",
+      "вивальди"
+    ],
+    "category": "browser",
+    "executable": "vivaldi.exe",
+    "launch_cmd": "start vivaldi",
+    "process_name": "vivaldi.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Vivaldi\\Application\\vivaldi.exe",
+      "C:\\Program Files\\Vivaldi\\Application\\vivaldi.exe"
+    ],
+    "registry_key": "Vivaldi",
+    "supports_args": true,
+    "common_args": {
+      "incognito": "--incognito",
+      "new_window": "--new-window",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Yandex Browser",
+    "id": "yandex_browser",
+    "aliases": [
+      "yandex browser",
+      "яндекс браузер",
+      "яндекс",
+      "yandex"
+    ],
+    "category": "browser",
+    "executable": "browser.exe",
+    "launch_cmd": "start yandex",
+    "process_name": "browser.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Yandex\\YandexBrowser\\Application\\browser.exe"
+    ],
+    "registry_key": "Yandex",
+    "supports_args": true,
+    "common_args": {
+      "incognito": "--incognito",
+      "new_window": "--new-window",
+      "open_url": "{url}"
+    }
+  },
+  {
+    "name": "Telegram Desktop",
+    "id": "telegram",
+    "aliases": [
+      "telegram",
+      "телеграм",
+      "тг",
+      "телега",
+      "telegram desktop"
+    ],
+    "category": "communication",
+    "executable": "Telegram.exe",
+    "launch_cmd": "start Telegram",
+    "process_name": "Telegram.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe"
+    ],
+    "registry_key": "Telegram Desktop",
+    "supports_args": true,
+    "common_args": {
+      "open_link": "tg://resolve?domain={username}"
+    }
+  },
+  {
+    "name": "Discord",
+    "id": "discord",
+    "aliases": [
+      "discord",
+      "дискорд",
+      "дс",
+      "диск"
+    ],
+    "category": "communication",
+    "executable": "Discord.exe",
+    "launch_cmd": "start Discord",
+    "process_name": "Discord.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Discord\\Update.exe"
+    ],
+    "registry_key": "Discord",
+    "supports_args": true,
+    "common_args": {
+      "minimized": "--start-minimized"
+    }
+  },
+  {
+    "name": "Slack",
+    "id": "slack",
+    "aliases": [
+      "slack",
+      "слак",
+      "слэк"
+    ],
+    "category": "communication",
+    "executable": "slack.exe",
+    "launch_cmd": "start slack",
+    "process_name": "slack.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\slack\\slack.exe",
+      "C:\\Program Files\\Slack\\slack.exe"
+    ],
+    "registry_key": "Slack",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Zoom",
+    "id": "zoom",
+    "aliases": [
+      "zoom",
+      "зум"
+    ],
+    "category": "communication",
+    "executable": "Zoom.exe",
+    "launch_cmd": "start Zoom",
+    "process_name": "Zoom.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe",
+      "C:\\Program Files\\Zoom\\bin\\Zoom.exe",
+      "C:\\Program Files (x86)\\Zoom\\bin\\Zoom.exe"
+    ],
+    "registry_key": "Zoom",
+    "supports_args": true,
+    "common_args": {
+      "join_meeting": "--url=zoommtg://zoom.us/join?confno={meeting_id}"
+    }
+  },
+  {
+    "name": "Microsoft Teams",
+    "id": "teams",
+    "aliases": [
+      "teams",
+      "microsoft teams",
+      "тимс",
+      "тимз",
+      "мс тимс"
+    ],
+    "category": "communication",
+    "executable": "ms-teams.exe",
+    "launch_cmd": "start msteams:",
+    "process_name": "ms-teams.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Packages\\MSTeams_*\\LocalCache\\Microsoft\\MSTeams\\ms-teams.exe",
+      "C:\\Program Files\\WindowsApps\\MSTeams_*\\ms-teams.exe"
+    ],
+    "registry_key": "Microsoft Teams",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Skype",
+    "id": "skype",
+    "aliases": [
+      "skype",
+      "скайп"
+    ],
+    "category": "communication",
+    "executable": "Skype.exe",
+    "launch_cmd": "start skype:",
+    "process_name": "Skype.exe",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft\\Skype for Desktop\\Skype.exe",
+      "C:\\Program Files (x86)\\Microsoft\\Skype for Desktop\\Skype.exe"
+    ],
+    "registry_key": "Skype",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "WhatsApp",
+    "id": "whatsapp",
+    "aliases": [
+      "whatsapp",
+      "ватсап",
+      "вотсап",
+      "вацап",
+      "whats app"
+    ],
+    "category": "communication",
+    "executable": "WhatsApp.exe",
+    "launch_cmd": "start whatsapp:",
+    "process_name": "WhatsApp.exe",
+    "default_paths": [
+      "C:\\Program Files\\WindowsApps\\*WhatsApp*\\WhatsApp.exe",
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\WhatsApp\\WhatsApp.exe"
+    ],
+    "registry_key": "WhatsApp",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Visual Studio Code",
+    "id": "vscode",
+    "aliases": [
+      "vscode",
+      "vs code",
+      "visual studio code",
+      "вскод",
+      "код",
+      "вс код"
+    ],
+    "category": "development",
+    "executable": "Code.exe",
+    "launch_cmd": "start code",
+    "process_name": "Code.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "C:\\Program Files\\Microsoft VS Code\\Code.exe"
+    ],
+    "registry_key": "Microsoft Visual Studio Code",
+    "supports_args": true,
+    "common_args": {
+      "open_folder": "{folderpath}",
+      "open_file": "{filepath}",
+      "new_window": "-n",
+      "diff": "--diff {file1} {file2}",
+      "goto": "--goto {filepath}:{line}:{column}"
+    }
+  },
+  {
+    "name": "Visual Studio",
+    "id": "visual_studio",
+    "aliases": [
+      "visual studio",
+      "vs",
+      "вижуал студио",
+      "студия"
+    ],
+    "category": "development",
+    "executable": "devenv.exe",
+    "launch_cmd": "start devenv",
+    "process_name": "devenv.exe",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\devenv.exe",
+      "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\Common7\\IDE\\devenv.exe",
+      "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\Common7\\IDE\\devenv.exe"
+    ],
+    "registry_key": "Microsoft Visual Studio",
+    "supports_args": true,
+    "common_args": {
+      "open_solution": "{filepath}",
+      "safe_mode": "/SafeMode"
+    }
+  },
+  {
+    "name": "Git Bash",
+    "id": "git_bash",
+    "aliases": [
+      "git bash",
+      "гит баш",
+      "git"
+    ],
+    "category": "development",
+    "executable": "git-bash.exe",
+    "launch_cmd": "start git-bash",
+    "process_name": "git-bash.exe",
+    "default_paths": [
+      "C:\\Program Files\\Git\\git-bash.exe",
+      "C:\\Program Files (x86)\\Git\\git-bash.exe"
+    ],
+    "registry_key": "Git",
+    "supports_args": true,
+    "common_args": {
+      "run_command": "-c {command}"
+    }
+  },
+  {
+    "name": "Node.js",
+    "id": "nodejs",
+    "aliases": [
+      "node",
+      "nodejs",
+      "node.js",
+      "нода",
+      "нод"
+    ],
+    "category": "development",
+    "executable": "node.exe",
+    "launch_cmd": "node",
+    "process_name": "node.exe",
+    "default_paths": [
+      "C:\\Program Files\\nodejs\\node.exe"
+    ],
+    "registry_key": "Node.js",
+    "supports_args": true,
+    "common_args": {
+      "run_file": "{filepath}",
+      "eval": "-e \"{code}\"",
+      "version": "--version"
+    }
+  },
+  {
+    "name": "Python",
+    "id": "python",
+    "aliases": [
+      "python",
+      "питон",
+      "пайтон",
+      "py"
+    ],
+    "category": "development",
+    "executable": "python.exe",
+    "launch_cmd": "python",
+    "process_name": "python.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Programs\\Python\\Python3*\\python.exe",
+      "C:\\Python3*\\python.exe",
+      "C:\\Program Files\\Python3*\\python.exe"
+    ],
+    "registry_key": "Python",
+    "supports_args": true,
+    "common_args": {
+      "run_file": "{filepath}",
+      "module": "-m {module}",
+      "version": "--version"
+    }
+  },
+  {
+    "name": "Docker Desktop",
+    "id": "docker",
+    "aliases": [
+      "docker",
+      "docker desktop",
+      "докер"
+    ],
+    "category": "development",
+    "executable": "Docker Desktop.exe",
+    "launch_cmd": "start \"Docker Desktop\"",
+    "process_name": "Docker Desktop.exe",
+    "default_paths": [
+      "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe"
+    ],
+    "registry_key": "Docker Desktop",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Postman",
+    "id": "postman",
+    "aliases": [
+      "postman",
+      "постман"
+    ],
+    "category": "development",
+    "executable": "Postman.exe",
+    "launch_cmd": "start Postman",
+    "process_name": "Postman.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Postman\\Postman.exe"
+    ],
+    "registry_key": "Postman",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Windows Subsystem for Linux",
+    "id": "wsl",
+    "aliases": [
+      "wsl",
+      "линукс",
+      "ubuntu",
+      "убунту",
+      "windows subsystem for linux"
+    ],
+    "category": "development",
+    "executable": "wsl.exe",
+    "launch_cmd": "wsl",
+    "process_name": "wsl.exe",
+    "default_paths": [
+      "C:\\Windows\\System32\\wsl.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "distribution": "-d {distro}",
+      "run_command": "-e {command}",
+      "shutdown": "--shutdown"
+    }
+  },
+  {
+    "name": "IntelliJ IDEA",
+    "id": "intellij",
+    "aliases": [
+      "intellij",
+      "intellij idea",
+      "idea",
+      "интеллидж",
+      "идея"
+    ],
+    "category": "development",
+    "executable": "idea64.exe",
+    "launch_cmd": "start idea64",
+    "process_name": "idea64.exe",
+    "default_paths": [
+      "C:\\Program Files\\JetBrains\\IntelliJ IDEA *\\bin\\idea64.exe",
+      "C:\\Program Files\\JetBrains\\IntelliJ IDEA Community Edition *\\bin\\idea64.exe"
+    ],
+    "registry_key": "JetBrains IntelliJ IDEA",
+    "supports_args": true,
+    "common_args": {
+      "open_project": "{folderpath}",
+      "open_file": "{filepath}",
+      "line": "--line {line} {filepath}"
+    }
+  },
+  {
+    "name": "PyCharm",
+    "id": "pycharm",
+    "aliases": [
+      "pycharm",
+      "пайчарм",
+      "пичарм"
+    ],
+    "category": "development",
+    "executable": "pycharm64.exe",
+    "launch_cmd": "start pycharm64",
+    "process_name": "pycharm64.exe",
+    "default_paths": [
+      "C:\\Program Files\\JetBrains\\PyCharm *\\bin\\pycharm64.exe",
+      "C:\\Program Files\\JetBrains\\PyCharm Community Edition *\\bin\\pycharm64.exe"
+    ],
+    "registry_key": "JetBrains PyCharm",
+    "supports_args": true,
+    "common_args": {
+      "open_project": "{folderpath}",
+      "open_file": "{filepath}",
+      "line": "--line {line} {filepath}"
+    }
+  },
+  {
+    "name": "WebStorm",
+    "id": "webstorm",
+    "aliases": [
+      "webstorm",
+      "вебшторм"
+    ],
+    "category": "development",
+    "executable": "webstorm64.exe",
+    "launch_cmd": "start webstorm64",
+    "process_name": "webstorm64.exe",
+    "default_paths": [
+      "C:\\Program Files\\JetBrains\\WebStorm *\\bin\\webstorm64.exe"
+    ],
+    "registry_key": "JetBrains WebStorm",
+    "supports_args": true,
+    "common_args": {
+      "open_project": "{folderpath}",
+      "open_file": "{filepath}",
+      "line": "--line {line} {filepath}"
+    }
+  },
+  {
+    "name": "DataGrip",
+    "id": "datagrip",
+    "aliases": [
+      "datagrip",
+      "датагрип"
+    ],
+    "category": "development",
+    "executable": "datagrip64.exe",
+    "launch_cmd": "start datagrip64",
+    "process_name": "datagrip64.exe",
+    "default_paths": [
+      "C:\\Program Files\\JetBrains\\DataGrip *\\bin\\datagrip64.exe"
+    ],
+    "registry_key": "JetBrains DataGrip",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Sublime Text",
+    "id": "sublime_text",
+    "aliases": [
+      "sublime",
+      "sublime text",
+      "саблайм",
+      "сублайм"
+    ],
+    "category": "development",
+    "executable": "subl.exe",
+    "launch_cmd": "start subl",
+    "process_name": "sublime_text.exe",
+    "default_paths": [
+      "C:\\Program Files\\Sublime Text\\subl.exe",
+      "C:\\Program Files\\Sublime Text 3\\subl.exe"
+    ],
+    "registry_key": "Sublime Text",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "new_window": "-n",
+      "goto": "{filepath}:{line}"
+    }
+  },
+  {
+    "name": "Notepad++",
+    "id": "notepadpp",
+    "aliases": [
+      "notepad++",
+      "нотпад++",
+      "npp",
+      "notepad plus plus"
+    ],
+    "category": "development",
+    "executable": "notepad++.exe",
+    "launch_cmd": "start notepad++",
+    "process_name": "notepad++.exe",
+    "default_paths": [
+      "C:\\Program Files\\Notepad++\\notepad++.exe",
+      "C:\\Program Files (x86)\\Notepad++\\notepad++.exe"
+    ],
+    "registry_key": "Notepad++",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "goto_line": "-n{line}",
+      "new_instance": "-multiInst"
+    }
+  },
+  {
+    "name": "WinSCP",
+    "id": "winscp",
+    "aliases": [
+      "winscp",
+      "винскп"
+    ],
+    "category": "development",
+    "executable": "WinSCP.exe",
+    "launch_cmd": "start WinSCP",
+    "process_name": "WinSCP.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\WinSCP\\WinSCP.exe",
+      "C:\\Program Files\\WinSCP\\WinSCP.exe"
+    ],
+    "registry_key": "WinSCP",
+    "supports_args": true,
+    "common_args": {
+      "connect": "sftp://{user}@{host}"
+    }
+  },
+  {
+    "name": "PuTTY",
+    "id": "putty",
+    "aliases": [
+      "putty",
+      "путти",
+      "патти"
+    ],
+    "category": "development",
+    "executable": "putty.exe",
+    "launch_cmd": "start putty",
+    "process_name": "putty.exe",
+    "default_paths": [
+      "C:\\Program Files\\PuTTY\\putty.exe",
+      "C:\\Program Files (x86)\\PuTTY\\putty.exe"
+    ],
+    "registry_key": "PuTTY",
+    "supports_args": true,
+    "common_args": {
+      "ssh": "-ssh {user}@{host}",
+      "port": "-P {port}",
+      "session": "-load \"{session_name}\""
+    }
+  },
+  {
+    "name": "GitHub Desktop",
+    "id": "github_desktop",
+    "aliases": [
+      "github desktop",
+      "гитхаб десктоп",
+      "github"
+    ],
+    "category": "development",
+    "executable": "GitHubDesktop.exe",
+    "launch_cmd": "start GitHubDesktop",
+    "process_name": "GitHubDesktop.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\GitHubDesktop\\GitHubDesktop.exe"
+    ],
+    "registry_key": "GitHub Desktop",
+    "supports_args": true,
+    "common_args": {
+      "open_repo": "github-windows://openRepo/{repo_path}"
+    }
+  },
+  {
+    "name": "VLC Media Player",
+    "id": "vlc",
+    "aliases": [
+      "vlc",
+      "влц",
+      "vlc media player",
+      "медиаплеер",
+      "видеоплеер"
+    ],
+    "category": "media",
+    "executable": "vlc.exe",
+    "launch_cmd": "start vlc",
+    "process_name": "vlc.exe",
+    "default_paths": [
+      "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe",
+      "C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe"
+    ],
+    "registry_key": "VLC media player",
+    "supports_args": true,
+    "common_args": {
+      "play_file": "{filepath}",
+      "fullscreen": "--fullscreen",
+      "playlist": "--playlist-enqueue"
+    }
+  },
+  {
+    "name": "Spotify",
+    "id": "spotify",
+    "aliases": [
+      "spotify",
+      "спотифай",
+      "спотик",
+      "музыка"
+    ],
+    "category": "media",
+    "executable": "Spotify.exe",
+    "launch_cmd": "start spotify:",
+    "process_name": "Spotify.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Roaming\\Spotify\\Spotify.exe"
+    ],
+    "registry_key": "Spotify",
+    "supports_args": true,
+    "common_args": {
+      "play_uri": "spotify:track:{track_id}",
+      "minimized": "--minimized"
+    }
+  },
+  {
+    "name": "foobar2000",
+    "id": "foobar2000",
+    "aliases": [
+      "foobar2000",
+      "foobar",
+      "фубар"
+    ],
+    "category": "media",
+    "executable": "foobar2000.exe",
+    "launch_cmd": "start foobar2000",
+    "process_name": "foobar2000.exe",
+    "default_paths": [
+      "C:\\Program Files\\foobar2000\\foobar2000.exe",
+      "C:\\Program Files (x86)\\foobar2000\\foobar2000.exe"
+    ],
+    "registry_key": "foobar2000",
+    "supports_args": true,
+    "common_args": {
+      "play_file": "{filepath}",
+      "add_to_playlist": "/add {filepath}"
+    }
+  },
+  {
+    "name": "AIMP",
+    "id": "aimp",
+    "aliases": [
+      "aimp",
+      "аимп"
+    ],
+    "category": "media",
+    "executable": "AIMP.exe",
+    "launch_cmd": "start AIMP",
+    "process_name": "AIMP.exe",
+    "default_paths": [
+      "C:\\Program Files\\AIMP\\AIMP.exe",
+      "C:\\Program Files (x86)\\AIMP\\AIMP.exe"
+    ],
+    "registry_key": "AIMP",
+    "supports_args": true,
+    "common_args": {
+      "play_file": "{filepath}"
+    }
+  },
+  {
+    "name": "OBS Studio",
+    "id": "obs",
+    "aliases": [
+      "obs",
+      "obs studio",
+      "обс",
+      "запись экрана",
+      "стрим"
+    ],
+    "category": "media",
+    "executable": "obs64.exe",
+    "launch_cmd": "start obs64",
+    "process_name": "obs64.exe",
+    "default_paths": [
+      "C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe"
+    ],
+    "registry_key": "OBS Studio",
+    "supports_args": true,
+    "common_args": {
+      "start_streaming": "--startstreaming",
+      "start_recording": "--startrecording",
+      "minimize": "--minimize-to-tray",
+      "scene": "--scene \"{scene_name}\""
+    }
+  },
+  {
+    "name": "Audacity",
+    "id": "audacity",
+    "aliases": [
+      "audacity",
+      "аудасити",
+      "аудиоредактор"
+    ],
+    "category": "media",
+    "executable": "Audacity.exe",
+    "launch_cmd": "start Audacity",
+    "process_name": "Audacity.exe",
+    "default_paths": [
+      "C:\\Program Files\\Audacity\\Audacity.exe",
+      "C:\\Program Files (x86)\\Audacity\\Audacity.exe"
+    ],
+    "registry_key": "Audacity",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "HandBrake",
+    "id": "handbrake",
+    "aliases": [
+      "handbrake",
+      "хендбрейк",
+      "хэндбрейк",
+      "конвертер видео"
+    ],
+    "category": "media",
+    "executable": "HandBrake.exe",
+    "launch_cmd": "start HandBrake",
+    "process_name": "HandBrake.exe",
+    "default_paths": [
+      "C:\\Program Files\\HandBrake\\HandBrake.exe"
+    ],
+    "registry_key": "HandBrake",
+    "supports_args": true,
+    "common_args": {
+      "open_source": "-i {filepath}",
+      "output": "-o {filepath}"
+    }
+  },
+  {
+    "name": "MPC-HC",
+    "id": "mpc_hc",
+    "aliases": [
+      "mpc-hc",
+      "mpc",
+      "media player classic",
+      "мпц"
+    ],
+    "category": "media",
+    "executable": "mpc-hc64.exe",
+    "launch_cmd": "start mpc-hc64",
+    "process_name": "mpc-hc64.exe",
+    "default_paths": [
+      "C:\\Program Files\\MPC-HC\\mpc-hc64.exe",
+      "C:\\Program Files (x86)\\MPC-HC\\mpc-hc.exe"
+    ],
+    "registry_key": "MPC-HC",
+    "supports_args": true,
+    "common_args": {
+      "play_file": "{filepath}",
+      "fullscreen": "/fullscreen"
+    }
+  },
+  {
+    "name": "DaVinci Resolve",
+    "id": "davinci_resolve",
+    "aliases": [
+      "davinci resolve",
+      "davinci",
+      "давинчи",
+      "резолв",
+      "видеоредактор"
+    ],
+    "category": "media",
+    "executable": "Resolve.exe",
+    "launch_cmd": "start Resolve",
+    "process_name": "Resolve.exe",
+    "default_paths": [
+      "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\Resolve.exe"
+    ],
+    "registry_key": "DaVinci Resolve",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Microsoft Word",
+    "id": "word",
+    "aliases": [
+      "word",
+      "ворд",
+      "microsoft word",
+      "мс ворд",
+      "ms word"
+    ],
+    "category": "office",
+    "executable": "WINWORD.EXE",
+    "launch_cmd": "start WINWORD",
+    "process_name": "WINWORD.EXE",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+      "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    ],
+    "registry_key": "Microsoft Word",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "read_only": "/r",
+      "safe_mode": "/safe"
+    }
+  },
+  {
+    "name": "Microsoft Excel",
+    "id": "excel",
+    "aliases": [
+      "excel",
+      "эксель",
+      "microsoft excel",
+      "мс эксель",
+      "ms excel",
+      "таблица"
+    ],
+    "category": "office",
+    "executable": "EXCEL.EXE",
+    "launch_cmd": "start EXCEL",
+    "process_name": "EXCEL.EXE",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE",
+      "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\EXCEL.EXE"
+    ],
+    "registry_key": "Microsoft Excel",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "read_only": "/r",
+      "safe_mode": "/safe"
+    }
+  },
+  {
+    "name": "Microsoft PowerPoint",
+    "id": "powerpoint",
+    "aliases": [
+      "powerpoint",
+      "повер поинт",
+      "пауэрпоинт",
+      "презентация",
+      "microsoft powerpoint",
+      "пп",
+      "ms powerpoint"
+    ],
+    "category": "office",
+    "executable": "POWERPNT.EXE",
+    "launch_cmd": "start POWERPNT",
+    "process_name": "POWERPNT.EXE",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Office\\root\\Office16\\POWERPNT.EXE",
+      "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\POWERPNT.EXE"
+    ],
+    "registry_key": "Microsoft PowerPoint",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "slideshow": "/s {filepath}",
+      "safe_mode": "/safe"
+    }
+  },
+  {
+    "name": "Microsoft Outlook",
+    "id": "outlook",
+    "aliases": [
+      "outlook",
+      "аутлук",
+      "microsoft outlook",
+      "мс аутлук",
+      "почта"
+    ],
+    "category": "office",
+    "executable": "OUTLOOK.EXE",
+    "launch_cmd": "start OUTLOOK",
+    "process_name": "OUTLOOK.EXE",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE",
+      "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE"
+    ],
+    "registry_key": "Microsoft Outlook",
+    "supports_args": true,
+    "common_args": {
+      "new_email": "/c ipm.note",
+      "safe_mode": "/safe",
+      "compose_to": "/c ipm.note /m {email}"
+    }
+  },
+  {
+    "name": "Microsoft OneNote",
+    "id": "onenote",
+    "aliases": [
+      "onenote",
+      "ваннот",
+      "microsoft onenote",
+      "заметки"
+    ],
+    "category": "office",
+    "executable": "ONENOTE.EXE",
+    "launch_cmd": "start ONENOTE",
+    "process_name": "ONENOTE.EXE",
+    "default_paths": [
+      "C:\\Program Files\\Microsoft Office\\root\\Office16\\ONENOTE.EXE",
+      "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\ONENOTE.EXE"
+    ],
+    "registry_key": "Microsoft OneNote",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Adobe Acrobat Reader",
+    "id": "acrobat_reader",
+    "aliases": [
+      "acrobat reader",
+      "acrobat",
+      "adobe reader",
+      "pdf reader",
+      "пдф ридер",
+      "акробат"
+    ],
+    "category": "office",
+    "executable": "AcroRd32.exe",
+    "launch_cmd": "start AcroRd32",
+    "process_name": "AcroRd32.exe",
+    "default_paths": [
+      "C:\\Program Files\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe",
+      "C:\\Program Files (x86)\\Adobe\\Acrobat Reader DC\\Reader\\AcroRd32.exe"
+    ],
+    "registry_key": "Adobe Acrobat Reader DC",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "LibreOffice",
+    "id": "libreoffice",
+    "aliases": [
+      "libreoffice",
+      "либреофис",
+      "либр"
+    ],
+    "category": "office",
+    "executable": "soffice.exe",
+    "launch_cmd": "start soffice",
+    "process_name": "soffice.bin",
+    "default_paths": [
+      "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
+    ],
+    "registry_key": "LibreOffice",
+    "supports_args": true,
+    "common_args": {
+      "writer": "--writer",
+      "calc": "--calc",
+      "impress": "--impress",
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "WPS Office",
+    "id": "wps_office",
+    "aliases": [
+      "wps",
+      "wps office",
+      "впс"
+    ],
+    "category": "office",
+    "executable": "wps.exe",
+    "launch_cmd": "start wps",
+    "process_name": "wps.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Kingsoft\\WPS Office\\*\\office6\\wps.exe"
+    ],
+    "registry_key": "WPS Office",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Adobe Photoshop",
+    "id": "photoshop",
+    "aliases": [
+      "photoshop",
+      "фотошоп",
+      "adobe photoshop",
+      "фш",
+      "ps"
+    ],
+    "category": "graphics",
+    "executable": "Photoshop.exe",
+    "launch_cmd": "start Photoshop",
+    "process_name": "Photoshop.exe",
+    "default_paths": [
+      "C:\\Program Files\\Adobe\\Adobe Photoshop 2024\\Photoshop.exe",
+      "C:\\Program Files\\Adobe\\Adobe Photoshop 2025\\Photoshop.exe"
+    ],
+    "registry_key": "Adobe Photoshop",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Adobe Illustrator",
+    "id": "illustrator",
+    "aliases": [
+      "illustrator",
+      "иллюстратор",
+      "adobe illustrator",
+      "ai"
+    ],
+    "category": "graphics",
+    "executable": "Illustrator.exe",
+    "launch_cmd": "start Illustrator",
+    "process_name": "Illustrator.exe",
+    "default_paths": [
+      "C:\\Program Files\\Adobe\\Adobe Illustrator 2024\\Support Files\\Contents\\Windows\\Illustrator.exe",
+      "C:\\Program Files\\Adobe\\Adobe Illustrator 2025\\Support Files\\Contents\\Windows\\Illustrator.exe"
+    ],
+    "registry_key": "Adobe Illustrator",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Adobe Premiere Pro",
+    "id": "premiere_pro",
+    "aliases": [
+      "premiere",
+      "premiere pro",
+      "премьер",
+      "премьер про",
+      "adobe premiere",
+      "видеомонтаж"
+    ],
+    "category": "graphics",
+    "executable": "Adobe Premiere Pro.exe",
+    "launch_cmd": "start \"Adobe Premiere Pro\"",
+    "process_name": "Adobe Premiere Pro.exe",
+    "default_paths": [
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2024\\Adobe Premiere Pro.exe",
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2025\\Adobe Premiere Pro.exe"
+    ],
+    "registry_key": "Adobe Premiere Pro",
+    "supports_args": true,
+    "common_args": {
+      "open_project": "{filepath}"
+    }
+  },
+  {
+    "name": "Adobe After Effects",
+    "id": "after_effects",
+    "aliases": [
+      "after effects",
+      "афтер эффектс",
+      "ae",
+      "adobe after effects",
+      "эффекты"
+    ],
+    "category": "graphics",
+    "executable": "AfterFX.exe",
+    "launch_cmd": "start AfterFX",
+    "process_name": "AfterFX.exe",
+    "default_paths": [
+      "C:\\Program Files\\Adobe\\Adobe After Effects 2024\\Support Files\\AfterFX.exe",
+      "C:\\Program Files\\Adobe\\Adobe After Effects 2025\\Support Files\\AfterFX.exe"
+    ],
+    "registry_key": "Adobe After Effects",
+    "supports_args": true,
+    "common_args": {
+      "open_project": "{filepath}"
+    }
+  },
+  {
+    "name": "GIMP",
+    "id": "gimp",
+    "aliases": [
+      "gimp",
+      "гимп"
+    ],
+    "category": "graphics",
+    "executable": "gimp-2.10.exe",
+    "launch_cmd": "start gimp-2.10",
+    "process_name": "gimp-2.10.exe",
+    "default_paths": [
+      "C:\\Program Files\\GIMP 2\\bin\\gimp-2.10.exe"
+    ],
+    "registry_key": "GIMP",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "batch": "-b \"{script}\""
+    }
+  },
+  {
+    "name": "Figma",
+    "id": "figma",
+    "aliases": [
+      "figma",
+      "фигма"
+    ],
+    "category": "graphics",
+    "executable": "Figma.exe",
+    "launch_cmd": "start Figma",
+    "process_name": "Figma.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Figma\\Figma.exe"
+    ],
+    "registry_key": "Figma",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Blender",
+    "id": "blender",
+    "aliases": [
+      "blender",
+      "блендер",
+      "3d моделирование"
+    ],
+    "category": "graphics",
+    "executable": "blender.exe",
+    "launch_cmd": "start blender",
+    "process_name": "blender.exe",
+    "default_paths": [
+      "C:\\Program Files\\Blender Foundation\\Blender *\\blender.exe"
+    ],
+    "registry_key": "Blender",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}",
+      "render": "-b {filepath} -a",
+      "background": "-b"
+    }
+  },
+  {
+    "name": "Paint.NET",
+    "id": "paint_net",
+    "aliases": [
+      "paint.net",
+      "пейнт нет",
+      "paintnet"
+    ],
+    "category": "graphics",
+    "executable": "paintdotnet.exe",
+    "launch_cmd": "start paintdotnet",
+    "process_name": "paintdotnet.exe",
+    "default_paths": [
+      "C:\\Program Files\\paint.net\\paintdotnet.exe"
+    ],
+    "registry_key": "paint.net",
+    "supports_args": true,
+    "common_args": {
+      "open_file": "{filepath}"
+    }
+  },
+  {
+    "name": "Steam",
+    "id": "steam",
+    "aliases": [
+      "steam",
+      "стим"
+    ],
+    "category": "games",
+    "executable": "steam.exe",
+    "launch_cmd": "start steam:",
+    "process_name": "steam.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Steam\\steam.exe",
+      "C:\\Program Files\\Steam\\steam.exe"
+    ],
+    "registry_key": "Steam",
+    "supports_args": true,
+    "common_args": {
+      "run_game": "steam://rungameid/{appid}",
+      "big_picture": "steam://open/bigpicture",
+      "store_page": "steam://store/{appid}",
+      "minimized": "-silent"
+    }
+  },
+  {
+    "name": "Epic Games Launcher",
+    "id": "epic_games",
+    "aliases": [
+      "epic games",
+      "epic",
+      "эпик",
+      "эпик геймс",
+      "epic games launcher"
+    ],
+    "category": "games",
+    "executable": "EpicGamesLauncher.exe",
+    "launch_cmd": "start EpicGamesLauncher",
+    "process_name": "EpicGamesLauncher.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe",
+      "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe"
+    ],
+    "registry_key": "Epic Games Launcher",
+    "supports_args": true,
+    "common_args": {
+      "launch_game": "com.epicgames.launcher://apps/{app_name}?action=launch"
+    }
+  },
+  {
+    "name": "GOG Galaxy",
+    "id": "gog_galaxy",
+    "aliases": [
+      "gog",
+      "gog galaxy",
+      "гог"
+    ],
+    "category": "games",
+    "executable": "GalaxyClient.exe",
+    "launch_cmd": "start GalaxyClient",
+    "process_name": "GalaxyClient.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe"
+    ],
+    "registry_key": "GOG Galaxy",
+    "supports_args": true,
+    "common_args": {
+      "run_game": "/gameId={game_id} /command=runGame"
+    }
+  },
+  {
+    "name": "Battle.net",
+    "id": "battlenet",
+    "aliases": [
+      "battle.net",
+      "battlenet",
+      "батлнет",
+      "близзард",
+      "blizzard"
+    ],
+    "category": "games",
+    "executable": "Battle.net.exe",
+    "launch_cmd": "start Battle.net",
+    "process_name": "Battle.net.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"
+    ],
+    "registry_key": "Battle.net",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "EA App",
+    "id": "ea_app",
+    "aliases": [
+      "ea app",
+      "ea",
+      "origin",
+      "ориджин",
+      "еа"
+    ],
+    "category": "games",
+    "executable": "EADesktop.exe",
+    "launch_cmd": "start EADesktop",
+    "process_name": "EADesktop.exe",
+    "default_paths": [
+      "C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EADesktop.exe"
+    ],
+    "registry_key": "EA Desktop",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Ubisoft Connect",
+    "id": "ubisoft_connect",
+    "aliases": [
+      "ubisoft connect",
+      "uplay",
+      "юплей",
+      "убисофт",
+      "юбисофт"
+    ],
+    "category": "games",
+    "executable": "UbisoftConnect.exe",
+    "launch_cmd": "start UbisoftConnect",
+    "process_name": "UbisoftConnect.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\UbisoftConnect.exe"
+    ],
+    "registry_key": "Ubisoft Connect",
+    "supports_args": true,
+    "common_args": {
+      "run_game": "uplay://launch/{game_id}"
+    }
+  },
+  {
+    "name": "Counter-Strike 2",
+    "id": "cs2",
+    "aliases": [
+      "cs2",
+      "counter-strike 2",
+      "counter strike 2",
+      "кс",
+      "кс2",
+      "контра",
+      "counter-strike"
+    ],
+    "category": "games",
+    "executable": "cs2.exe",
+    "launch_cmd": "start steam://rungameid/730",
+    "process_name": "cs2.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "windowed": "-windowed",
+      "fullscreen": "-fullscreen",
+      "console": "-console",
+      "width": "-w {width}",
+      "height": "-h {height}"
+    }
+  },
+  {
+    "name": "Dota 2",
+    "id": "dota2",
+    "aliases": [
+      "dota 2",
+      "dota2",
+      "дота",
+      "дота 2"
+    ],
+    "category": "games",
+    "executable": "dota2.exe",
+    "launch_cmd": "start steam://rungameid/570",
+    "process_name": "dota2.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta\\game\\bin\\win64\\dota2.exe"
+    ],
+    "registry_key": null,
+    "supports_args": true,
+    "common_args": {
+      "windowed": "-windowed",
+      "console": "-console",
+      "vulkan": "-vulkan"
+    }
+  },
+  {
+    "name": "Valorant",
+    "id": "valorant",
+    "aliases": [
+      "valorant",
+      "валорант",
+      "вало"
+    ],
+    "category": "games",
+    "executable": "VALORANT.exe",
+    "launch_cmd": "start \"\" \"C:\\Riot Games\\VALORANT\\live\\VALORANT.exe\"",
+    "process_name": "VALORANT-Win64-Shipping.exe",
+    "default_paths": [
+      "C:\\Riot Games\\VALORANT\\live\\VALORANT.exe"
+    ],
+    "registry_key": "VALORANT",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Minecraft",
+    "id": "minecraft",
+    "aliases": [
+      "minecraft",
+      "майнкрафт",
+      "майн",
+      "майнкрафт джава"
+    ],
+    "category": "games",
+    "executable": "MinecraftLauncher.exe",
+    "launch_cmd": "start MinecraftLauncher",
+    "process_name": "MinecraftLauncher.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Minecraft Launcher\\MinecraftLauncher.exe"
+    ],
+    "registry_key": "Minecraft Launcher",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "League of Legends",
+    "id": "lol",
+    "aliases": [
+      "league of legends",
+      "lol",
+      "лол",
+      "лига легенд",
+      "лига"
+    ],
+    "category": "games",
+    "executable": "LeagueClient.exe",
+    "launch_cmd": "start \"\" \"C:\\Riot Games\\League of Legends\\LeagueClient.exe\"",
+    "process_name": "LeagueClient.exe",
+    "default_paths": [
+      "C:\\Riot Games\\League of Legends\\LeagueClient.exe"
+    ],
+    "registry_key": "League of Legends",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "Genshin Impact",
+    "id": "genshin_impact",
+    "aliases": [
+      "genshin impact",
+      "genshin",
+      "геншин",
+      "генш"
+    ],
+    "category": "games",
+    "executable": "GenshinImpact.exe",
+    "launch_cmd": "start \"\" \"C:\\Program Files\\Genshin Impact\\Genshin Impact Game\\GenshinImpact.exe\"",
+    "process_name": "GenshinImpact.exe",
+    "default_paths": [
+      "C:\\Program Files\\Genshin Impact\\Genshin Impact Game\\GenshinImpact.exe"
+    ],
+    "registry_key": "Genshin Impact",
+    "supports_args": true,
+    "common_args": {
+      "popup_window": "-popupwindow",
+      "screen_width": "-screen-width {width}",
+      "screen_height": "-screen-height {height}"
+    }
+  },
+  {
+    "name": "Roblox",
+    "id": "roblox",
+    "aliases": [
+      "roblox",
+      "роблокс",
+      "роблок"
+    ],
+    "category": "games",
+    "executable": "RobloxPlayerBeta.exe",
+    "launch_cmd": "start roblox:",
+    "process_name": "RobloxPlayerBeta.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\Roblox\\Versions\\*\\RobloxPlayerBeta.exe"
+    ],
+    "registry_key": "Roblox",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "7-Zip",
+    "id": "7zip",
+    "aliases": [
+      "7-zip",
+      "7zip",
+      "архиватор",
+      "7з",
+      "семь зип"
+    ],
+    "category": "utilities",
+    "executable": "7zFM.exe",
+    "launch_cmd": "start 7zFM",
+    "process_name": "7zFM.exe",
+    "default_paths": [
+      "C:\\Program Files\\7-Zip\\7zFM.exe",
+      "C:\\Program Files (x86)\\7-Zip\\7zFM.exe"
+    ],
+    "registry_key": "7-Zip",
+    "supports_args": true,
+    "common_args": {
+      "extract": "x {filepath}",
+      "archive": "a {archive} {files}"
+    }
+  },
+  {
+    "name": "WinRAR",
+    "id": "winrar",
+    "aliases": [
+      "winrar",
+      "винрар",
+      "рар"
+    ],
+    "category": "utilities",
+    "executable": "WinRAR.exe",
+    "launch_cmd": "start WinRAR",
+    "process_name": "WinRAR.exe",
+    "default_paths": [
+      "C:\\Program Files\\WinRAR\\WinRAR.exe",
+      "C:\\Program Files (x86)\\WinRAR\\WinRAR.exe"
+    ],
+    "registry_key": "WinRAR",
+    "supports_args": true,
+    "common_args": {
+      "extract": "x {filepath}",
+      "open_archive": "{filepath}"
+    }
+  },
+  {
+    "name": "qBittorrent",
+    "id": "qbittorrent",
+    "aliases": [
+      "qbittorrent",
+      "торрент",
+      "кубит",
+      "кубиторрент"
+    ],
+    "category": "utilities",
+    "executable": "qbittorrent.exe",
+    "launch_cmd": "start qbittorrent",
+    "process_name": "qbittorrent.exe",
+    "default_paths": [
+      "C:\\Program Files\\qBittorrent\\qbittorrent.exe"
+    ],
+    "registry_key": "qBittorrent",
+    "supports_args": true,
+    "common_args": {
+      "add_torrent": "{filepath_or_magnet}"
+    }
+  },
+  {
+    "name": "Everything",
+    "id": "everything",
+    "aliases": [
+      "everything",
+      "поиск файлов",
+      "евритинг"
+    ],
+    "category": "utilities",
+    "executable": "Everything.exe",
+    "launch_cmd": "start Everything",
+    "process_name": "Everything.exe",
+    "default_paths": [
+      "C:\\Program Files\\Everything\\Everything.exe"
+    ],
+    "registry_key": "Everything",
+    "supports_args": true,
+    "common_args": {
+      "search": "-search \"{query}\"",
+      "new_window": "-newwindow"
+    }
+  },
+  {
+    "name": "Process Explorer",
+    "id": "process_explorer",
+    "aliases": [
+      "process explorer",
+      "процесс эксплорер",
+      "procexp"
+    ],
+    "category": "utilities",
+    "executable": "procexp64.exe",
+    "launch_cmd": "start procexp64",
+    "process_name": "procexp64.exe",
+    "default_paths": [
+      "C:\\Users\\%USERNAME%\\Downloads\\ProcessExplorer\\procexp64.exe",
+      "C:\\SysinternalsSuite\\procexp64.exe"
+    ],
+    "registry_key": null,
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "HWMonitor",
+    "id": "hwmonitor",
+    "aliases": [
+      "hwmonitor",
+      "мониторинг температуры",
+      "хв монитор"
+    ],
+    "category": "utilities",
+    "executable": "HWMonitor_x64.exe",
+    "launch_cmd": "start HWMonitor_x64",
+    "process_name": "HWMonitor_x64.exe",
+    "default_paths": [
+      "C:\\Program Files\\CPUID\\HWMonitor\\HWMonitor_x64.exe"
+    ],
+    "registry_key": "HWMonitor",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "CPU-Z",
+    "id": "cpuz",
+    "aliases": [
+      "cpu-z",
+      "cpuz",
+      "процессор инфо",
+      "цпуз"
+    ],
+    "category": "utilities",
+    "executable": "cpuz_x64.exe",
+    "launch_cmd": "start cpuz_x64",
+    "process_name": "cpuz_x64.exe",
+    "default_paths": [
+      "C:\\Program Files\\CPUID\\CPU-Z\\cpuz_x64.exe"
+    ],
+    "registry_key": "CPU-Z",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "GPU-Z",
+    "id": "gpuz",
+    "aliases": [
+      "gpu-z",
+      "gpuz",
+      "видеокарта инфо",
+      "гпуз"
+    ],
+    "category": "utilities",
+    "executable": "GPU-Z.exe",
+    "launch_cmd": "start GPU-Z",
+    "process_name": "GPU-Z.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\GPU-Z\\GPU-Z.exe"
+    ],
+    "registry_key": "GPU-Z",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "MSI Afterburner",
+    "id": "msi_afterburner",
+    "aliases": [
+      "msi afterburner",
+      "afterburner",
+      "афтербернер",
+      "разгон видеокарты"
+    ],
+    "category": "utilities",
+    "executable": "MSIAfterburner.exe",
+    "launch_cmd": "start MSIAfterburner",
+    "process_name": "MSIAfterburner.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\MSI Afterburner\\MSIAfterburner.exe"
+    ],
+    "registry_key": "MSI Afterburner",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "ShareX",
+    "id": "sharex",
+    "aliases": [
+      "sharex",
+      "шарекс",
+      "скриншотер"
+    ],
+    "category": "utilities",
+    "executable": "ShareX.exe",
+    "launch_cmd": "start ShareX",
+    "process_name": "ShareX.exe",
+    "default_paths": [
+      "C:\\Program Files\\ShareX\\ShareX.exe"
+    ],
+    "registry_key": "ShareX",
+    "supports_args": true,
+    "common_args": {
+      "capture_screen": "-screen",
+      "capture_region": "-region",
+      "capture_window": "-window"
+    }
+  },
+  {
+    "name": "Lightshot",
+    "id": "lightshot",
+    "aliases": [
+      "lightshot",
+      "лайтшот",
+      "лайтшот скриншот"
+    ],
+    "category": "utilities",
+    "executable": "Lightshot.exe",
+    "launch_cmd": "start Lightshot",
+    "process_name": "Lightshot.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\Skillbrains\\lightshot\\Lightshot.exe"
+    ],
+    "registry_key": "Lightshot",
+    "supports_args": false,
+    "common_args": {}
+  },
+  {
+    "name": "TeamViewer",
+    "id": "teamviewer",
+    "aliases": [
+      "teamviewer",
+      "тимвьюер",
+      "тимвивер",
+      "удаленный доступ"
+    ],
+    "category": "utilities",
+    "executable": "TeamViewer.exe",
+    "launch_cmd": "start TeamViewer",
+    "process_name": "TeamViewer.exe",
+    "default_paths": [
+      "C:\\Program Files\\TeamViewer\\TeamViewer.exe",
+      "C:\\Program Files (x86)\\TeamViewer\\TeamViewer.exe"
+    ],
+    "registry_key": "TeamViewer",
+    "supports_args": true,
+    "common_args": {
+      "connect_to": "-i {partner_id}"
+    }
+  },
+  {
+    "name": "AnyDesk",
+    "id": "anydesk",
+    "aliases": [
+      "anydesk",
+      "энидеск"
+    ],
+    "category": "utilities",
+    "executable": "AnyDesk.exe",
+    "launch_cmd": "start AnyDesk",
+    "process_name": "AnyDesk.exe",
+    "default_paths": [
+      "C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe",
+      "C:\\Users\\%USERNAME%\\AppData\\Local\\AnyDesk\\AnyDesk.exe"
+    ],
+    "registry_key": "AnyDesk",
+    "supports_args": true,
+    "common_args": {
+      "connect_to": "{address}"
+    }
+  }
+]

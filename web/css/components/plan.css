@@ -1,0 +1,133 @@
+/** @file plan.css | ReAct plan visualization, step cards
+ *  @screen chat
+ *  @module NexusChat | chat.js
+ *  @selectors .plan-*, .step-*
+ */
+/* ── Plan panel ──────────────────────────────────────────────── */
+.plan-panel {
+    background: var(--bg-glass);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin: 8px 0;
+    max-width: 500px;
+    backdrop-filter: blur(8px);
+}
+
+.plan-panel.plan-complete {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 0 16px var(--accent-glow);
+}
+
+.plan-header {
+    font-size: 0.8em;
+    color: rgba(255, 255, 255, 0.35);
+    margin-bottom: 8px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.plan-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.plan-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: 0.88em;
+    color: rgba(255, 255, 255, 0.3);
+    transition: color 0.3s ease;
+}
+
+.plan-step-in_progress {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.plan-step-completed {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.plan-step-failed {
+    color: rgba(255, 68, 102, 0.8);
+}
+
+.plan-step-icon {
+    flex-shrink: 0;
+    width: 16px;
+    text-align: center;
+}
+
+.plan-step-in_progress .plan-step-icon {
+    animation: plan-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes plan-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+.plan-step-text {
+    flex: 1;
+}
+
+/* ── Parallel lanes ──────────────────────────────────────────── */
+.parallel-lanes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.parallel-group-label {
+    font-size: 0.72em;
+    color: rgba(255, 255, 255, 0.2);
+    margin-top: 8px;
+    margin-bottom: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.parallel-group-label:first-child {
+    margin-top: 0;
+}
+
+.parallel-lane {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    font-size: 0.88em;
+    color: rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.02);
+    transition: color 0.3s ease, background 0.3s ease;
+}
+
+.parallel-lane-running {
+    color: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.parallel-lane-running .plan-step-icon {
+    animation: plan-pulse 1.5s ease-in-out infinite;
+    color: var(--accent);
+}
+
+.parallel-lane-completed {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.parallel-lane-failed {
+    color: rgba(255, 68, 102, 0.8);
+}
+
+.parallel-lane-tool {
+    margin-left: auto;
+    font-size: 0.78em;
+    color: rgba(255, 255, 255, 0.25);
+    white-space: nowrap;
+}

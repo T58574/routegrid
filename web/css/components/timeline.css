@@ -1,0 +1,377 @@
+/** @file timeline.css | Activity timeline, daily/weekly/monthly views
+ *  @screen hub
+ *  @module NexusTimeline | timeline.js
+ *  @selectors .timeline-*, .tl-*
+ */
+/* ── Timeline Overlay ─────────────────────────────────────────── */
+.timeline-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(4px);
+    z-index: var(--z-toast);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.32s ease;
+}
+
+.timeline-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ── Timeline Panel ───────────────────────────────────────────── */
+.timeline-panel {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 360px;
+    background: var(--bg-secondary);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: -4px 0 32px rgba(0, 0, 0, 0.4);
+}
+
+.timeline-overlay.open .timeline-panel {
+    transform: translateX(0);
+}
+
+/* ── Timeline Header ──────────────────────────────────────────── */
+.timeline-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.timeline-header h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.18);
+    margin: 0;
+}
+
+.timeline-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.4rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color var(--transition-base);
+}
+
+.timeline-close:hover { color: var(--text-primary); }
+
+/* ── Timeline Stats ───────────────────────────────────────────── */
+.timeline-stats {
+    display: flex;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.015);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.timeline-stats > span {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.timeline-stat-value {
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 0.82rem;
+}
+
+/* ── Timeline Tabs ────────────────────────────────────────────── */
+.timeline-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.timeline-tab {
+    flex: 1;
+    padding: 10px 8px;
+    background: var(--bg-glass);
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    text-align: center;
+}
+
+.timeline-tab:hover {
+    color: var(--text-secondary);
+    background: var(--bg-glass-hover);
+}
+
+.timeline-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+/* ── Timeline Content ─────────────────────────────────────────── */
+.timeline-content {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+.timeline-content::-webkit-scrollbar { width: 4px; }
+.timeline-content::-webkit-scrollbar-track { background: transparent; }
+.timeline-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.timeline-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 16px;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+/* ── Timeline Hour Groups ─────────────────────────────────────── */
+.timeline-hour {
+    padding-bottom: 4px;
+}
+
+.timeline-hour-label {
+    padding: 8px 16px 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--accent-dim);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    position: sticky;
+    top: 0;
+    background: var(--bg-secondary);
+    z-index: 1;
+}
+
+/* ── Timeline Events ──────────────────────────────────────────── */
+.timeline-event {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    transition: background var(--transition-fast);
+}
+
+.timeline-event:hover {
+    background: var(--bg-glass);
+}
+
+.timeline-event[data-type="tool_call"] {
+    cursor: pointer;
+}
+
+.timeline-event[data-type="tool_call"]:hover {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.timeline-event-icon {
+    width: 22px;
+    text-align: center;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+    padding-top: 1px;
+    color: var(--text-secondary);
+}
+
+.timeline-event-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.timeline-event-title {
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 2px;
+}
+
+.timeline-event-time {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.timeline-event-meta {
+    display: none;
+    margin-top: 6px;
+    padding: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.72rem;
+    font-family: 'Courier New', monospace;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.timeline-event.expanded .timeline-event-meta {
+    display: block;
+}
+
+.timeline-event-tokens {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    color: var(--accent);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border-accent);
+    border-radius: var(--radius-xs);
+    padding: 2px 6px;
+    font-weight: 500;
+    white-space: nowrap;
+    align-self: center;
+}
+
+/* ── Aggregate Stats ──────────────────────────────────────────── */
+.timeline-agg-stats {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+}
+
+.timeline-agg-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 8px;
+    background: var(--bg-secondary);
+    text-align: center;
+}
+
+.timeline-agg-stat .value {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--accent);
+    text-shadow: 0 0 12px rgba(255, 255, 255, 0.18);
+    line-height: 1;
+    margin-bottom: 4px;
+}
+
+.timeline-agg-stat .label {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}
+
+/* ── Bar Chart ────────────────────────────────────────────────── */
+.timeline-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 12px 16px 8px;
+    height: 100px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    margin-bottom: 12px;
+}
+
+.timeline-bar-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    height: 100%;
+    justify-content: flex-end;
+}
+
+.timeline-bar {
+    background: linear-gradient(to top, var(--accent), rgba(255, 255, 255, 0.3));
+    width: 100%;
+    min-height: 4px;
+    border-radius: 3px 3px 0 0;
+    min-width: 6px;
+    transition: opacity 0.2s ease;
+}
+
+.timeline-bar-item:hover .timeline-bar {
+    opacity: 0.8;
+}
+
+.timeline-bar-label {
+    font-size: 0.6rem;
+    color: var(--text-muted);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    width: 100%;
+    text-overflow: ellipsis;
+}
+
+/* ── Top Tools ────────────────────────────────────────────────── */
+.timeline-top-tools {
+    padding: 0 16px 16px;
+}
+
+.timeline-tool-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 0.78rem;
+}
+
+.timeline-tool-row > span:first-child {
+    min-width: 100px;
+    max-width: 120px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+}
+
+.timeline-tool-bar {
+    flex: 1;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.timeline-tool-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.3), var(--accent));
+    border-radius: 3px;
+    transition: width 0.5s ease;
+}
+
+.timeline-tool-count {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    min-width: 24px;
+    text-align: right;
+    flex-shrink: 0;
+}

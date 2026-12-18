@@ -1,0 +1,51 @@
+# MCP Server Configuration
+# Each server provides additional tools accessible to NEXUS via Model Context Protocol.
+#
+# transport: stdio (local process) | http (remote endpoint)
+# env: use ${VAR} to reference .env values
+# enabled: toggle without removing config (default: true)
+# tools_filter: optional whitelist of tool names (omit = all tools)
+
+version: 1
+servers:
+  server-github:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-github'
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_TOKEN}
+    enabled: false
+  context7:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@upstash/context7-mcp'
+    enabled: true
+  server-sequential-thinking:
+    transport: stdio
+    command: cmd
+    args:
+    - /c
+    - npx
+    - -y
+    - '@modelcontextprotocol/server-sequential-thinking'
+    enabled: true
+  custom-model_selector:
+    transport: stdio
+    command: python
+    args:
+    - mcp_servers/model_selector/server.py
+    enabled: true
+  custom-auto_router:
+    transport: stdio
+    command: python
+    args:
+    - mcp_servers/auto_router/server.py
+    enabled: true

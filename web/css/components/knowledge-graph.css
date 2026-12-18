@@ -1,0 +1,166 @@
+/** @file knowledge-graph.css | D3 knowledge graph visualization, node/link styles
+ *  @screen hub
+ *  @module NexusGraph | graph.js
+ *  @selectors .kg-*, .graph-*
+ */
+/* ── Knowledge Graph ──────────────────────────────────────────── */
+.what-is-btn {
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color var(--transition-base), border-color var(--transition-base), background var(--transition-base);
+}
+
+.what-is-btn:hover {
+    color: var(--accent);
+    border-color: var(--border-accent);
+    background: var(--bg-glass-hover);
+}
+
+/* ── Filter bar ───────────────────────────────────────────────── */
+.graph-filter-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.graph-filter-bar input[type="checkbox"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.graph-filter-bar input[type="range"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.graph-focus-btn {
+    display: inline-block;
+    padding: 4px 10px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color var(--transition-base), border-color var(--transition-base), background var(--transition-base);
+}
+
+.graph-focus-btn:hover {
+    color: var(--accent);
+    border-color: var(--border-accent);
+    background: var(--bg-glass-hover);
+}
+
+/* ── Canvas ───────────────────────────────────────────────────── */
+#graph-canvas svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* ── Tooltip ──────────────────────────────────────────────────── */
+.graph-tooltip {
+    position: fixed;
+    z-index: 500;
+    background: rgba(12, 12, 22, 0.95);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    pointer-events: none;
+    font-size: 0.8rem;
+    backdrop-filter: blur(var(--blur));
+    max-width: 250px;
+    color: var(--text-primary);
+    line-height: 1.5;
+    box-shadow: var(--shadow-card);
+}
+
+.graph-tooltip.hidden { display: none; }
+
+/* ── Side panel ───────────────────────────────────────────────── */
+.graph-side-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 280px;
+    height: 100%;
+    background: rgba(12, 12, 22, 0.95);
+    border-left: 1px solid var(--border);
+    padding: 16px;
+    overflow-y: auto;
+    z-index: 10;
+    backdrop-filter: blur(var(--blur));
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.graph-side-panel.hidden { display: none; }
+
+/* ── Open session button ──────────────────────────────────────── */
+.graph-open-session-btn {
+    display: inline-block;
+    padding: 6px 14px;
+    background: rgba(68, 136, 255, 0.13);
+    border: 1px solid rgba(68, 136, 255, 0.27);
+    border-radius: 6px;
+    color: #4488ff;
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: background var(--transition-base), box-shadow var(--transition-base);
+    margin-top: 12px;
+}
+
+.graph-open-session-btn:hover {
+    background: rgba(68, 136, 255, 0.22);
+    box-shadow: 0 0 10px rgba(68, 136, 255, 0.15);
+}
+
+/* ── SVG node styles ──────────────────────────────────────────── */
+.graph-links line {
+    stroke-linecap: round;
+}
+
+.graph-nodes text {
+    pointer-events: none;
+}
+
+.graph-node-session circle {
+    transition: stroke-width var(--transition-fast);
+}
+
+.graph-node-session circle:hover {
+    stroke-width: 2.5;
+    filter: drop-shadow(0 0 6px rgba(68, 136, 255, 0.5));
+}
+
+.graph-node-note rect {
+    transition: stroke-width var(--transition-fast);
+}
+
+.graph-node-note rect:hover {
+    stroke-width: 2.5;
+    filter: drop-shadow(0 0 6px rgba(68, 204, 136, 0.5));
+}
+
+.graph-node-topic path {
+    transition: stroke-width var(--transition-fast);
+}
+
+.graph-node-topic path:hover {
+    stroke-width: 2.5;
+    filter: drop-shadow(0 0 6px rgba(136, 136, 136, 0.5));
+}

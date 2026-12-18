@@ -1,0 +1,13 @@
+/** @file layout.css | Content area padding and height
+ *  @screen all
+ *  @module (shell) | app.js
+ *  @selectors #content
+ */
+/* ── Main content ────────────────────────────────────────────── */
+#content {
+    padding-top: 52px;
+    padding-bottom: 56px;
+    height: 100vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+}

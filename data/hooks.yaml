@@ -1,0 +1,46 @@
+# NEXUS Hook Configuration
+# Built-in hooks — 12 total across 8 events
+# enabled: false to disable without removing
+
+version: 2
+
+hooks:
+  pre_tool_use:
+    - name: dangerous_command
+      enabled: true
+    - name: file_protection
+      enabled: true
+
+  post_tool_use:
+    - name: syntax_check
+      enabled: true
+    - name: file_tracking
+      enabled: true
+
+  pre_llm_call:
+    - name: prompt_guard
+      enabled: true
+
+  post_llm_call:
+    - name: llm_call_log
+      enabled: true
+    - name: budget_guard
+      enabled: true
+
+  on_provider_switch:
+    - name: provider_health
+      enabled: true
+
+  on_error:
+    - name: error_tracking
+      enabled: true
+
+  session_start:
+    - name: session_start
+      enabled: true
+
+  session_end:
+    - name: session_notify
+      enabled: true
+    - name: guardian
+      enabled: true

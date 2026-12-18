@@ -1,0 +1,518 @@
+providers:
+  groq:
+    type: openai_compatible
+    api_key_env: GROQ_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_requests: 1000
+      daily_tokens: 500000
+      tpm: 10000
+    quirks:
+    - tool_use_failed_retry
+    - tpm_short_retry
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+        - groq/compound
+        - groq/compound-mini
+        - llama-3.3-70b-versatile
+        - openai/gpt-oss-120b
+        light:
+        - meta-llama/llama-4-scout-17b-16e-instruct
+        - openai/gpt-oss-20b
+        - qwen/qwen3-32b
+      coding:
+        heavy: []
+        light: []
+      reasoning:
+        heavy: []
+        light: []
+      vision:
+        heavy: []
+        light: []
+  cerebras:
+    type: openai_compatible
+    api_key_env: CEREBRAS_API_KEY
+    supports_streaming: false
+    supports_tools: false
+    limits:
+      daily_tokens: 1000000
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy: []
+        light:
+        - llama3.1-8b
+      coding:
+        heavy: []
+        light: []
+      reasoning:
+        heavy: []
+        light: []
+  openrouter:
+    type: openai_compatible
+    api_key_env: OPENROUTER_API_KEY
+    supports_streaming: false
+    supports_tools: true
+    models:
+      chat:
+        heavy:
+        - nvidia/nemotron-3-super-120b-a12b:free
+        - nvidia/nemotron-3-nano-30b-a3b:free
+        - minimax/minimax-m2.5:free
+        - stepfun/step-3.5-flash:free
+        - arcee-ai/trinity-large-preview:free
+        - arcee-ai/trinity-mini:free
+        - qwen/qwen3-next-80b-a3b-instruct:free
+        - openai/gpt-oss-120b:free
+        - qwen/qwen3-coder:free
+        light:
+        - openrouter/free
+        - liquid/lfm-2.5-1.2b-thinking:free
+        - nvidia/nemotron-nano-12b-v2-vl:free
+        - nvidia/nemotron-nano-9b-v2:free
+        - openai/gpt-oss-20b:free
+        - z-ai/glm-4.5-air:free
+        - cognitivecomputations/dolphin-mistral-24b-venice-edition:free
+        - google/gemma-3n-e2b-it:free
+        - google/gemma-3n-e4b-it:free
+        - google/gemma-3-12b-it:free
+        - google/gemma-3-27b-it:free
+        - meta-llama/llama-3.2-3b-instruct:free
+        - meta-llama/llama-3.3-70b-instruct:free
+        - nousresearch/hermes-3-llama-3.1-405b:free
+      coding:
+        heavy:
+        - nvidia/nemotron-3-super-120b-a12b:free
+        - nvidia/nemotron-3-nano-30b-a3b:free
+        - minimax/minimax-m2.5:free
+        - stepfun/step-3.5-flash:free
+        - arcee-ai/trinity-large-preview:free
+        - arcee-ai/trinity-mini:free
+        - qwen/qwen3-next-80b-a3b-instruct:free
+        - openai/gpt-oss-120b:free
+        - qwen/qwen3-coder:free
+        light:
+        - openrouter/free
+        - liquid/lfm-2.5-1.2b-thinking:free
+        - nvidia/nemotron-nano-12b-v2-vl:free
+        - nvidia/nemotron-nano-9b-v2:free
+        - openai/gpt-oss-20b:free
+        - z-ai/glm-4.5-air:free
+        - cognitivecomputations/dolphin-mistral-24b-venice-edition:free
+        - google/gemma-3n-e2b-it:free
+        - google/gemma-3n-e4b-it:free
+        - google/gemma-3-12b-it:free
+        - google/gemma-3-27b-it:free
+        - meta-llama/llama-3.2-3b-instruct:free
+        - meta-llama/llama-3.3-70b-instruct:free
+        - nousresearch/hermes-3-llama-3.1-405b:free
+      reasoning:
+        heavy:
+        - nvidia/nemotron-3-super-120b-a12b:free
+        - nvidia/nemotron-3-nano-30b-a3b:free
+        - minimax/minimax-m2.5:free
+        - stepfun/step-3.5-flash:free
+        - arcee-ai/trinity-large-preview:free
+        - arcee-ai/trinity-mini:free
+        - qwen/qwen3-next-80b-a3b-instruct:free
+        - openai/gpt-oss-120b:free
+        - qwen/qwen3-coder:free
+        light:
+        - openrouter/free
+        - liquid/lfm-2.5-1.2b-thinking:free
+        - nvidia/nemotron-nano-12b-v2-vl:free
+        - nvidia/nemotron-nano-9b-v2:free
+        - openai/gpt-oss-20b:free
+        - z-ai/glm-4.5-air:free
+        - cognitivecomputations/dolphin-mistral-24b-venice-edition:free
+        - google/gemma-3n-e2b-it:free
+        - google/gemma-3n-e4b-it:free
+        - google/gemma-3-12b-it:free
+        - google/gemma-3-27b-it:free
+        - meta-llama/llama-3.2-3b-instruct:free
+        - meta-llama/llama-3.3-70b-instruct:free
+        - nousresearch/hermes-3-llama-3.1-405b:free
+    model_contexts:
+      arcee-ai/trinity-large-preview:free: 131072
+      stepfun/step-3.5-flash:free: 262144
+      arcee-ai/trinity-mini:free: 131072
+      openrouter/free: 8192
+    base_url: https://openrouter.ai/api/v1
+    extra_headers:
+      HTTP-Referer: https://github.com/nexus-ai
+      X-Title: NEXUS
+    extra_body:
+      provider:
+        ignore:
+        - Venice
+        allow_fallbacks: true
+    models:
+      chat:
+        heavy:
+        - nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+        - poolside/laguna-xs.2:free
+        light:
+        - poolside/laguna-m.1:free
+      coding:
+        heavy: []
+        light: []
+      reasoning:
+        heavy: []
+        light: []
+  moonshot:
+    type: openai_compatible
+    base_url: https://api.moonshot.ai/v1
+    api_key_env: MOONSHOT_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    models:
+      chat:
+        heavy:
+        - moonshot-v1-128k
+        - moonshot-v1-32k
+        light:
+        - moonshot-v1-32k
+        - moonshot-v1-8k
+      coding:
+        heavy:
+        - moonshot-v1-128k
+        - moonshot-v1-32k
+        light:
+        - moonshot-v1-32k
+        - moonshot-v1-8k
+      reasoning:
+        heavy:
+        - moonshot-v1-128k
+        light:
+        - moonshot-v1-128k
+        - moonshot-v1-32k
+  sambanova:
+    type: openai_compatible
+    api_key_env: SAMBANOVA_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_tokens: 200000
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+        - DeepSeek-V3.1
+        - Meta-Llama-3.3-70B-Instruct
+        - DeepSeek-V3-0324
+        light:
+        - Meta-Llama-3.1-8B-Instruct
+        - Meta-Llama-3.3-70B-Instruct
+        - DeepSeek-V3.1
+      coding:
+        heavy:
+        - DeepSeek-V3.1
+        - Qwen3-235B
+        - DeepSeek-V3-0324
+        light:
+        - DeepSeek-V3.1
+        - Qwen3-32B
+        - Meta-Llama-3.3-70B-Instruct
+      reasoning:
+        heavy:
+        - DeepSeek-R1-0528
+        - DeepSeek-V3.1
+        - Qwen3-235B
+        light:
+        - DeepSeek-V3.1
+        - DeepSeek-V3-0324
+        - DeepSeek-R1-Distill-Llama-70B
+      vision:
+        heavy:
+        - Llama-4-Maverick-17B-128E-Instruct
+        light:
+        - Llama-4-Maverick-17B-128E-Instruct
+  cloudflare:
+    type: openai_compatible
+    api_key_env: CLOUDFLARE_API_TOKEN
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      daily_neurons: 10000
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+        - '@cf/openai/gpt-oss-120b'
+        - '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+        - '@cf/mistralai/mistral-small-3.1-24b-instruct'
+        light:
+        - '@cf/meta/llama-3.1-8b-instruct-fast'
+        - '@cf/qwen/qwen3-30b-a3b-fp8'
+        - '@cf/mistralai/mistral-small-3.1-24b-instruct'
+      coding:
+        heavy:
+        - '@cf/openai/gpt-oss-120b'
+        - '@cf/qwen/qwen3-30b-a3b-fp8'
+        - '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
+        light:
+        - '@cf/qwen/qwen3-30b-a3b-fp8'
+        - '@cf/meta/llama-3.1-8b-instruct-fast'
+      reasoning:
+        heavy:
+        - '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
+        - '@cf/openai/gpt-oss-120b'
+        - '@cf/qwen/qwen3-30b-a3b-fp8'
+        light:
+        - '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b'
+        - '@cf/qwen/qwen3-30b-a3b-fp8'
+  mistral:
+    type: openai_compatible
+    api_key_env: MISTRAL_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      tpm: 500000
+    quirks: []
+    extra_body: {}
+    extra_headers: {}
+    models:
+      chat:
+        heavy:
+        - mistral-large-2512
+        - mistral-medium-2508
+        - mistral-small-2506
+        light:
+        - mistral-small-2506
+        - mistral-medium-2508
+        - ministral-8b-2512
+      coding:
+        heavy:
+        - devstral-2512
+        - mistral-large-2512
+        - mistral-medium-2508
+        light:
+        - devstral-2512
+        - mistral-small-2506
+      reasoning:
+        heavy:
+        - magistral-medium-2509
+        - mistral-large-2512
+        light:
+        - magistral-small-2509
+        - mistral-large-2512
+      vision:
+        heavy:
+        - mistral-large-2512
+        - mistral-medium-2508
+        light:
+        - mistral-medium-2508
+        - ministral-8b-2512
+  zai:
+    type: openai_compatible
+    api_key_env: ZAI_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    models:
+      chat:
+        heavy:
+        - glm-4.7
+        - glm-4.5
+        light:
+        - glm-4.5
+        - glm-4.7
+      coding:
+        heavy:
+        - glm-4.7
+        - glm-4.5
+        light:
+        - glm-4.5
+        - glm-4.7
+      reasoning:
+        heavy:
+        - glm-4.7
+        light:
+        - glm-4.7
+        - glm-4.5
+      vision:
+        heavy:
+        - glm-4.6
+        light:
+        - glm-4.6
+  gemini:
+    type: gemini
+    api_key_env: GEMINI_API_KEY
+    supports_streaming: true
+    supports_tools: true
+    limits:
+      rpm: 15
+    models:
+      chat:
+        heavy: []
+        light: []
+    base_url: ''
+routing:
+  chat:
+    heavy:
+    - groq
+    - sambanova
+    - cloudflare
+    - mistral
+    - moonshot
+    - zai
+    - cerebras
+    - openrouter
+    - gemini
+    light:
+    - groq
+    - sambanova
+    - cloudflare
+    - mistral
+    - moonshot
+    - zai
+    - cerebras
+    - openrouter
+    - gemini
+  coding:
+    heavy:
+    - groq
+    - sambanova
+    - mistral
+    - cloudflare
+    - moonshot
+    - zai
+    - openrouter
+    - gemini
+    - cerebras
+    light:
+    - groq
+    - sambanova
+    - mistral
+    - cloudflare
+    - moonshot
+    - zai
+    - openrouter
+    - gemini
+    - cerebras
+  reasoning:
+    heavy:
+    - sambanova
+    - cloudflare
+    - mistral
+    - cerebras
+    - groq
+    - moonshot
+    - zai
+    - openrouter
+    - gemini
+    light:
+    - sambanova
+    - cloudflare
+    - mistral
+    - groq
+    - moonshot
+    - zai
+    - cerebras
+    - openrouter
+    - gemini
+  vision:
+    heavy:
+    - gemini
+    - groq
+    - sambanova
+    - mistral
+    - zai
+    light:
+    - gemini
+    - groq
+    - sambanova
+    - mistral
+    - zai
+model_metadata:
+  moonshot-v1-128k:
+    tier: 1
+    context_window: 131072
+    capabilities:
+    - coding
+    - reasoning
+    - tools
+    - long_context
+    intelligence_score: 70
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  new_model:
+    tier: 1
+    context_window: 32768
+    capabilities:
+    - coding
+    - reasoning
+    - tools
+    - long_context
+    intelligence_score: 75
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  moonshot-v1-32k:
+    tier: 2
+    context_window: 32768
+    capabilities:
+    - chat
+    - coding
+    - tools
+    intelligence_score: 60
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  moonshot-v1-8k:
+    tier: 3
+    context_window: 8192
+    capabilities:
+    - chat
+    intelligence_score: 40
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  glm-4.7:
+    tier: 1
+    context_window: 131072
+    capabilities:
+    - coding
+    - reasoning
+    - tools
+    - long_context
+    intelligence_score: 72
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  glm-4.5:
+    tier: 2
+    context_window: 131072
+    capabilities:
+    - chat
+    - coding
+    - tools
+    intelligence_score: 65
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  glm-4.6:
+    tier: 1
+    context_window: 131072
+    capabilities:
+    - chat
+    - tools
+    - vision
+    intelligence_score: 68
+    input_price_per_1m: 0
+    output_price_per_1m: 0
+  qwen/qwen3-32b:
+    tier: 1
+    context_window: 32768
+    capabilities:
+    - coding
+    - reasoning
+    - tools
+    - long_context
+    intelligence_score: 70
+    input_price_per_1m: 0
+    output_price_per_1m: 0

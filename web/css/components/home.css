@@ -1,0 +1,226 @@
+/** @file home.css | Home screen: weather, greeting, stats cards, quick actions, recent sessions
+ *  @screen chat
+ *  @module NexusDashboard | dashboard.js
+ *  @selectors .home-*, .weather-*, .quick-*
+ */
+/* ── Home Screen ──────────────────────────────────────────────── */
+.home-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 24px 24px;
+    min-height: 100%;
+    text-align: center;
+}
+
+/* ── Weather widget ───────────────────────────────────────────── */
+.home-weather {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+    margin-bottom: 24px;
+}
+
+.home-weather:hover {
+    border-color: var(--border-accent);
+    color: var(--accent);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.home-weather-icon { font-size: 1rem; }
+
+/* ── Greeting ─────────────────────────────────────────────────── */
+.home-greeting {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin: 0 0 8px;
+    line-height: 1.2;
+}
+
+.home-subtitle {
+    font-size: 0.95rem;
+    color: var(--text-secondary);
+    margin: 0 0 28px;
+}
+
+/* ── Start chat button ────────────────────────────────────────── */
+.home-start-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 28px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--border-accent);
+    border-radius: var(--radius-md);
+    color: var(--accent);
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    backdrop-filter: blur(8px);
+    margin-bottom: 36px;
+    letter-spacing: 0.3px;
+}
+
+.home-start-btn:hover {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.07));
+    box-shadow: 0 0 24px rgba(255, 255, 255, 0.1);
+    transform: translateY(-1px);
+}
+
+.home-start-btn:active { transform: translateY(0); }
+
+/* ── Home stats ───────────────────────────────────────────────── */
+.home-stats {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 28px;
+    width: 100%;
+    max-width: 400px;
+}
+
+.home-stat-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    backdrop-filter: blur(var(--blur));
+    box-shadow: var(--shadow-card);
+    transition: border-color 0.25s ease;
+}
+
+.home-stat-card:hover {
+    border-color: var(--border-hover);
+}
+
+.home-stat-value {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 4px;
+    text-shadow: 0 0 12px rgba(255, 255, 255, 0.18);
+}
+
+.home-stat-label {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    font-weight: 500;
+}
+
+/* ── Quick actions ────────────────────────────────────────────── */
+.home-quick-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    width: 100%;
+    max-width: 400px;
+    margin-bottom: 28px;
+}
+
+.home-action-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 10px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+    text-align: center;
+}
+
+.home-action-btn:hover {
+    border-color: var(--border-accent);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--accent);
+    box-shadow: var(--shadow-glow-accent);
+    transform: translateY(-1px);
+}
+
+/* ── Recent sessions ──────────────────────────────────────────── */
+.home-sessions-title {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    width: 100%;
+    max-width: 400px;
+    text-align: left;
+}
+
+.home-sessions-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 400px;
+}
+
+.home-session-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(var(--blur));
+    text-align: left;
+}
+
+.home-session-card:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    box-shadow: var(--shadow-card);
+}
+
+.home-session-name {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-session-meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.home-session-count {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+

@@ -1,0 +1,22 @@
+{
+  "model_selector": {
+    "description": "Add model selection to chat interface",
+    "tools": [
+      "model_selector",
+      "auto_router"
+    ],
+    "requirements": [],
+    "deployed": true,
+    "path": "mcp_servers/model_selector"
+  },
+  "auto_router": {
+    "description": "Add auto routing of models and providers",
+    "tools": [
+      "model_selector",
+      "auto_router"
+    ],
+    "requirements": [],
+    "deployed": true,
+    "path": "mcp_servers/auto_router"
+  }
+}

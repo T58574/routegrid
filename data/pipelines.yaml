@@ -1,0 +1,34 @@
+# NEXUS Agent Pipeline Configuration
+# Pipelines are sequential sub-agent chains where each stage receives the previous stage's output.
+# {task} = original user task, {prev_output} = previous stage result
+
+version: 1
+
+pipelines:
+  feature:
+    description: "Full feature development cycle"
+    stages:
+      - persona: researcher
+        task_template: "Analyze the codebase for: {task}. Report structure, patterns, relevant files."
+      - persona: executor
+        task_template: "Implement the following based on research:\n{task}\n\nResearch findings:\n{prev_output}"
+      - persona: reviewer
+        task_template: "Review this implementation for bugs, security, quality:\n{prev_output}"
+
+  debug:
+    description: "Bug investigation and fix"
+    stages:
+      - persona: researcher
+        task_template: "Investigate this bug: {task}. Find root cause, affected files."
+      - persona: executor
+        task_template: "Fix this bug based on investigation:\n{task}\n\nFindings:\n{prev_output}"
+      - persona: verifier
+        task_template: "Verify the fix is correct and check for regressions:\n{prev_output}"
+
+  review:
+    description: "Multi-angle code review"
+    stages:
+      - persona: reviewer
+        task_template: "Review for correctness and bugs:\n{task}"
+      - persona: reviewer
+        task_template: "Review for security issues:\n{task}\n\nPrevious review:\n{prev_output}"

@@ -1,0 +1,675 @@
+/** @file models.css | LLM models config: overview, providers, routing, YAML editor
+ *  @screen settings
+ *  @module NexusModels | models.js
+ *  @selectors .mdl-*, .models-*
+ */
+/* ── Models page ──────────────────────────────────────────────────────────── */
+
+/* Tab bar */
+.mdl-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+}
+.mdl-tab {
+    padding: 8px 18px;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 0.9rem;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color 0.2s, border-color 0.2s;
+}
+.mdl-tab:hover { color: var(--text-primary); }
+.mdl-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+/* Panel */
+.mdl-panel { min-height: 300px; }
+
+/* Toolbar */
+.mdl-toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.mdl-btn-sm { font-size: 0.75rem; padding: 4px 10px; }
+.mdl-btn-outline {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+}
+.mdl-btn-outline:hover { background: rgba(0, 210, 211, 0.1); }
+.mdl-btn-danger {
+    background: rgba(255, 68, 102, 0.15);
+    color: #ff6680;
+    border: 1px solid rgba(255, 68, 102, 0.3);
+    padding: 6px 14px;
+    cursor: pointer;
+    border-radius: 6px;
+    margin-top: 12px;
+}
+.mdl-btn-danger:hover { background: rgba(255, 68, 102, 0.25); }
+
+/* Badges */
+.mdl-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    margin-left: 4px;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.mdl-badge-dim {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-dim);
+}
+.mdl-badge-red {
+    background: rgba(255, 68, 102, 0.15);
+    color: #ff6680;
+}
+.mdl-badge-ctx {
+    background: rgba(0, 210, 211, 0.1);
+    color: var(--accent);
+}
+.mdl-badge-cap {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-dim);
+    font-size: 0.68rem;
+}
+.mdl-tier-1 {
+    background: rgba(46, 204, 113, 0.2);
+    color: #2ecc71;
+    font-weight: 600;
+}
+.mdl-tier-2 {
+    background: rgba(241, 196, 15, 0.2);
+    color: #f1c40f;
+    font-weight: 600;
+}
+.mdl-tier-3 {
+    background: rgba(149, 165, 166, 0.2);
+    color: #95a5a6;
+    font-weight: 600;
+}
+
+/* ── Overview — Health bar ───────────────────────────────────────────────── */
+
+.mdl-health-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+.mdl-health-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex: 1;
+}
+.mdl-hdot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.mdl-hdot.ok  { background: var(--accent); box-shadow: 0 0 5px rgba(0,229,200,0.5); }
+.mdl-hdot.cool { background: #f0a030; box-shadow: 0 0 5px rgba(240,160,48,0.5); }
+.mdl-hdot.bad  { background: #ff4466; box-shadow: 0 0 5px rgba(255,68,102,0.5); }
+.mdl-hdot-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin-right: 6px;
+}
+.mdl-health-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.mdl-last-check {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* ── Overview — Provider cards ───────────────────────────────────────────── */
+
+.mdl-provider-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+}
+.mdl-pcard {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    transition: border-color 0.2s;
+}
+.mdl-pcard:hover { border-color: var(--border-hover); }
+.mdl-pcard-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 8px;
+}
+.mdl-pcard-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.mdl-pcard-dot.active   { background: var(--accent); box-shadow: 0 0 5px rgba(0,229,200,0.5); }
+.mdl-pcard-dot.cooldown { background: #f0a030; box-shadow: 0 0 5px rgba(240,160,48,0.4); }
+.mdl-pcard-dot.inactive { background: #ff4466; box-shadow: 0 0 5px rgba(255,68,102,0.4); }
+.mdl-pcard-name {
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--text-primary);
+    flex: 1;
+}
+.mdl-pcard-badges { display: flex; gap: 3px; flex-wrap: wrap; }
+.mdl-pcard-meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+}
+.mdl-pcard-test-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+.mdl-pcard-test-result {
+    font-size: 0.78rem;
+    font-family: monospace;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 160px;
+}
+.mdl-pcard-test-result.ok   { color: var(--accent); }
+.mdl-pcard-test-result.fail { color: #ff4466; }
+.mdl-pcard-toggle {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    cursor: pointer;
+    padding: 6px 0 0;
+    text-decoration: underline;
+    text-align: left;
+}
+.mdl-pcard-toggle:hover { color: var(--accent); }
+.mdl-pcard-models { margin-top: 6px; }
+.mdl-pcard-models.hidden { display: none; }
+
+/* ── Overview — legacy item styles (kept for other usages) ───────────────── */
+
+.mdl-provider-item {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+}
+.mdl-provider-item:last-child { border-bottom: none; }
+
+.mdl-provider-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.mdl-quota-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.8em;
+    color: var(--text-dim);
+    margin: 6px 0 3px 0;
+}
+
+.mdl-models-list {
+    margin-top: 8px;
+    padding-left: 4px;
+}
+
+.mdl-model-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 0;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+}
+
+.mdl-model-name {
+    color: var(--text-primary);
+    font-family: monospace;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mdl-model-tasks { margin-left: auto; display: flex; gap: 2px; }
+.mdl-task-dot {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
+    text-align: center;
+    font-size: 0.6rem;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-dim);
+}
+
+/* Routing table */
+.mdl-routing-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+.mdl-routing-table th {
+    text-align: left;
+    padding: 8px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-dim);
+    font-weight: 500;
+}
+.mdl-routing-table td {
+    padding: 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+.mdl-route-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    margin: 2px;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+.mdl-route-pill.available {
+    background: rgba(46, 204, 113, 0.15);
+    color: #2ecc71;
+}
+.mdl-route-pill.cooldown {
+    background: rgba(255, 68, 102, 0.15);
+    color: #ff6680;
+}
+.mdl-route-pill.missing {
+    background: rgba(149, 165, 166, 0.1);
+    color: #666;
+    text-decoration: line-through;
+}
+
+/* ── Providers (Accordion) ────────────────────────────────────────────── */
+
+.mdl-accordion {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    overflow: hidden;
+}
+.mdl-accordion-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    cursor: pointer;
+    background: var(--bg-card);
+    transition: background 0.2s;
+}
+.mdl-accordion-header:hover { background: rgba(255, 255, 255, 0.03); }
+.mdl-accordion-arrow {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    transition: transform 0.2s;
+}
+.mdl-accordion.open .mdl-accordion-arrow { transform: rotate(90deg); }
+.mdl-accordion-body {
+    display: none;
+    padding: 14px;
+    border-top: 1px solid var(--border);
+}
+.mdl-accordion.open .mdl-accordion-body { display: block; }
+
+/* Form rows */
+.mdl-form-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+.mdl-form-row > label {
+    min-width: 120px;
+    font-size: 0.82rem;
+    color: var(--text-dim);
+}
+.mdl-form-row .crud-input {
+    flex: 1;
+    max-width: 400px;
+}
+.mdl-form-value {
+    font-family: monospace;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+}
+
+.mdl-form-section {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+.mdl-form-section-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+
+.mdl-toggles { display: flex; gap: 16px; }
+.mdl-toggle-label {
+    font-size: 0.82rem;
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Chain editor */
+.mdl-chain-group {
+    margin-bottom: 12px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.mdl-chain-task {
+    font-weight: 600;
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+    color: var(--accent);
+}
+.mdl-chain-variant {
+    margin-bottom: 6px;
+}
+.mdl-chain-variant-label {
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    margin-bottom: 3px;
+    display: inline-block;
+    min-width: 50px;
+}
+.mdl-chain-list {
+    min-height: 28px;
+}
+.mdl-chain-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    margin: 2px 0;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    cursor: grab;
+    font-size: 0.82rem;
+    transition: background 0.15s;
+}
+.mdl-chain-item:hover { background: rgba(255, 255, 255, 0.08); }
+.mdl-chain-item.dragging {
+    opacity: 0.5;
+    background: rgba(0, 210, 211, 0.1);
+}
+.mdl-chain-grip {
+    color: var(--text-dim);
+    cursor: grab;
+    font-size: 1rem;
+    user-select: none;
+}
+.mdl-chain-name {
+    flex: 1;
+    font-family: monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mdl-chain-remove {
+    background: none;
+    border: none;
+    color: #ff6680;
+    cursor: pointer;
+    font-size: 1rem;
+    padding: 0 4px;
+    line-height: 1;
+}
+.mdl-chain-remove:hover { color: #ff4466; }
+.mdl-chain-add {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+}
+.mdl-chain-input {
+    flex: 1;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-family: monospace;
+}
+.mdl-chain-add-btn {
+    background: rgba(0, 210, 211, 0.15);
+    color: var(--accent);
+    border: none;
+    border-radius: 4px;
+    padding: 3px 10px;
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+/* ── Routing editor ──────────────────────────────────────────────────── */
+
+.mdl-routing-card { margin-bottom: 10px; }
+.mdl-routing-variants {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+.mdl-routing-col-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.mdl-routing-list {
+    min-height: 32px;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 4px;
+}
+.mdl-route-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    margin: 2px 0;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    cursor: grab;
+    font-size: 0.82rem;
+    transition: background 0.15s;
+}
+.mdl-route-item:hover { background: rgba(255, 255, 255, 0.08); }
+.mdl-route-item.dragging {
+    opacity: 0.5;
+    background: rgba(0, 210, 211, 0.1);
+}
+.mdl-route-num {
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
+    text-align: center;
+    border-radius: 50%;
+    background: rgba(0, 210, 211, 0.15);
+    color: var(--accent);
+    font-size: 0.7rem;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+.mdl-routing-add { margin-top: 6px; }
+.mdl-routing-select {
+    font-size: 0.8rem;
+    padding: 4px 8px;
+}
+
+/* ── YAML editor ─────────────────────────────────────────────────────── */
+
+.mdl-yaml-wrap {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    height: calc(100vh - 260px);
+    min-height: 400px;
+}
+.mdl-yaml-lines {
+    width: 44px;
+    flex-shrink: 0;
+    padding: 12px 8px 12px 8px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--text-dim);
+    text-align: right;
+    background: rgba(0, 0, 0, 0.2);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+    white-space: pre;
+    user-select: none;
+}
+.mdl-yaml-editor {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+.mdl-yaml-highlight {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    margin: 0;
+    padding: 12px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    overflow: auto;
+    white-space: pre;
+    pointer-events: none;
+    background: transparent;
+}
+.mdl-yaml-highlight code {
+    font-family: inherit;
+    font-size: inherit;
+    background: transparent !important;
+    padding: 0 !important;
+}
+.mdl-yaml-textarea {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 12px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: transparent;
+    caret-color: var(--text-primary);
+    background: transparent;
+    border: none;
+    resize: none;
+    outline: none;
+    overflow: auto;
+    white-space: pre;
+    tab-size: 2;
+}
+
+.mdl-yaml-status {
+    font-size: 0.82rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-left: auto;
+}
+.mdl-yaml-status.valid {
+    color: #2ecc71;
+    background: rgba(46, 204, 113, 0.1);
+}
+.mdl-yaml-status.invalid {
+    color: #ff6680;
+    background: rgba(255, 68, 102, 0.1);
+}
+
+.mdl-yaml-errors {
+    margin-top: 10px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 68, 102, 0.3);
+    border-radius: 6px;
+    background: rgba(255, 68, 102, 0.05);
+    color: #ff6680;
+    font-size: 0.82rem;
+}
+.mdl-yaml-errors ul {
+    margin: 4px 0 0 16px;
+    padding: 0;
+}
+.mdl-yaml-errors li { margin: 2px 0; }
+.mdl-yaml-errors.hidden { display: none; }
+
+/* ── Modal ───────────────────────────────────────────────────────────── */
+
+.mdl-modal-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+.mdl-modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    width: 90%;
+    max-width: 450px;
+}
+.mdl-modal h3 {
+    margin: 0 0 14px 0;
+    font-size: 1rem;
+}
+.mdl-modal-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 14px;
+}

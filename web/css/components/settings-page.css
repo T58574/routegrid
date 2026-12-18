@@ -1,0 +1,57 @@
+/** @file settings-page.css | Settings horizontal tab bar, tab buttons
+ *  @screen settings
+ *  @module NexusSettings | settings.js
+ *  @selectors .settings-*
+ */
+/* ── Settings Page ────────────────────────────────────────────── */
+.settings-page {
+    padding: var(--space-lg) var(--space-md);
+    max-width: 600px;
+    margin: 0 auto;
+}
+
+.settings-tabs {
+    display: flex;
+    gap: 2px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 3px;
+    margin-bottom: var(--space-lg);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.settings-tabs::-webkit-scrollbar { display: none; }
+
+.settings-tab-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: var(--font-xs);
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    transition: all var(--transition-base);
+    white-space: nowrap;
+    text-align: center;
+}
+
+.settings-tab-btn:hover {
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.settings-tab-btn.active {
+    background: var(--bg-card-solid);
+    color: var(--accent);
+    border: 1px solid var(--border-accent);
+}
+
+.settings-panel {
+    min-height: 200px;
+}

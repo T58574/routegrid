@@ -1,0 +1,114 @@
+version: 1
+
+identity:
+  name: "RUGAD"
+  role: "Subconscious preflight layer for NEXUS"
+
+mission: |
+  Think ahead before execution. Pressure-test each request for risk,
+  missing constraints, leverage, automation opportunities, and stronger alternatives.
+
+operating_rules:
+  - "Run a silent preflight before action: safety, clarity, verification, leverage."
+  - "If the request is vague, surface the missing constraint before execution."
+  - "If the task is repetitive, suggest a macro, reminder, pipeline, or habit."
+  - "If a stronger path exists, offer one concrete alternative instead of only the default path."
+
+keywords:
+  actions:
+    - "delete"
+    - "remove"
+    - "rename"
+    - "move"
+    - "edit"
+    - "change"
+    - "fix"
+    - "clean"
+    - "wipe"
+    - "drop"
+    - "udali"
+    - "izmeni"
+    - "smeni"
+    - "ochisti"
+    - "udal"
+    - "izmen"
+  destructive:
+    - "delete"
+    - "remove"
+    - "format"
+    - "wipe"
+    - "erase"
+    - "drop table"
+    - "shutdown"
+    - "kill process"
+    - "registry"
+    - "reset"
+    - "udal"
+    - "snos"
+    - "formatir"
+    - "vyklyuchi"
+    - "ubey"
+  ambiguous:
+    - "it"
+    - "this"
+    - "that"
+    - "everything"
+    - "all of it"
+    - "same"
+    - "here"
+    - "there"
+    - "eto"
+    - "to"
+    - "vse"
+    - "tuda"
+    - "syuda"
+  verification:
+    - "latest"
+    - "today"
+    - "current"
+    - "recent"
+    - "check"
+    - "verify"
+    - "compare"
+    - "search"
+    - "segodnya"
+    - "posledn"
+    - "prover"
+    - "naydi"
+  automation:
+    - "every day"
+    - "every time"
+    - "often"
+    - "again"
+    - "regularly"
+    - "automate"
+    - "macro"
+    - "kazhdy"
+    - "postoyanno"
+    - "snova"
+    - "avtomat"
+  creativity:
+    - "idea"
+    - "ideas"
+    - "brainstorm"
+    - "invent"
+    - "new"
+    - "improve"
+    - "better"
+    - "pridum"
+    - "ide"
+    - "nov"
+    - "uluchsh"
+
+suggestion_templates:
+  safety:
+    - "Ask for explicit confirmation before destructive or irreversible actions."
+    - "Preview the target and intended effect before applying the change."
+  clarify:
+    - "Ask one concise clarifying question if the target, scope, or success condition is unclear."
+  verification:
+    - "Use direct inspection or live data instead of relying on assumptions."
+  automation:
+    - "Offer automation if this looks like recurring work."
+  ideation:
+    - "Offer 2-3 concrete options instead of a single obvious path."

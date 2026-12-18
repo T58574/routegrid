@@ -1,0 +1,158 @@
+# NEXUS Bridge Configuration
+# Unified config for all CLI bridge integrations.
+# Each bridge wraps a CLI tool installed on the system.
+
+bridges:
+  claude:
+    type: cli
+    cli_name: claude
+    description: "Claude Code CLI — Anthropic's coding agent"
+    enabled: true
+    streaming: true
+
+    # CLI flags for non-interactive mode
+    defaults:
+      output_format: stream-json       # text | json | stream-json
+      permission_mode: bypassPermissions  # default | acceptEdits | plan | dontAsk | bypassPermissions
+      max_turns: 15                    # safety limit on agentic rounds
+      max_budget_usd: 5.0             # cost cap per invocation
+      include_partial_messages: true   # stream token-by-token deltas
+
+    # System prompt injection (appends to Claude's default prompt)
+    append_system_prompt: |
+      You are NEXUS -- a personal AI assistant.
+      You speak Russian by default unless the user switches to another language.
+      You are helpful, knowledgeable, warm and direct.
+      You can use tools when needed: search the web, read/write files, run commands.
+      Keep answers concise unless the user asks for detail.
+
+    # Tool permissions
+    allowed_tools:
+      - Read
+      - Write
+      - Edit
+      - Bash
+      - WebSearch
+      - WebFetch
+      - Glob
+      - Grep
+
+    # MCP server config file path (relative to project root)
+    # Set to "" to disable MCP injection
+    mcp_config: ""
+
+    # Environment overrides passed to CLI subprocess
+    env:
+      ANTHROPIC_API_KEY: ""           # empty = use OAuth subscription, not API credits
+
+    # Health check
+    health:
+      test_args: ["--version"]
+      timeout_s: 10
+
+  codex:
+    type: cli
+    cli_name: codex
+    description: "OpenAI Codex CLI — coding agent"
+    enabled: true
+    streaming: true
+
+    defaults:
+      sandbox: workspace-write         # read-only | workspace-write | danger-full-access
+      approval: never                  # untrusted | on-request | never
+      full_auto: true                  # --full-auto flag
+      skip_git_repo_check: true
+      output_format: json              # --json for JSONL events
+      reasoning_effort: high           # minimal | low | medium | high | xhigh
+
+    # Output schema for structured responses (path relative to project root)
+    # Set to "" to disable schema validation
+    output_schema: ""
+
+    env: {}
+
+    health:
+      test_args: ["--version"]
+      timeout_s: 10
+
+  copilot:
+    type: cli
+    cli_name: copilot
+    description: "GitHub Copilot CLI — AI coding agent"
+    enabled: true
+    streaming: true
+
+    defaults:
+      autopilot: true
+      allow_all: true
+      silent: true                     # -s flag for clean output
+
+    append_system_prompt: |
+      You are NEXUS — a personal AI assistant.
+      You speak Russian by default unless the user switches to another language.
+      You are helpful, knowledgeable, warm and direct.
+      Keep answers concise unless the user asks for detail.
+
+    env: {}
+
+    health:
+      test_args: ["version"]
+      timeout_s: 10
+
+  cursor:
+    type: cli
+    cli_name: agent
+    description: "Cursor CLI — AI coding agent"
+    enabled: true
+    streaming: false
+
+    defaults:
+      cmd: agent                       # subcommand name
+      print_mode: true                 # --print flag for non-interactive output
+
+    env: {}
+
+    health:
+      test_args: ["--version"]
+      timeout_s: 10
+
+  github:
+    type: cli
+    cli_name: gh
+    description: "GitHub CLI — repository management"
+    enabled: true
+    streaming: false
+
+    defaults:
+      cache_ttl_s: 3600               # --cache duration for API calls
+      paginate: true                   # auto-paginate API results
+      output_format: json              # --json for structured output
+
+    # Environment for non-interactive automation
+    env:
+      GH_PROMPT_DISABLED: "1"
+      NO_COLOR: "1"
+      GH_PAGER: cat
+      GH_NO_UPDATE_NOTIFIER: "1"
+
+    health:
+      test_args: ["auth", "status"]
+      timeout_s: 10
+
+# Global settings
+global:
+  # Default timeout for all bridge subprocess calls
+  default_timeout_s: 120
+
+  # Health check interval (seconds)
+  health_check_interval_s: 300
+
+  # Log level for bridge operations
+  log_level: INFO
+
+  # NEXUS tool proxy settings
+  tool_proxy:
+    max_rounds: 4
+    max_tools: 24
+    max_result_chars: 5000
+    max_calls_per_round: 3

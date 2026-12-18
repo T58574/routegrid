@@ -1,0 +1,50 @@
+/** @file style.css | Master stylesheet — import order matters
+ *  @layers base → shell → core → shared → screens → pages → responsive
+ *  @total ~35 component files
+ */
+
+/* Base */
+@import url('./components/variables.css');
+@import url('./components/base.css');
+@import url('./components/layout.css');
+
+/* Shell */
+@import url('./components/header.css');
+@import url('./components/footer.css');
+
+/* Core */
+@import url('./components/chat.css');
+@import url('./components/input.css');
+@import url('./components/sessions.css');
+
+/* Shared components */
+@import url('./components/modal.css');
+@import url('./components/crud.css');
+@import url('./components/states.css');
+@import url('./components/images.css');
+@import url('./components/notifications.css');
+@import url('./components/copilot.css');
+
+/* Screens */
+@import url('./components/home.css');
+@import url('./components/dashboard.css');
+@import url('./components/hub.css');
+@import url('./components/settings-page.css');
+
+/* Pages (hub sections) */
+@import url('./components/notes.css');
+@import url('./components/reminders.css');
+@import url('./components/macros.css');
+@import url('./components/prompts.css');
+@import url('./components/marketplace.css');
+@import url('./components/knowledge-graph.css');
+@import url('./components/timeline.css');
+@import url('./components/plan.css');
+@import url('./components/models.css');
+@import url('./components/cli-settings.css');
+@import url('./components/orchestrator.css');
+@import url('./components/soul.css');
+@import url('./components/logs.css');
+
+/* Responsive (last) */
+@import url('./components/responsive.css');

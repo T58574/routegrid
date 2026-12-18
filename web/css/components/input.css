@@ -1,0 +1,159 @@
+﻿/** @file input.css | Chat input area, send/mic buttons, workspace modal, action bar
+ *  @screen chat
+ *  @module NexusChat | chat.js
+ *  @selectors .chat-input-*, #send-btn, #mic-btn, .workspace-*
+ */
+/* ── Input area ──────────────────────────────────────────────── */
+.input-area {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 12px 20px;
+    background: var(--bg-header);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(20px);
+}
+
+#chat-input {
+    flex: 1;
+    background: rgba(14, 14, 26, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 0.92rem;
+    font-family: inherit;
+    resize: none;
+    max-height: 120px;
+    min-height: 44px;
+    outline: none;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    backdrop-filter: blur(8px);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+#chat-input:focus {
+    border-color: rgba(255, 255, 255, 0.25);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.2), 0 0 0 3px rgba(255, 255, 255, 0.04);
+}
+
+#chat-input::placeholder { color: var(--text-muted); }
+
+#send-btn {
+    width: 60px;
+    height: 40px;
+    border-radius: 16px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    color: white;
+    font-size: 1.1rem;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    flex-shrink: 0;
+    box-shadow: 0 2px 12px rgba(255, 255, 255, 0.12);
+}
+
+#send-btn:hover {
+    background: var(--bg-secondary);
+    box-shadow: 0 4px 20px rgba(255, 255, 255, 0.25);
+}
+
+/* Mic button */
+.mic-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--bg-glass);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition-base);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(8px);
+}
+
+.mic-btn:hover {
+    border-color: var(--border-accent);
+    color: var(--accent);
+    background: rgba(255, 255, 255, 0.04);
+    box-shadow: 0 0 16px var(--accent-glow);
+}
+
+.mic-btn.recording {
+    background: var(--red-glow);
+    border-color: var(--red);
+    color: var(--red);
+    animation: pulse-recording 1.2s ease-in-out infinite;
+}
+
+.mic-btn.transcribing {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: var(--accent-dim);
+    color: var(--accent);
+    animation: pulse-transcribing 0.8s ease-in-out infinite;
+}
+
+.mic-btn.mic-error {
+    background: rgba(255, 68, 102, 0.2);
+    border-color: var(--red);
+    color: var(--red);
+    animation: flash-error 0.3s ease-in-out 3;
+}
+
+@keyframes pulse-recording {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 68, 102, 0.4); }
+    50% { box-shadow: 0 0 0 8px rgba(255, 68, 102, 0); }
+}
+
+@keyframes pulse-transcribing {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.25); }
+    50% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
+}
+
+@keyframes flash-error {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+
+/* ── Action/stop buttons ─────────────────────────────────────── */
+.action-buttons {
+    display: flex;
+    gap: 8px;
+    padding: 0 20px 10px;
+    flex-wrap: wrap;
+}
+
+.action-btn {
+    padding: 6px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--bg-glass);
+    color: #ccc;
+    cursor: pointer;
+    font-size: 0.82em;
+    transition: all var(--transition-base);
+    backdrop-filter: blur(8px);
+}
+
+.action-btn:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.05);
+    color: white;
+    box-shadow: 0 0 12px var(--purple-glow);
+}
+
+.stop-btn {
+    background: rgba(255, 68, 102, 0.06);
+    border-color: rgba(255, 68, 102, 0.25);
+    color: #ff6680;
+}
+
+.stop-btn:hover {
+    background: rgba(255, 68, 102, 0.12);
+    color: var(--red);
+    box-shadow: 0 0 12px var(--red-glow);
+}
